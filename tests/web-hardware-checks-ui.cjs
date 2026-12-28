@@ -5,6 +5,7 @@
 // Usage: node tests/web-hardware-checks-ui.cjs [site]
 const {env}=require('./no-robot.cjs');
 const {isolate}=require('./fixtures/web-browser.cjs');
+const {chooseCalibrationDemo}=require('./fixtures/calibration-navigation.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
 const {serve}=require('../tools/web.cjs'),{startWebHub}=require('./fixtures/web-hub.cjs');
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
@@ -37,7 +38,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
     // No robot: the demo's Mechanisms says where mechanisms are added, and the simulated camera's settings can be changed.
     await page.click('#robot-setup-tab');await page.locator('#sim-setup strong').filter({hasText:'Starter Mecanum demo'}).waitFor();
-    await page.click('#calibrate-tab');await page.click('#cal-gate-sim');await page.click('#cal-robot-mechanisms');
+    await page.click('#calibrate-tab');await chooseCalibrationDemo(page);await page.click('#cal-robot-mechanisms');
     await page.locator('#cal-gates [data-cal-none]').filter({hasText:'Press + Add mechanism in Setup → Mechanisms, and Torque adds the mechanism to a copy of the demo.'}).waitFor();await shot('demo-mechanisms');
     await page.click('#cal-robot-camera');await wait(500);
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#cal-panel-camera [data-view-only]')].map(e=>e.id||e.innerText)),[],'the simulated camera’s controls work');
@@ -53,7 +54,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await pickRobot('Starter Mecanum demo copy');assert.equal(await boxes(),copy);
 
     await page.evaluate(()=>window.deck.page('drive'));
-    await page.click('#drive-other');await page.fill('#drive-ip','127.0.0.1');await page.click('#other-connection');await page.waitForSelector('#drive-address',{state:'hidden'});
+    await page.click('#connect-view .hub-extras button[aria-controls]');await page.fill('#drive-hub-address-ip','127.0.0.1');await page.click('#drive-hub-address-connect');await page.waitForSelector('#drive-hub-address',{state:'hidden'});
     await page.click('#calibrate-tab');await page.waitForFunction(()=>window.live.running(),null,{timeout:240000});
 
     // Setup → Debug: the port that gets a centre pulse is named, leaving in the middle of a check stops it, STOP lets go of a kept servo too.

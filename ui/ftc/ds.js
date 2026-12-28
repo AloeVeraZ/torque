@@ -10,8 +10,8 @@ let session=null,info={name:'FTC Robot',host:'',ssid:''},robotNetwork='',linkNot
 const users={1:null,2:null},padKeys={1:'',2:''},padStamps={1:0,2:0};
 // Driver Station settings (the menu's Settings), kept on this computer.
 const prefs={gamepadType:'auto',showRcBattery:true,autoTimer:true};
-try{Object.assign(prefs,JSON.parse(localStorage.getItem('deck-ds-settings')||'{}'));}catch{}
-function savePrefs(){try{localStorage.setItem('deck-ds-settings',JSON.stringify(prefs));}catch{}queueRender();}
+try{Object.assign(prefs,JSON.parse((window.TorquePreferenceStorage||localStorage).getItem('deck-ds-settings')||'{}'));}catch{}
+function savePrefs(){try{(window.TorquePreferenceStorage||localStorage).setItem('deck-ds-settings',JSON.stringify(prefs));}catch{}queueRender();}
 
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(message,ms=3500){const t=$('#ds-toast');t.textContent=message;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true;},Math.max(1500,ms));}

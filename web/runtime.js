@@ -2,6 +2,7 @@
 import {RobotAddresses,normalizeUrl,cleanSsid} from '../src/robot-addresses.cjs';
 import * as geometry from '../src/sim-geometry.cjs';
 import {createResume} from './resume.js';
+import {appearanceItem} from './appearance.js';
 import {askSetupName,nameKey,nameProblem} from './robot-names.js';
 import {setupNetwork} from './network.js';
 import {controllers} from './controllers.js';
@@ -84,12 +85,15 @@ let dismissed=false,opening=false,driveTried=false;
 let askedHost='',askedOne=false,presses=0,plugged=false;
 // The Wi-Fi robot this tab has open, kept over its reload (sessionStorage is each tab's own), so a hub on the cable, maybe another robot,
 // never takes its place by itself. comingBack: that robot, from the page load until a robot is open or the student closes it.
-const TAB_ROBOT='torque-web:tab-robot';
+// A folder or temporary session must never reconnect to this browser's robot
+// or leave an address behind for a subsequent session.
+const TAB_ROBOT=window.TorqueWorkspace||window.TorqueTemporary?null:'torque-web:tab-robot';
 let comingBack=null;
-try{const r=JSON.parse(sessionStorage.getItem(TAB_ROBOT));if(r&&hostOf(r.url)&&hostOf(r.url)!=='usb.control-hub')comingBack=r;}catch{}
-function forgetTabRobot(){comingBack=null;try{sessionStorage.removeItem(TAB_ROBOT);}catch{}}
+if(TAB_ROBOT)try{const r=JSON.parse(sessionStorage.getItem(TAB_ROBOT));if(r&&hostOf(r.url)&&hostOf(r.url)!=='usb.control-hub')comingBack=r;}catch{}
+function forgetTabRobot(){comingBack=null;if(TAB_ROBOT)try{sessionStorage.removeItem(TAB_ROBOT);}catch{}}
 // On every state change, so each way a robot opens counts. One that is still asked for or didn't answer changes nothing.
 function keepTabRobot(){
+  if(!TAB_ROBOT)return;
   const s=driven();if(!s)return;if(s.host==='usb')return forgetTabRobot();
   const r=drive.state().robot;if(!drive.linked()||!r)return;comingBack=null;
   try{sessionStorage.setItem(TAB_ROBOT,JSON.stringify({id:r.id,url:r.url,ssid:r.ssid,name:r.autoName===false?r.name:''}));}catch{}
@@ -220,27 +224,20 @@ function driveArrive(){
   const c=TorqueUsb.current();
   if(c)void show(c).catch(e=>window.toast?.(e.message));else void connectUSB();
 }
-function download(name,content){
+async function setupFile(name,content,files=[]){
+  if(window.TorqueTemporary)throw Error('Saving is off in a temporary session. Choose a robot folder to save your work.');
+  if(window.TorqueWorkspace){
+    const robotId=JSON.parse(robotStorage.getItem('deck-simulation-project-v2')||'{}').setupId;
+    const result=await window.TorqueWorkspace.saveArtifact({robotId,category:'Setup',name,bytes:content,files});
+    return result.path;
+  }
   const href=URL.createObjectURL(new Blob([content])),a=document.createElement('a');
   a.href=href;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(href),30000);
   return name;
 }
-let db;
 async function appearance(store,action,data){
-  if(action==='export-colour')return download(data.name+'.torque-colour.json',data.text);
-  db??=new Promise((resolve,reject)=>{
-    const r=indexedDB.open('torque-appearance',1);
-    r.onupgradeneeded=()=>{for(const s of ['themes','fonts'])r.result.createObjectStore(s,{keyPath:'id'});};
-    r.onsuccess=()=>{r.result.onclose=()=>{db=null;};resolve(r.result);};r.onerror=()=>reject(r.error);
-  });
-  const database=await db.catch(e=>{db=null;throw e;});
-  return new Promise((resolve,reject)=>{
-    const tx=database.transaction(store,action==='list'?'readonly':'readwrite'),items=tx.objectStore(store);
-    const value=action==='save'&&store==='fonts'?{...data,id:'font-'+crypto.randomUUID()}:data;
-    const req=action==='list'?items.getAll():action==='remove'?items.delete(data):items.put(value);
-    tx.oncomplete=()=>resolve(action==='save'?value:req.result);
-    tx.onabort=()=>reject(tx.error);
-  });
+  if(action==='export-colour')return setupFile(data.name+'.torque-colour.json',data.text);
+  return appearanceItem(store,action,data);
 }
 async function keepAwake(enabled){
   awake=enabled;
@@ -568,11 +565,19 @@ async function hubState(why,{reply=false}={}){
 let scanned,linking=null,debugAsked=0,sending=0,checking=0,sentOpMode=null;
 const fans=()=>{const fns=new Set();return {on:fn=>{fns.add(fn);return()=>fns.delete(fn);},emit:e=>{for(const fn of fns)try{fn(e);}catch{}}};};
 const debugFans=fans(),linkFans=fans(),servoFans=fans();
-// A team's file Torque is about to write over on the robot, kept in this browser (IndexedDB) by robot, name and time, unless the
-// newest copy kept of that name is the same (keepCopy in src/robot-link.cjs). It rejects when the copy can't be kept, so the robot's
-// file is not written over.
+// Preserve the original before overwriting a file on the robot. Folder backups
+// keep the source intact beside its identity in a dated Setup subfolder.
+// Browser storage de-duplicates consecutive copies by robot and filename.
 let backupDb,copies=0;
 async function keepCopy(robot,name,text){
+  if(window.TorqueTemporary)throw Error('Choose a robot folder before replacing '+name+'. Torque needs to save a backup first.');
+  if(window.TorqueWorkspace){
+    try{
+      const original='Before overwrite - '+String(name).replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g,'_').slice(-162).replace(/[.~ ]+$/,'_');
+      await setupFile(original,text,[{name:'Robot backup.json',bytes:JSON.stringify({robot,name,original},null,2)}]);
+      return name;
+    }catch(error){throw Error('Torque couldn’t back up '+name+' in the robot’s Setup folder, so it stopped before overwriting it. '+error.message,{cause:error});}
+  }
   try{
     backupDb??=new Promise((resolve,reject)=>{const r=indexedDB.open('torque-robot-backups',1);r.onupgradeneeded=()=>r.result.createObjectStore('copies');r.onsuccess=()=>{r.result.onclose=()=>{backupDb=null;};resolve(r.result);};r.onerror=()=>reject(r.error);});
     const database=await backupDb.catch(e=>{backupDb=null;throw e;});
@@ -725,7 +730,7 @@ function navigate(next){
 }
 // Settings → Controllers' User 1 and User 2 for Drive's Driver Station (pads: can MOVE THE ROBOT), live only while Drive shows an open
 // robot. robot() is first called from the controllers' poll, after drive exists.
-const {station:pads,...controllerApi}=controllers({read,write,download,practice:()=>page==='simulation',robot:()=>page==='drive'&&drive.isOpen(),preview:()=>page==='export'&&!!document.querySelector('#export-teleop')?.getClientRects().length});
+const {station:pads,...controllerApi}=controllers({read,write,download:setupFile,practice:()=>page==='simulation',robot:()=>page==='drive'&&drive.isOpen(),preview:()=>page==='export'&&!!document.querySelector('#export-teleop')?.getClientRects().length});
 // Drive's Update Robot Controller, on the hub Drive has open over the cable: WRITES, REMOVES AND INSTALLS ON ROBOT (web/rc-update.js).
 // Meanwhile carrier() and the other robot work are refused, as while code is sent, so Drive, Setup and Calibrate keep off the robot.
 let updating=false;
@@ -753,7 +758,7 @@ async function updateRobotController({file,replace,serial},progress){
   finally{updating=false;sending--;robotWork--;}
 }
 // Drive's FTC Driver Station: the desktop's own page in a frame over #robot-mount (web/station.js).
-const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,hardware,navigate,openTab,download,notes,mount:()=>document.querySelector('#robot-mount'),
+const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,hardware,navigate,openTab,download:setupFile,notes,mount:()=>document.querySelector('#robot-mount'),
   dismissed:()=>{presses++;dismissed=true;forgetTabRobot();stillOwed();stillUpdating();letGo();},learn:(c,info)=>cableOut.learn(c,info),lost:ms=>void cableOut.lost(ms),
   // Setup's Configure Robot with nothing open: a press, so the hub on the cable opens as Done does (Chrome's picker if need be).
   openCable:async()=>show(await rawCarrier('usb',undefined,true),{pressed:true}),
@@ -830,9 +835,9 @@ window.deck={
   network:async()=>network,scan:async()=>[],fullscreen:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
   themes:(action,data)=>appearance('themes',action,data),fonts:(action,data)=>appearance('fonts',action,data),
   themeGuide:async()=>openTab(new URL('THEMES.txt',location.href).href),
-  savePinout:async({name,data,kind})=>download(name+'.'+kind,kind==='png'?Uint8Array.from(atob(data),x=>x.charCodeAt(0)):data),
+  savePinout:async({name,data,kind})=>setupFile(name+'.'+kind,kind==='png'?Uint8Array.from(atob(data),x=>x.charCodeAt(0)):data),
   bugReport:async report=>openReport(report,bugAbout()),
-  bugReportBrowser:async report=>{const {name,text,message}=savedCopy(report,bugAbout());download(name,text);return {message};},
+  bugReportBrowser:async report=>{const {name,text,message}=savedCopy(report,bugAbout());const path=await setupFile(name,text);return {message:window.TorqueWorkspace?'Saved '+path+'.':message};},
   updateInfo:async()=>app,updateState:async()=>app,updateCheck:offline.check,
   programmerButton:(box,kind)=>programmerButton(box,kind,text=>notice?.(text)),
   onProjectOpen:fn=>{openProject=fn;},

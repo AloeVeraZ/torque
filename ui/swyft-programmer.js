@@ -8,7 +8,7 @@ window.DeckSwyft=(()=>{
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let root=null,api=null,shown=false,level='simple',snap=null,pending={},result=null,ask=null,error='',formEpoch=0,formSig='',traceTimer=null,pointing='',lastPresent=false,repick=false;
   const MODEL_KEY='torque.swyft.model';
-  let picked=null;try{picked=localStorage.getItem(MODEL_KEY);}catch{}
+  let picked=null;try{picked=(window.TorquePreferenceStorage||localStorage).getItem(MODEL_KEY);}catch{}
   const swyft=(action,data)=>api.swyft(action,data);
   const $=id=>root.querySelector('#'+id);
   const servo=()=>snap?.servo||{},live=()=>servo().settings||null,busy=()=>!!snap?.busy,models=()=>snap?.models||[];
@@ -186,7 +186,7 @@ window.DeckSwyft=(()=>{
     level:b=>{level=b.dataset.level;if(level==='simple'){const adv=new Set(defs().filter(r=>r.advanced).map(r=>r.key));for(const key of Object.keys(pending))if(adv.has(key))delete pending[key];}formEpoch++;syncTrace();},
     'close-rivals':()=>swyft('close-rivals'),
     read:async()=>{const r=await swyft('read');if(r?.ok){pending={};result=null;formEpoch++;}},
-    model:b=>{picked=b.dataset.id;repick=false;try{localStorage.setItem(MODEL_KEY,picked);}catch{}},
+    model:b=>{picked=b.dataset.id;repick=false;try{(window.TorquePreferenceStorage||localStorage).setItem(MODEL_KEY,picked);}catch{}},
     mode:b=>setMode(b.dataset.mode==='cr'),
     // Apply checks the servo first. The programmer cannot tell SWYFT servos apart, so the student confirms the one picked is
     // the one plugged in, every time: Yes writes, No writes nothing and sends them back to Servo.
@@ -194,7 +194,7 @@ window.DeckSwyft=(()=>{
       if(!m){ask={title:'Which SWYFT servo is plugged in?',text:'Torque cannot tell SWYFT servos apart, so check the label on the servo and pick it.',buttons:[...models().map(x=>[x.name,'ask-model',x.id]),['Cancel','cancel-ask']],choice:true};return;}
       const n=Object.keys(pending).length;
       ask={title:`Is the servo plugged in a SWYFT ${m.name}?`,text:`Torque cannot tell which SWYFT servo is plugged in, so check the label on the servo before writing. ${n} ${n===1?'change goes':'changes go'} to it when you press Yes.`,more:`${m.name}: ${m.rpm} RPM, ${m.torque} kg·cm, ${m.grams} g.`,buttons:[[`Yes, it is a ${m.name}`,'apply-go'],['No','apply-no']]};},
-    'ask-model':b=>{picked=b.dataset.id;try{localStorage.setItem(MODEL_KEY,picked);}catch{}ask=null;return actions.apply();},
+    'ask-model':b=>{picked=b.dataset.id;try{(window.TorquePreferenceStorage||localStorage).setItem(MODEL_KEY,picked);}catch{}ask=null;return actions.apply();},
     'apply-no':()=>{ask=null;repick=true;setTimeout(()=>$('swyft-models')?.querySelector('button')?.focus(),0);},
     'apply-go':async()=>{ask=null;render();const changes={...pending};result=await swyft('write',{changes});if(result.ok){pending={};formEpoch++;}},
     discard:()=>{pending={};result=null;ask=null;formEpoch++;},

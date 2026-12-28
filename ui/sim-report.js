@@ -58,7 +58,7 @@
     const tips=[];
     if(timedOut){const at=out.at(-1);tips.push({pin:at?.pin??null,text:`The route needs more than the ${auto??'autonomous'}${auto?' s':''} period${at?` (it was on ${at.label})`:''}. Remove a path, shorten pauses or raise motor power.`});}
     if(short.size)tips.push({pin:[...short.values()][0].pin,text:`Game pieces resting against a wall or a field part stop a robot that cannot pick them up. Move that end point further from the wall, ${globalThis.DeckMechanismTypes?.CHASSIS_ONLY?'':'add an intake in Setup → Mechanisms, '}or turn off Physical game elements in Simulate → Field.`});
-    if(grouped.size&&!driven)tips.push({pin:[...grouped.values()][0].pin,text:'Move that path’s points away from what it touched, or raise “Space around obstacles” in Path planning → Route options.',setting:'clearance'});
+    if(grouped.size&&!driven)tips.push({pin:[...grouped.values()][0].pin,text:'Move that path’s points away from what it touched, or raise “Obstacle spacing target” in Path planning → Route options.',setting:'clearance'});
     const slow=out.length>1?out.reduce((a,b)=>b.total>a.total?b:a):null;
     if(slow&&total>0){const parts=[slow.pause>.05&&`${s1(slow.pause)} stopped for ${slow.actions.length?slow.actions.join(', ').toLowerCase():'a pause'}`,slow.turn>.05&&`${s1(slow.turn)} turning in place`,slow.idle>.2&&`${s1(slow.idle)} stopped`].filter(Boolean);
       tips.push({pin:slow.pin,text:`${slow.label} takes the longest: ${s1(slow.total)} of ${s1(total)}${parts.length?`, including ${parts.join(' and ')}`:''}. Changes there save the most time.`});}
@@ -86,7 +86,7 @@
   // grow sets flex-grow through the CSSOM: the app's content security policy ignores style attributes.
   const el=(tag,attrs={},children=[])=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs))k==='text'?e.textContent=v:k==='grow'?e.style.flexGrow=String(v):k.startsWith('on')?e[k]=v:e.setAttribute(k,v);e.append(...children);return e;};
   // Settings a tip can open: onSetting(key) shows it in Path planning → Route options.
-  const SETTINGS={clearance:'Space around obstacles',optimize:'Optimize'};
+  const SETTINGS={clearance:'Obstacle spacing target',optimize:'Optimize'};
   const editButton=(pin,label,onEdit)=>el('button',{type:'button',class:'text-button sim-report-edit',onclick:()=>onEdit(pin),text:`Edit ${label}`});
   // What to do after this run, most likely first: fix the path where something went wrong, or take a clean
   // run to the robot. Each action is {id, label, run}; the page supplies what they do.

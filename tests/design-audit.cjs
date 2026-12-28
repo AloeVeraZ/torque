@@ -1,7 +1,7 @@
 'use strict';
 const {openSetupTool}=require('./fixtures/setup-tool.cjs');
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
-const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
+const {openCalibrationSection,chooseCalibrationDemo}=require('./fixtures/calibration-navigation.cjs');
 // The look, measured. Every screen of the real app, light and dark, is checked for the marks that make an interface read
 // as machine-made: capsules, boxes inside boxes, tiny capitals, glows, blur, a coloured stripe down a card's side, arrows
 // on buttons, code type on plain words, a type face or weight outside the two families (a font's own sample in Settings → Text
@@ -73,7 +73,7 @@ function probe(){
       FtcSocket.prototype.send=function(bytes){try{this.sim?.receive(new Uint8Array(bytes));}catch{}};FtcSocket.prototype.close=async function(){this.sim?.stop();this.sim=null;this.socket=null;this.listeners.clear();};
       Network.prototype.status=async()=>({connected:true,available:true,native:true,ssid:'9999-C-RC'});Network.prototype.scan=async()=>[{ssid:'9999-C-RC',security:'WPA2'},{ssid:'Robotics Lab',security:'WPA2'}];});
     await page.evaluate(()=>window.deck.network());for(const r of [{name:'Practice bot',url:'192.168.43.1',kind:'ftc'},{name:'MotionModule',url:'192.168.4.1'}])await page.evaluate(x=>window.deck.save(x),r);
-    const go=async p=>{await page.evaluate(x=>window.deck.page(x),p);await page.waitForFunction(x=>state.page===x,p);},click=s=>page.locator(s).first().click(),simTab=t=>page.evaluate(x=>document.querySelector(`.sim-tabs [data-tab=${x}]`).click(),t);
+    const go=async p=>{await page.evaluate(x=>window.deck.page(x),p);await page.waitForFunction(x=>state.page===x,p);},click=s=>page.locator(s).first().click(),simTab=t=>click('#sim-tab-'+t);
     const shut=()=>page.evaluate(()=>{for(const d of document.querySelectorAll('dialog[open]'))d.close();setMenu(false);closeWifiPicker();});let loaded=false;
     const screens=[
       ['Drive',()=>go('drive')],['Drive / saved robots',async()=>{await go('drive');await click('#manage-robots');}],['Drive / other connection',async()=>{await go('drive');await click('#drive-other');},()=>click('#drive-hub')],['Drive menu',async()=>{await go('drive');await click('#more');await page.hover('#menu-shortcuts');},shut],['Wi-Fi list',async()=>{await go('drive');await click('#network-chip');await page.waitForTimeout(400);},shut],['Keyboard shortcuts',async()=>{await click('#more');await click('#menu-shortcuts');},shut],['Licenses and credits',async()=>{await click('#more');await click('#menu-settings');await click('[data-settings-section=about]');await click('#about-credits');},shut],
@@ -84,7 +84,7 @@ function probe(){
       ['Calibrate → Chassis Testing',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
       ['Chassis Testing run',async()=>{
         await go('calibrate');await click('#cal-tab-imucal');
-        const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();
+        await chooseCalibrationDemo(page);
         await click('#cal-imucal [data-fca=start]');await page.locator('#cal-imucal [data-fca=stop]').waitFor();
       },async()=>{
         await click('#cal-imucal [data-fca=stop]');await page.locator('#cal-imucal [data-fca-said]').waitFor();
@@ -92,10 +92,10 @@ function probe(){
       }],
       ['Calibrate → Manual tuning → Chassis tuning',()=>openCalibrationSection(page,'measurements')],
       ['Calibrate → Automatic tuning → Settings',async()=>{await openCalibrationSection(page,'chassis');await click('#cal-imucal [data-fca-detail=results]');await page.locator('[data-hardware-settings]').scrollIntoViewIfNeeded();}],
-      ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
+      ['Calibrate → Electronics',async()=>{await go('calibrate');await chooseCalibrationDemo(page);await openCalibrationSection(page,'electronics');}],['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
       // The first visit waits for Simulate to load its field and robot.
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],['Simulate → Path planning',()=>simTab('plan')],['Simulate → Run & review',()=>simTab('run')],
-      ['Simulate → Video editor',async()=>{await page.waitForFunction(()=>document.querySelector('#sim-tab-video')?.dataset.state==='done',null,{timeout:120000}).catch(()=>{});await simTab('video');await page.waitForTimeout(400);if(await page.locator('#sim-video-run[open]').count())await page.click('#sim-video-run button[value=no]');}],
+      ['Simulate → Video editor',async()=>{await click('#sim-tab-video[data-state=done]');await page.locator('#studio-play').waitFor();await page.locator('#studio-loading').waitFor({state:'hidden'});}],
       ['Export → Autonomous',async()=>{await go('export');await click('#export-tab-auto');await click('#export-auto-tab-send');}],['Export → Autonomous → Save to a file',()=>click('#export-auto-tab-files')],
       ['Export → Autonomous → More formats',async()=>{await go('export');await click('#export-tab-auto');await click('#export-auto-tab-files');
         const formats=page.locator('#sim-export-formats');if(await formats.getAttribute('open')===null)await formats.locator('summary').click();}],

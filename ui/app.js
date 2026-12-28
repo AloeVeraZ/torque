@@ -1,5 +1,6 @@
 'use strict';
-const prefs={get:(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,value);window.TorquePreferenceChanged?.(key);return true;}catch{return false;}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
+const preferenceStore=()=>window.TorquePreferenceStorage||localStorage;
+const prefs={get:(key,fallback)=>{try{return preferenceStore().getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{preferenceStore().setItem(key,value);window.TorquePreferenceChanged?.(key);return true;}catch{return false;}},remove:key=>{try{preferenceStore().removeItem(key);}catch{}}};
 const $=s=>document.querySelector(s),api=window.deck;let state={page:'drive',robots:[],loading:false},hardware={},wifi={ssid:''},pendingWifi=null,pendingAuth=null,listKey='',nearbyNetworks=[],selectedNetwork=null,scanPromise=null;
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
@@ -174,7 +175,7 @@ function renderLibrary(force=false){
     if(detail)button.append(el('small','',detail));
     button.append(el('span','',current?'Resume':'Connect'));button.onclick=()=>connect(r);return button;
   }));
-  if(!recents.length)$('#recent-robots').append(el('p','hint','Add a robot or connect to save it here.'));
+  if(!recents.length)$('#recent-robots').append(el('p','hint','Connect to save a robot’s address here. Open Setup to create or edit a robot offline.'));
   // A row arrives once: drawn again (a save, a new Wi-Fi), it stays where it is instead of rising in a second time.
   const shown=renderLibrary.shown||new Set();renderLibrary.shown=new Set(robots.map(r=>r.id));
   $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(isOpen(r)?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span',r.kind==='ftc'?'robot-kind-mark hub-picture':'robot-kind-mark'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',api.web&&r.lastOpened?`opened ${since(r.lastOpened)}`:r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
@@ -187,7 +188,7 @@ function renderLibrary(force=false){
   $('#library-empty').hidden=robots.length>0;
   $('#library-empty-art').toggleAttribute('hidden',all.length>0);
   $('#library-empty-title').textContent=all.length?'No robots match your search':'No saved robots yet';
-  $('#library-empty-text').textContent=all.length?'Try part of its name or address.':'Add an address or connect to a robot from Drive.';
+  $('#library-empty-text').textContent=all.length?'Try part of its name or address.':'Add a robot’s address here. Your saved projects are in Setup’s Robot menu.';
   $('#library-search').hidden=all.length<6&&!query;
 }
 const robotFullscreen=window.DeckRobotFullscreen.create(api),touchscreen=window.DeckTouchUI.create({handheld:()=>hardware.builtInController,enabled:()=>$('#touch-keyboard-auto').checked});window.DeckNumberSliders.attach(document.body);
@@ -485,7 +486,7 @@ $('#update-download').onclick=()=>void(async()=>{updateButtons(true,'update-down
 // (an update is published) and says which version is installed. A yellow dot marks a new version until it is dismissed
 // (Not now); a later version brings it back. Clicking opens App updates with Main / Testing, checked at once.
 let updateOffer=null,updateInfoNow=null;
-const DISMISSED='torque-update-dismissed',dismissed=()=>{try{return localStorage.getItem(DISMISSED)||'';}catch{return '';}};
+const DISMISSED='torque-update-dismissed',dismissed=()=>prefs.get(DISMISSED,'');
 function paintUpdateIcon(state,tip){const b=$('#update-ready');b.dataset.state=state;b.dataset.tip=tip;b.setAttribute('aria-label',tip);
   b.classList.toggle('has-update',state==='available'&&dismissed()!==updateOffer?.latest);}
 // Read-only: never api.updateInfo() here, which closes an open robot page (a robot being driven) as the popup opens.
@@ -501,7 +502,7 @@ async function checkInDialog(){updateButtons(true,'update-check');resetUpdateRes
       if(result.notes){$('#update-notes').textContent=result.notes;$('#update-changelog').hidden=false;}}}
   catch(e){$('#update-status').textContent='Could not check for updates: '+e.message;}finally{updateButtons(false);}}
 $('#update-ready').onclick=()=>void(async()=>{await showUpdates();if(!updateBusy)await checkInDialog();})();
-$('#update-dismiss').onclick=()=>{if(updateOffer){try{localStorage.setItem(DISMISSED,updateOffer.latest);}catch{}}$('#update-dismiss').hidden=true;paintUpdateIcon($('#update-ready').dataset.state,$('#update-ready').dataset.tip);};
+$('#update-dismiss').onclick=()=>{if(updateOffer){prefs.set(DISMISSED,updateOffer.latest);}$('#update-dismiss').hidden=true;paintUpdateIcon($('#update-ready').dataset.state,$('#update-ready').dataset.tip);};
 if(!api.web){setTimeout(()=>void offerUpdate(),4000);setInterval(()=>void offerUpdate(),4*3600*1000);}
 api.onUpdateProgress?.(p=>{if(p.phase==='installing'){$('#update-progress').removeAttribute('value');$('#update-status').textContent='Download verified. Installing update and restarting…';return;}if(p.total){$('#update-progress').max=p.total;$('#update-progress').value=p.bytes;}$('#update-status').textContent=p.total?`Downloading ${megabytes(p.bytes)} of ${megabytes(p.total)}…`:`Downloading ${megabytes(p.bytes)}…`;});
 
@@ -697,7 +698,7 @@ function renderThemes(){
     $(`#colours-${kind}`).replaceChildren(...(station?[lookCard(app,{id:'same',name:'Same as the app',dot:primary(app),checked:picked==='same',pick:()=>choose(kind,'colour','same')})]:[]),
       ...(own?[lookCard(own.theme,{id:'theme',name:own.name,dot:primary(own),checked:picked==='theme',pick:()=>choose(kind,'colour','theme')})]:[]),
       ...colourList(kind).map(c=>lookCard(c,{id:c.id,name:c.name,dot:primary(c),checked:c.id===picked,pick:()=>choose(kind,'colour',c.id),
-        actions:c.custom?[{act:'edit',text:'Edit',run:()=>openEditor(kind,c)},{act:'export',text:'Export',run:()=>exportColour(c)}]:[],remove:c.custom?()=>removeColour(c):null})),
+        actions:c.custom?[{act:'edit',text:'Edit',run:()=>openEditor(kind,c)},...(window.TorqueTemporary?[]:[{act:'export',text:'Export',run:()=>exportColour(c)}])]:[],remove:c.custom?()=>removeColour(c):null})),
       ...(full?[]:[addCard('theme-card','Add a colour',()=>openEditor(kind,null))]));
     $(`#colours-${kind}-full`).textContent=full?`This list is full at ${Themes.MAX_COLOURS} colours. Remove one of yours to add another.`:'';
     // Themes: the built-in ones in this list's colour, imported ones in their own, then + while the list has room.

@@ -84,11 +84,27 @@
       // Save to a file: this autonomous as the code Send to robot puts on the robot, or why there is none yet (the formats under
       // it can also include companion files).
       if(o.guidanceBox)show(o.guidanceBox,[guidance,competition]);
-      if(o.filesBox)show(o.filesBox,[problem?h('p',{key:'problem',className:'cal-sense-note bad'},problem):null,
-        h('div',{key:'save',className:'button-row'},planButton,h('button',{type:'button',className:'primary','data-at':'save',...off(unavailable)},'Save source file…'),
-          h('button',{type:'button',className:'secondary','data-at':'copy',...off(unavailable)},'Copy code'),h('span',{className:'hint',role:'status','data-at-saved':''},savedNote))]);
+      const receipt=o.temporary?'Temporary session. Choose storage to save files.':savedNote;
+      if(o.fileStatus)show(o.fileStatus,receipt||problem?h('p',{className:'hint',role:'status','data-at-saved':''},problem||receipt):null);
+      if(o.filesBox)show(o.filesBox,[problem&&!o.fileStatus?h('p',{key:'problem',className:'cal-sense-note bad'},problem):null,
+        h('div',{key:'save',className:'button-row'},planButton,h('button',{type:'button',className:'primary','data-at':'save',...off(o.temporary?'Choose storage to save files.':saving?'Saving…':unavailable)},o.folder?'Save a copy':'Save source file…'),
+          h('button',{type:'button',className:'secondary','data-at':'copy',...off(unavailable)},'Copy code'),!o.fileStatus&&h('span',{className:'hint',role:'status','data-at-saved':''},receipt))]);
       if(o.codeBox)show(o.codeBox,h(Code,{name:code&&ok?code.name:'',source:code&&ok?code.source:'','data-at-code':'',why:problem?'The code shows here once the route is ready.':'Torque is writing the code…'}));}
     // The pop-up: the name, then what to do with it (send it, or only keep it).
+    let saving=false;
+    async function saveCurrent(){
+      const route=o.route(),expected=sourceKey(route,nameOf(o,route));
+      if(saving||picking||sending||route.problem||o.supported()||o.temporary)return;
+      const current=()=>{const live=o.route();return !live.problem&&expected===sourceKey(live,nameOf(o,live));};
+      saving=true;savedNote='Saving…';render();
+      try{
+        const out=expected===codeKey&&code?code:await o.code();
+        if(!current()||o.supported())throw Error('The robot or route changed. Save again.');
+        const path=await o.saveFile(out.name,out.source,out.files);
+        if(current())savedNote=path?`Saved to ${path}`:'';
+      }catch(e){if(current())savedNote=`It was not saved: ${e?.message||e}`;}
+      finally{saving=false;render();}
+    }
     function ask(sendAfter){const d=box.querySelector('dialog.at-name');if(!d)return;const target=o.connected(),route=o.route(),original=sourceKey(route,nameOf(o,route)),input=d.querySelector('input'),go=d.querySelector('[data-at-go]');input.value=nameOf(o,route);go.textContent=sendAfter?sendLabel():'Save the name';d.returnValue='';
       // A name something else on this robot has keeps the pop-up open, with the browser's own message at the box.
       const taken=()=>input.setCustomValidity?.(o.taken?.(cleanName(input.value)||defaultName(route))||'');input.oninput=()=>input.setCustomValidity?.('');input.oninput();go.onclick=taken;
@@ -116,8 +132,8 @@
       if(a==='run')return void o.toRun?.();
       if(a==='plan')return void o.toPlan?.();if(a==='files')return void o.toFiles?.();
       if(a==='send')return o.connected()?ask(true):render();if(a==='rename')return ask(false);const route=o.route();if(!code||route.problem||o.supported()||sourceKey(route,nameOf(o,route))!==codeKey)return render();
-      if(a==='save')return void Promise.resolve(o.saveFile(code.name,code.source)).then(f=>note(f?`Saved to ${f}`:''),x=>note(`It was not saved: ${x?.message||x}`));
+      if(a==='save')return void saveCurrent();
       if(a==='copy')return void Promise.resolve(o.copy(code.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Select the code on this page and copy it.'));};
     box.addEventListener('click',click);o.filesBox?.addEventListener?.('click',click);
-    return {refresh:render,name:()=>nameOf(o,o.route())};}
+    return {refresh:render,saveCurrent,name:()=>nameOf(o,o.route())};}
   return {create,cleanName,defaultName,facts};});

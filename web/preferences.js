@@ -1,5 +1,7 @@
-// Only portable, built-in choices belong here. Project files, hardware, names,
-// imported assets and credentials never go in the cookie or preference file.
+import {appearanceKey,prepareAppearance} from './appearance.js';
+
+// Only portable, built-in choices belong in browser mode's optional cookie
+// or separately linked preferences file.
 const choices={
   'torque-app-colour':['mono','torque','purple','orange'],
   'torque-app-theme':['torque','dev','first','nyc-first'],
@@ -11,6 +13,54 @@ const choices={
   'deck-virtual-keyboard':['on','off']
 };
 for(const key of ['colour','theme'])choices['torque-station-'+key]=['same',...choices['torque-app-'+key]];
+// A robot folder already has an autosave, conflict detection and recovery.
+// Keep its settings in that same workspace, including user-created colours,
+// imported theme IDs and Driver Station choices. Never mirror them in cookies.
+const preferenceKey='torque-web:preferences';
+const fields=[...Object.keys(choices),'torque-looks','torque-colours','torque-app-colour-last','torque-station-colour-last',
+  'torque-update-dismissed','torque.swyft.model','deck-ds-settings','torque-trip-muted','torque-trip-best'];
+
+function folderPreferences(store){
+  const settings=Object.create(null);
+  let saved;
+  try{saved=JSON.parse(store.getItem(preferenceKey));}catch{/* Ignore invalid settings, never borrow the browser's. */}
+  for(const key of fields)if(typeof saved?.[key]==='string')settings[key]=saved[key];
+  function update(key,value){
+    if(!fields.includes(key)||(settings[key]??null)===value)return;
+    const next={...settings};
+    if(value===null)delete next[key];else next[key]=value;
+    store.setItem(preferenceKey,JSON.stringify(next));
+    if(value===null)delete settings[key];else settings[key]=value;
+  }
+  return {getItem:key=>settings[key]??null,setItem:(key,v)=>update(key,String(v)),removeItem:key=>update(key,null)};
+}
+
+// Called only for migration. openFolder consults the seed only on creation.
+// A temporary session is an independent source, even on a shared computer.
+export function preferenceSeed(source){
+  let appearance=null,previous={};
+  // The cookie can outlive the old localStorage preference keys.
+  try{
+    if(source===window.localStorage){
+      const raw=document.cookie.split('; ').find(v=>v.startsWith(cookie));
+      if(raw)previous=clean(JSON.parse(decodeURIComponent(raw.slice(cookie.length))));
+    }
+  }catch{/* Cookie access may be blocked. */}
+  return {
+    keys:()=>typeof source.keys==='function'?source.keys():Object.keys(source),
+    async prepareAppearance(dir){appearance=await prepareAppearance(dir,source);},
+    getItem(key){
+      if(key===appearanceKey)return appearance;
+      if(key!==preferenceKey)return source.getItem(key);
+      const settings={};
+      for(const field of fields){
+        const value=source.getItem(field)??previous[field];
+        if(value!=null)settings[field]=value;
+      }
+      return Object.keys(settings).length?JSON.stringify(settings):null;
+    }
+  };
+}
 const fileName='Torque preferences.json',cookie='torquePreferences=';
 function clean(source){
   return Object.fromEntries(Object.entries(choices).filter(([k,values])=>values.includes(source?.[k])).map(([k])=>[k,source[k]]));
@@ -37,7 +87,11 @@ async function contents(handle){
   return file.text();
 }
 export async function preferences(remember){
-  if(window.TorqueTemporary)return;
+  // TorqueStart awaits this before boot.js loads theme.js, motion.js or the UI.
+  if(window.TorqueTemporary||window.TorqueWorkspace){
+    window.TorquePreferenceStorage=window.TorqueTemporary?.storage||folderPreferences(window.TorqueWorkspace.storage);
+    return;
+  }
   let handle,previous,status,disconnect,paused=false,pending=Promise.resolve();
   const report=text=>{if(status)status.textContent=text;};
   function pause(){

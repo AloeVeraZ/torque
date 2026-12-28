@@ -29,7 +29,7 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
   const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);await new Promise(r=>server.once('listening',r));
   const url='http://127.0.0.1:'+server.address().port+'/torque/',browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
   // One fresh browser and hub for each part. hubs: the hub's configurations; h.said: the active one the robot still reports after a change.
-  const part=async(label,configurations,fn)=>{
+  const part=async(label,configurations,fn,folder=false)=>{
     let toPage=()=>{};const sim=new SimController({send:b=>toPage([...b]),configurations,active:configurations[0]?.name||'No Config Set'}).start();
     const h={sim,name:'9999-C-RC',said:null,hears(b){sim.receive(Uint8Array.from(b));},push(){},
       http(m,p){if(p==='/js/rcInfo.json')return {status:200,text:JSON.stringify({networkName:h.name,deviceName:h.name,isREVControlHub:true,activeConfigName:h.said||sim.active})};if(p==='/torque/ping')return {status:200,text:'{"torque":5}'};return {status:404,text:''};},
@@ -45,11 +45,14 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
           open:async()=>{if(!window.__plugged)throw Object.assign(Error('Plug in the Control Hub with USB-C and press Connect USB, or join its Wi-Fi.'),{code:'disconnected'});if(window.__fail)throw Object.assign(Error(window.__fail),{code:'busy'});if(!open){open=carrier();emit('opened');}return open;},
           close:()=>{if(!open)return false;open=null;emit('dropped');return true;},onChange:fn=>{fns.add(fn);return()=>fns.delete(fn);}};
         Object.defineProperty(window,'TorqueUsb',{configurable:true,get:()=>module,set(v){module=Object.assign(v,fake);}});});
+      if(folder)await ctx.addInitScript(()=>{
+        window.showDirectoryPicker=()=>navigator.storage.getDirectory();
+      });
       const page=await ctx.newPage();page.setDefaultTimeout(25000);page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());
-      toPage=b=>void page.evaluate(b=>window.hubSays?.(b),b).catch(()=>{});await page.goto(url);await page.click('#web-browser-store');
+      toPage=b=>void page.evaluate(b=>window.hubSays?.(b),b).catch(()=>{});await page.goto(url);await page.click('#web-browser-store');if(folder)await page.click('#web-create-confirm');
       const t={h,page,wait:ms=>page.waitForTimeout(ms),text:s=>page.locator(s).textContent(),
         // The open robot as saved: its name, its hubs, and what Setup calls and wires each drive motor.
-        state:()=>page.evaluate(()=>{const p=JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>/simulation-project/.test(k)))),w=p.robot.wiring||{};
+        state:()=>page.evaluate(()=>{const p=JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2')),w=p.robot.wiring||{};
           return {open:p.setupName,own:p.hubs||[],unsent:p.planUnsent||null,loc:p.sensors.localization,read:p.calibration?.hub?.readout?.map(d=>d.name)||null,expansion:w.hubs?.expansion?.address||null,demo:p.setups.find(s=>s.id==='preset:startermecanum')?.data?.hubs||[],
             fl:`${p.robot.devices?.frontLeft?.name||'frontLeft'} ${w.devices?.['robot.frontLeft']?.hub}:${w.devices?.['robot.frontLeft']?.port}`,fr:p.robot.devices?.frontRight?.name||'frontRight'};}),
         soon:async(what,fn,ms=30000)=>{const end=Date.now()+ms;let last;while(Date.now()<end){try{last=await fn();if(last===true)return;}catch(e){last=e.message;}await page.waitForTimeout(150);}throw Error(`${label}: not within ${ms} ms: ${what} (${JSON.stringify(last)}; ${JSON.stringify(await t.state())}; ${await t.text('#rs-plug')})`);},
@@ -112,18 +115,18 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
       await t.plug(false);await t.plug(true,'HUBNEW','2222-RC');await ask.waitFor();await ask.locator('[value=this]').click();await t.connected();await t.soon('Season bot takes the replaced hub',async()=>(await t.state()).own.includes('s:HUBNEW'));assert.equal((await t.state()).open,'Season bot');});
     // The hub plugged in is Practice bot's (or nobody's), and a robot with another hub is opened by hand, from the list or a file.
     await part('3. a robot with another hub, opened by hand',[{name:'competition',xml:xml(['fl','fr','bl','br'])}],async t=>{const {page}=t,ask=page.locator('#hub-other');
-      const saved=name=>page.evaluate(n=>{const p=JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>/simulation-project/.test(k)))),d=p.setupName===n?p:p.setups.find(s=>s.name===n).data;return [(d.hubs||[]).join(),d.robot.devices?.frontLeft?.name,d.sensors.localization].join('|');},name);
+      const saved=name=>page.evaluate(n=>{const p=JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2')),d=p.setupName===n?p:p.setups.find(s=>s.name===n).data;return [(d.hubs||[]).join(),d.robot.devices?.frontLeft?.name,d.sensors.localization].join('|');},name);
       const pick=async name=>{await page.click('#sim-setup');await page.locator('#sim-setup-list [data-setup-id]',{hasText:name}).first().click();await t.soon(name+' is open',async()=>(await t.state()).open===name);},other=n=>[{name:'competition',xml:xml(n,PINPOINT)}];
       const season='s:HUBONE,n:9999-C-RC|fl|encoders',practice='s:HUBTWO,n:1111-RC|drive1|fused';
       await t.setup('setup');await t.make('Season bot');await t.setup('setup');await t.plug(true);await t.connected();await t.soon('its hub',async()=>await saved('Season bot')===season);
-      const file=await page.evaluate(()=>JSON.stringify({deckSimulation:2,...JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>/simulation-project/.test(k)))),setups:[]}));
+      const file=await page.evaluate(()=>JSON.stringify({deckSimulation:2,...JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2')),setups:[]}));
       await t.plug(false);await t.make('Practice bot');await t.setup('setup');t.h.sim.configurations=other(['drive1','drive2','drive3','drive4']);await t.plug(true,'HUBTWO','1111-RC');await t.connected();await t.soon('its hub',async()=>await saved('Practice bot')===practice);
       const kept=async when=>{assert.equal(await saved('Season bot'),season,when);assert.equal(await saved('Practice bot'),practice,when);};
       await pick('Season bot');await ask.waitFor();await kept('picked from the list');await ask.getByText('Not now').click();await t.wait(6000);await kept('Not now');assert.equal(await ask.isVisible(),false,'asked once');
       await page.click('#rs-read');await ask.waitFor();await kept('asked again');assert.equal((await t.state()).open,'Season bot');
       await ask.getByRole('button',{name:'Open “Practice bot”'}).click();await t.soon('Practice bot opens',async()=>(await t.state()).open==='Practice bot');await t.connected();await kept('back on Practice bot');
       // A read of the hub on its way as the file opens ends while that robot is still loading: it must not go into it.
-      await page.evaluate(()=>{window.__until=()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>/simulation-project/.test(k)))).setupName==='Backup bot';});await page.click('#rs-read:not([disabled])');
+      await page.evaluate(()=>{window.__until=()=>JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2')).setupName==='Backup bot';});await page.click('#rs-read:not([disabled])');
       const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#sim-open').first().evaluate(b=>b.click())]);await chooser.setFiles({name:'Backup bot.json',mimeType:'application/json',buffer:Buffer.from(file)});
       await ask.waitFor();await page.evaluate(()=>{window.__until=null;});await kept('a file opened');assert.equal(await saved('Backup bot'),season,'the file keeps its own names');await ask.getByText('Not now').click();
       // A hub no robot knows, Not now, then the other robot from the list; then that robot takes it.
@@ -148,6 +151,34 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
     await part('6. Export after a read',TWO,async t=>{await t.setup('connect');await t.make('Team bot');await t.page.evaluate(()=>window.deck.page('export'));await t.page.click('[data-export-tab=teleop]');
       await t.plug(true);await t.soon('Export has the robot',async()=>/^Connected to 9999-C-RC/.test(await t.text('#export-link')));await t.wait(1000);
       const off=await t.page.evaluate(()=>[...document.querySelectorAll('#export-teleop button')].filter(b=>/Torque is busy/.test(b.title+b.textContent)).length+(/Torque is busy with the robot/.test(document.querySelector('#export-teleop').innerText)?1:0));assert.equal(off,0,'nothing still waits');});
+    await part('8. folder writes complete before a send',OLD,async t=>{
+      const {page}=t;
+      await t.setup('connect');await t.make('Team bot');await page.click('#export-tab');await page.click('#export-tab-teleop');
+      await t.plug(true);await t.soon('Export has the robot',async()=>/^Connected to 9999-C-RC/.test(await t.text('#export-link')));
+      await page.click('[data-rt-view=send]');
+      await page.evaluate(()=>{
+        const link=window.deck.robotLink,save=window.TorqueWorkspace.saveArtifact;
+        window.steps=[];window.failWrite=true;
+        window.TorqueWorkspace.saveArtifact=async job=>{
+          if(window.failWrite)throw Error('Folder is full.');
+          const result=await save(job);
+          window.steps.push([job.category,result.path,job.bytes]);
+          return result;
+        };
+        window.deck.robotLink=async(action,data)=>{
+          if(action!=='send')return link(action,data);
+          window.steps.push(['send',...Object.values(data.files)]);
+          return {built:true,seconds:1};
+        };
+      });
+      const send=async()=>{await page.click('[data-rt=send]:enabled');await page.click('[data-rt-go]');};
+      await send();await page.getByText(/Folder is full/).first().waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.steps),[]);
+      await page.evaluate(()=>{window.failWrite=false;});await send();
+      await page.waitForFunction(()=>window.steps.length===2);
+      const [saved,sent]=await page.evaluate(()=>window.steps);
+      assert.equal(saved[0],'TeleOp');assert.ok(saved[1].startsWith('Team bot/TeleOp/'));assert.equal(sent[0],'send');assert.equal(saved[2],sent[1]);
+    },true);
     console.log('web-setup-connect-ui: passed');
   }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -16,4 +16,14 @@ async function openCalibrationSection(page, section, {all = false} = {}) {
   }
 }
 
-module.exports = {openCalibrationSection};
+// A built-in preset explicitly opts into a simulated target. Never run
+// calibration checks until the Calibrate panel confirms that choice.
+async function chooseCalibrationDemo(page) {
+  const sample = page.locator('#calibrate-view .cal-page[data-sample]');
+  if (await sample.isVisible()) return;
+  await page.click('#sim-setup');
+  await page.click('#sim-setup-list [data-setup-id="preset:startermecanum"]');
+  await sample.waitFor();
+}
+
+module.exports = {openCalibrationSection, chooseCalibrationDemo};

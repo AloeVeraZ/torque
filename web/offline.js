@@ -68,7 +68,7 @@ async function update(){
   if(window.TorqueTemporary){
     // A robot folder keeps the session first (web/startup.js); Not now leaves the warning as it was.
     if(window.TorqueSavePrompt&&await window.TorqueSavePrompt()!=='later')return;
-    if(!confirm('Updating reloads Torque, and this temporary session’s robots and changes will be lost. To keep a copy, cancel and choose Setup → Save file… first.'))return;
+    if(!confirm('Updating reloads Torque, and this temporary session’s robots and changes will be lost. To keep your work, cancel and choose storage first.'))return;
   }
   const worker=registration?.waiting;
   if(!worker)return void reload();

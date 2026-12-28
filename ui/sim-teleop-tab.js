@@ -90,6 +90,16 @@
     let autoTarget=null;
     const automatic=()=>!!autoTarget&&autoTarget===o.connected();
     const lastSent=()=>{try{const last=JSON.parse(o.sent.get()||'null');return last?.target===o.connected()?last||{}:{};}catch{return {};}};
+    let saving=false,savedFor='';
+    const fileId=b=>JSON.stringify([o.setupId?.(),b.tele.file,sig(b.tele.source||'')]);
+    async function saveCurrent(){
+      const b=build(o);
+      if(saving||fileReason(b)||o.temporary)return;
+      saving=true;savedFor=fileId(b);savedNote='Saving…';render();
+      try{const path=await o.saveFile(b.tele.file,b.tele.source);savedNote=path?`Saved to ${path}`:'';}
+      catch(e){savedNote=`It was not saved: ${e?.message||e}`;}
+      finally{saving=false;render();}
+    }
     const fileReason=b=>b.tele.error||(!b.tele.source?'Wait for Torque to generate the TeleOp.':'');
     const filesButton=()=>h('button',{type:'button',className:'primary','data-rt':'files'},'Save to a file');
     const connectionReason=()=>o.web?'Save the code to a file for upload.':!o.connected()?'Connect the Control Hub by USB or Wi-Fi first.':'';
@@ -206,7 +216,7 @@
       const button=(rt,className,text,why)=>h('button',{type:'button',className,'data-rt':rt,...off(why)},text),said=(attr,text)=>h('span',{className:'hint',role:'status',[attr]:''},text),row=(...inside)=>h('div',{className:'button-row'},...inside),group=text=>h('h3',{className:'cal-group-title'},text),hint=text=>h('p',{className:'hint'},text);
       show(o.filesBox,h(globalThis.DeckReact.Fragment,null,h('h2',null,'Save TeleOp code'),hint(`Save “${b.tele.opMode||b.state.name||T.FULL_OP_MODE}” to use in your team’s own code.`),
         b.tele.error?h('p',{className:'cal-sense-note bad'},b.tele.error):null,
-        row(button('save','primary','Save source file…',why),button('copy','secondary','Copy code',why),said('data-rt-saved',savedNote)),
+        row(button('save','primary',o.folder?'Save a copy':'Save source file…',o.temporary?'Choose storage to save files.':saving?'Saving…':why),button('copy','secondary','Copy code',why),said('data-rt-saved',o.temporary?'Temporary session. Choose storage to save files.':savedFor===fileId(b)?savedNote:'')),
         h('details',{className:'sim-fold rt-file-options'},h('summary',null,config?'Calibration and robot configuration':'Calibration files'),
           group('Calibration code'),values?hint('TorqueCalibration.java holds everything Calibrate measured on this robot. Save the Java class, or save the raw numbers as JSON.'):hint('Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.'),
           values?row(button('values-java','secondary','Save the Java class…'),button('values-json','secondary','Save as JSON…'),button('values-copy','secondary','Copy'),said('data-rt-values-saved',valuesSaved)):null,
@@ -308,12 +318,12 @@
       const bindKey=e.target.closest?.('[data-rt-bind]')?.dataset.rtBind;
       if(bindKey){if(binding?.key===bindKey)binding=null;else{const [kind,a1,a2]=keyOf(bindKey),me=kind==='mech'?build(o).list.find(x=>x.id===a1):null,analog=me&&(me.mode==='axis'||me.mode==='follow')&&a2==='a';binding={key:bindKey,at:typeof performance==='object'?performance.now():0,base:[padOf(info?.readings?.[0]),padOf(info?.readings?.[1])],ask:kind==='map'?ASK[a1]:analog?'Move the stick, or squeeze the trigger, it should follow…':'Press the button for it on the controller…'};}return render();}
       const a=e.target.closest?.('[data-rt]')?.dataset.rt;if(!a)return;const b=build(o),say=set=>t=>{set(t);render();};
-      const note=say(t=>{savedNote=t;}),vnote=say(t=>{valuesSaved=t;}),cnote=say(t=>{configNote=t;});
+      const note=say(t=>{savedFor=fileId(b);savedNote=t;}),vnote=say(t=>{valuesSaved=t;}),cnote=say(t=>{configNote=t;});
       const saved=say=>f=>say(f?`Saved to ${f}`:''),failed=say=>x=>say(`It was not saved: ${x?.message||x}`);
       if(a==='files')return void o.toFiles?.();
       if(a==='setup')return void o.toSetup?.();if(a==='controller')return void o.openController?.();
       if(a==='send'&&sendReason(b))return render();if(a==='send'||a==='rename')return ask(a==='send');
-      if(a==='save'&&b.tele.source)return void Promise.resolve(o.saveFile(b.tele.file,b.tele.source)).then(saved(note),failed(note));
+      if(a==='save')return void saveCurrent();
       if(a==='copy'&&b.tele.source)return void Promise.resolve(o.copy(b.tele.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Select the code on this page and copy it.'));
       if(a==='config')return void Promise.resolve().then(()=>o.config?.save()).then(f=>cnote(f?`Saved ${f}.`:''),x=>cnote(`It was not saved: ${x?.message||x}`));
       const v=o.values?.();if(!v)return;
@@ -322,5 +332,5 @@
       if(a==='values-json')return void Promise.resolve(o.saveFile(v.jsonName||'torque-calibration.json',v.json)).then(saved(vnote),failed(vnote));
       if(a==='values-copy')return void Promise.resolve(o.copy(v.java)).then(()=>vnote('Copied.'),()=>vnote('It could not be copied.'));};
     box.addEventListener('click',click);o.filesBox?.addEventListener?.('click',click);
-    return {refresh:render,build:()=>build(o),show:v=>{view=v;render();}};}
+    return {refresh:render,saveCurrent,build:()=>build(o),show:v=>{view=v;render();}};}
   return {create,build,clean,padOf,chassisArt,says};});

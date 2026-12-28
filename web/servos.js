@@ -8,8 +8,10 @@ async function settingsFile(service, action, changes) {
   const ext = service.servo.family === 'v1' ? '.svo' : '.svp';
   if (action === 'save-settings') {
     const bytes = service.packSettings(changes);
+    const name=(service.state().servo.name||'servo')+ext;
+    if(window.TorqueWorkspace||window.TorqueTemporary)return {name:await window.TorqueFiles.saveAttachment(name,bytes)};
     const a = document.createElement('a');
-    a.download = (service.state().servo.name || 'servo') + ext;
+    a.download = name;
     a.href = URL.createObjectURL(new Blob([bytes]));
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);

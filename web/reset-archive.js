@@ -1,5 +1,6 @@
 // Directory moves are unavailable on some File System Access implementations.
 // Copy and verify a self-contained workspace before removing any live file.
+import {sections,savedBundles} from './robot-folders.js';
 const primary='Torque.json', autosave='Torque autosave.json', models='Torque models';
 const changed=()=>Error('A file changed while Torque was preparing the backup. Reopen the folder and try again.');
 const optional=promise=>promise.catch(e=>{if(e.name!=='NotFoundError')throw e;});
@@ -31,7 +32,7 @@ async function collect(dir,root){
     const source=await handle.getFile();
     // Apply the same bounds as the workspace reader before loading a file
     // that may have been replaced on disk since Torque opened the folder.
-    const maxMiB=name==='Robot.json'?400:folder===models?150:32;
+    const maxMiB=folder.split('/').length===3?2048:name==='Robot.json'?400:folder===models?150:32;
     if(source.size>maxMiB*1024*1024+(name===autosave?1024:0))throw changed();
     const hash=await digest(source);
     files.push({parent,folder,name,handle,source,hash});
@@ -46,15 +47,33 @@ async function collect(dir,root){
     const data=JSON.parse(await project.source.text());
     if(data.deckSimulation!==2||data.torqueOwner!==root.id||data.setupId!==id)throw changed();
     subdirs.set(name,subdir);
+    if(!robot.sections)continue;
+    for(const [category,filename] of Object.entries(sections)){
+      const parent=await subdir.getDirectoryHandle(category);
+      const folder=name+'/'+category;
+      const section=await add(parent,filename,folder);
+      if(section.hash!==robot.sections[category])throw changed();
+      const info=JSON.parse(await section.source.text());
+      if(info.torqueOwner!==root.id||info.setupId!==id||info.torqueSection!==category)throw changed();
+      subdirs.set(folder,parent);
+    }
+    for await(const bundle of savedBundles(subdir,robot,root.id)){
+      const path=[name,bundle.category,bundle.stamp].join('/');
+      for(const entry of bundle.files){
+        const item=await add(bundle.dir,entry.name,path);
+        if(item.hash!==entry.hash)throw changed();
+      }
+      subdirs.set(path,bundle.dir);
+    }
   }
   const catalog=await optional(dir.getDirectoryHandle(models));
   if(catalog){
     for await(const name of catalog.keys()){
-      if(!/^[a-f0-9]{32}\.glb$/.test(name))continue;
+      if(!/^[a-f0-9]{32}\.(?:glb|font|theme)$/.test(name))continue;
       // An import that was cut off leaves an empty file: there is nothing to keep.
       if(!(await (await catalog.getFileHandle(name)).getFile()).size)continue;
       const model=await add(catalog,name,models);
-      if(model.hash.slice(0,32)+'.glb'!==name)throw changed();
+      if(model.hash.slice(0,32)!==name.slice(0,32))throw changed();
       subdirs.set(models,catalog);
     }
   }
@@ -72,7 +91,8 @@ async function collect(dir,root){
 }
 
 async function copy(dir,item,source){
-  const parent=item.folder?await dir.getDirectoryHandle(item.folder,{create:true}):dir;
+  let parent=dir;
+  if(item.folder)for(const part of item.folder.split('/'))parent=await parent.getDirectoryHandle(part,{create:true});
   if(await optional(parent.getFileHandle(item.name)))throw changed();
   const file=await parent.getFileHandle(item.name,{create:true});
   const writer=await file.createWritable({mode:'exclusive'});
@@ -116,11 +136,12 @@ export async function archiveFolder(dir,root,now=new Date()){
     }
     throw Error('Torque could not finish the reset. Your backup is in '+path+'. '+e.message);
   }
-  for(const [name,handle] of subdirs){
+  for(const [folder,handle] of [...subdirs].reverse()){
+    const parts=folder.split('/'),name=parts.pop(),parent=parts.length?subdirs.get(parts.join('/')):dir;
     // removeEntry without recursive:true refuses any remaining files, including
     // new files added between the copy and the cleanup.
     try{
-      if(await (await dir.getDirectoryHandle(name)).isSameEntry(handle))await dir.removeEntry(name);
+      if(await (await parent.getDirectoryHandle(name)).isSameEntry(handle))await parent.removeEntry(name);
     }catch{/* Keep nonempty directories and their unrelated files in place. */}
   }
   return {path};

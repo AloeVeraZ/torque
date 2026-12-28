@@ -11,9 +11,9 @@ window.DeckSimScenes=(()=>{
     {id:'space',name:'Space'},
     {id:'roosevelt',name:'Roosevelt Island'}
   ];
-  let chosen='plain';try{chosen=localStorage.getItem(KEY)||'plain';}catch{}
+  let chosen='plain';try{chosen=(window.TorquePreferenceStorage||localStorage).getItem(KEY)||'plain';}catch{}
   const get=()=>LIST.some(s=>s.id===chosen)?chosen:'plain';
-  function set(id){chosen=id;try{localStorage.setItem(KEY,id);}catch{}window.dispatchEvent(new Event(KEY));}
+  function set(id){chosen=id;try{(window.TorquePreferenceStorage||localStorage).setItem(KEY,id);}catch{}window.dispatchEvent(new Event(KEY));}
 
   function build(id,THREE,L,{lite=false}={}){
     const textures=[];

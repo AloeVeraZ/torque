@@ -58,15 +58,6 @@
   const scoped=key=>workspace()?workspace().id+':'+key:key;
   window.TorqueBrowserAsset=key=>isAsset(key)?storage('get',key):null;
   // A temporary session's files, kept in this browser before Torque reopens on its library (web/startup.js).
-  // The session's own links (a route export's output files) under the folder Torque reopens in (web/startup.js).
-  // Keys another folder scoped with its id are left alone.
-  window.TorqueBrowserAsset.carry=async id=>{
-    const memory=window.TorqueTemporary?.files;
-    for(const key of memory?[...memory.keys()]:await stored('getAllKeys')){
-      if(typeof key!=='string'||isAsset(key)||/^[0-9a-f-]{36}:/.test(key))continue;
-      await stored('put',memory?memory.get(key):await stored('get',key),id+':'+key);
-    }
-  };
   window.TorqueBrowserAsset.keep=async()=>{
     for(const [key,value] of window.TorqueTemporary?.files||[])await stored('put',value,key);
   };
@@ -158,7 +149,15 @@
     }
   }
   const canPick = () => navigator.userActivation?.isActive !== false;
-  async function save(name, contents, afterSave) {
+  const activeRobot=()=>JSON.parse(workspace()?.storage.getItem('deck-simulation-project-v2')||'{}').setupId;
+  const temporaryMessage='Saving is off in a temporary session. Choose a robot folder to save your work.';
+  async function save(name, contents, afterSave, category='Setup', robotId=activeRobot(), files=[]) {
+    if(window.TorqueTemporary)throw Error(temporaryMessage);
+    const folder=workspace();
+    if(folder){
+      const result=await folder.saveArtifact({robotId,category,name,bytes:contents,files});
+      return {name:result.path,message:'Saved '+result.path+'.'};
+    }
     // Encoders and large CAD exports can finish long after the button click.
     if (!window.showSaveFilePicker || !canPick()) {
       const result = download(name, contents);
@@ -208,7 +207,7 @@
     if (action === 'robot-log-open') return {name, bytes:await bytesOf(file)};
     if (action === 'java-open') return {name, source:await file.text()};
     const result = {name, text:await file.text()};
-    if (action === 'project-open' && handle && !window.TorqueTemporary && !/^robot\.json$/i.test(name))
+    if (action === 'project-open' && handle && !workspace() && !window.TorqueTemporary && !/^robot\.json$/i.test(name))
       result.openToken = remember(opened, {handle, ...stamp(file)});
     return result;
   }
@@ -338,9 +337,10 @@
       : 'The Starter Mecanum model has not finished downloading. Reconnect to the internet and reopen Torque.');
   }
 
-  async function archive(name, entries) {
+  async function archive(name, entries, robotId) {
     const {zipSync, strToU8} = await import(new URL('vendor/fflate.module.js', document.baseURI));
-    return download(name, zipSync(Object.fromEntries(entries.map(([path,text]) => [path,strToU8(text)]))));
+    const bytes=zipSync(Object.fromEntries(entries.map(([path,text]) => [path,strToU8(text)])));
+    return workspace()?save(name,bytes,null,'Autonomous',robotId):download(name,bytes);
   }
   async function existing(dir, name) {
     try { return await dir.getFileHandle(name); }
@@ -354,14 +354,14 @@
   }
   const mayReplace = changed =>
     ask(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`);
-  async function teamCode({files, keep = [], retire = {}}) {
+  async function teamCode({files, setupId=activeRobot(), keep = [], retire = {}}) {
     const entries = Object.entries(files || {});
     if (!entries.length || entries.length > 12 ||
         entries.some(([path,text]) => typeof text !== 'string' || !/^[\w]+(\/[\w]+)*\.java$/.test(path)) ||
         entries.reduce((sum,[,text]) => sum + text.length, 0) > maxExport)
       throw Error('Invalid TeamCode export.');
-    if (!window.showDirectoryPicker || !canPick()) {
-      const {name} = await archive('TeamCode.zip', entries);
+    if (workspace() || !window.showDirectoryPicker || !canPick()) {
+      const {name} = await archive('TeamCode.zip', entries, setupId);
       return {name, count:entries.length};
     }
     const folder = await chooseFolder();
@@ -447,9 +447,48 @@
       if ((await handle.getFile()).size) throw Error(handle.name + ' changed. Check your edits and export again.');
     });
   }
+  // A followed export in a workspace is a sequence of versions. Never retain
+  // external file handles or overwrite a student's edits to an older version.
+  function folderExport(action,data,name,extras=[]){
+    const folder=workspace(),robotId=data.setupId||activeRobot();
+    const index='torque-web:exports',key=JSON.stringify([robotId,data.key]);
+    const {format,text,companion,keep}=data;
+    return enqueue(async()=>{
+      const targets=JSON.parse(folder.storage.getItem(index)||'{}');
+      const target=targets[key],update=action==='export-update';
+      if(action==='export-status'){
+        const path=target&&await folder.artifactPath({robotId,path:target.name});
+        return path?{name:path,format:target.format}:null;
+      }
+      if(action==='export-forget'){
+        if(target){
+          delete targets[key];
+          folder.storage.setItem(index,JSON.stringify(targets));
+          await folder.flush();
+        }
+        return null;
+      }
+      if(update&&target?.format!==format)return null;
+      const files=[...extras,...(companion?[companion]:[])].map(f=>({name:f.name,bytes:f.text}));
+      const hash=await fingerprint(new TextEncoder().encode(JSON.stringify([name,text,files])));
+      const beside=extras.map(f=>f.name);
+      if(update&&target.hash===hash){
+        const path=await folder.artifactPath({robotId,path:target.name});
+        if(path)return {name:path,beside};
+      }
+      const result=await save(name,text,null,format==='config'?'Setup':'Autonomous',robotId,files);
+      if(keep||update){
+        targets[key]={name:result.name,format,hash};
+        folder.storage.setItem(index,JSON.stringify(targets));
+        await folder.flush();
+      }
+      return {...result,keep:!!(keep||update),beside,created:companion?.name};
+    });
+  }
   async function exportFiles(action, data) {
     if (typeof data?.key !== 'string' || !/^[\w-]{1,64}$/.test(data.key)) throw Error('Invalid export target.');
     const {format, text, companion, beside, keep} = data, key = 'export:' + data.key, partial = key + ':partial';
+    if (workspace() && ['export-forget','export-status'].includes(action))return folderExport(action,data);
     if (action === 'export-forget') return enqueue(async () => { await remove(partial); await remove(key); return null; });
     if (action === 'export-status') {
       const target = await get(key);
@@ -464,6 +503,7 @@
         (companion && (format !== 'motionmodule' || !/^\w+\.py$/.test(companion.name) ||
           typeof companion.text !== 'string' || companion.text.length > maxExport))) throw Error('Invalid companion file.');
     const name = safeName(data.name, 'PlannedRoute.' + formats[format]);
+    if(workspace())return folderExport(action,data,name,extras);
     if (action === 'export-update') return enqueue(async () => {
       const target = await get(key);
       if (!target || target.format !== format) return null;
@@ -552,11 +592,16 @@
 
   async function simFile(action, data) {
     if (Object.hasOwn(imports, action)) return open(action);
+    if(window.TorqueTemporary){
+      if(action==='export-update')return null;
+      if(action.endsWith('-save')&&action!=='model-save')throw Error(temporaryMessage);
+    }
+    if((workspace()||window.TorqueTemporary)&&['project-move','project-bind','project-checkpoint'].includes(action))return null;
     switch (action) {
       case 'project-save': {
         const text = data?.text ?? data;
         if (typeof text !== 'string' || text.length > maxProject) throw Error('Project is too large to save.');
-        return save(safeName(data.name,'Torque robot') + '.json', text, handle => bind(data.setupId, handle));
+        return save(safeName(data.name,'Torque robot') + '.json', text, handle => bind(data.setupId, handle),'Setup',data.setupId);
       }
       // The robot moved to another setup (ui/simulation.js refreshStarter): its linked file goes with it.
       case 'project-move': return enqueue(async () => {
@@ -578,17 +623,17 @@
       case 'config-save':
         if (typeof data?.xml !== 'string' || data.xml.length > MB || !/<Robot\b/.test(data.xml))
           throw Error('That is not a robot configuration.');
-        return save(safeName(data.name,'robot') + '.xml', data.xml);
+        return save(safeName(data.name,'robot') + '.xml', data.xml,null,'Setup',data.setupId);
       case 'code-save':
         if (typeof data?.text !== 'string' || data.text.length > 2000000) throw Error('There is nothing to save.');
-        return (await save(safeName(data.name,'Torque.java'),data.text))?.name ?? null;
+        return (await save(safeName(data.name,'Torque.java'),data.text,null,data.category||'Calibrate',data.setupId,data.files))?.name ?? null;
       case 'log-save':
         if (!(data?.bytes instanceof Uint8Array) || data.bytes.length > 64 * MB) throw Error('Invalid run log.');
-        return save(safeName(data.name,'deck-run') + '.wpilog', data.bytes);
+        return save(safeName(data.name,'deck-run') + '.wpilog', data.bytes,null,'Autonomous',data.setupId);
       case 'video-save':
         if (!(data?.bytes instanceof Uint8Array) || !data.bytes.length || data.bytes.length > 2048 * MB ||
             !['mp4','webm'].includes(data.ext)) throw Error('Invalid run video.');
-        return save(safeName(data.name,'Torque run') + '.' + data.ext, data.bytes);
+        return save(safeName(data.name,'Torque run') + '.' + data.ext, data.bytes,null,'Videos',data.setupId);
       case 'teamcode-save': return teamCode(data);
       case 'export-save': case 'export-status': case 'export-update': case 'export-forget':
         return exportFiles(action, data);
@@ -622,6 +667,10 @@
     }
   }
   window.TorqueFiles = {
+    // Auxiliary file tools share the selected robot and temporary-session rules.
+    async saveAttachment(name,bytes,category='Setup'){
+      return (await save(safeName(name,'Torque file'),bytes,null,category))?.name;
+    },
     async simFile(action,data){
       try{return await simFile(action,data);}
       catch(error){

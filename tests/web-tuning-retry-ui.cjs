@@ -6,6 +6,7 @@
 // Usage: node tests/web-tuning-retry-ui.cjs [site]
 const {env}=require('./no-robot.cjs');
 const {isolate}=require('./fixtures/web-browser.cjs');
+const {chooseCalibrationDemo}=require('./fixtures/calibration-navigation.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
 const {serve}=require('../tools/web.cjs');
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
@@ -23,7 +24,7 @@ fs.mkdirSync(results,{recursive:true});
     page=await ctx.newPage();page.setDefaultTimeout(60000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(url);await page.click('#web-browser-store');await page.click('#robot-setup-tab');
-    await page.click('#calibrate-tab');await page.click('#cal-gate-sim');await page.click('#cal-robot-chassis');
+    await page.click('#calibrate-tab');await chooseCalibrationDemo(page);await page.click('#cal-robot-chassis');
     await page.locator('#cal-imucal [data-fca="start"]').waitFor();
     await page.evaluate(()=>{const I=window.DeckImuDriveCal,make=I.createRun;window.saidAll=[];window.miss='moves';
       window.DeckImuDriveCal={...I,createRun:o=>{let moving=false,veer=false,skew=0,line='';

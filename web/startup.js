@@ -1,4 +1,5 @@
-import {preferences} from './preferences.js';
+import {preferences,preferenceSeed} from './preferences.js';
+import {keepAppearance} from './appearance.js';
 import './files.js';
 import {accessHelp,folderHint,plainError} from './file-access.js';
 window.TorqueAccessHelp=accessHelp;
@@ -57,11 +58,11 @@ function display(state=lastState){
   const status=state?.error||projectFailure?'Changes not saved':state?.dirty?'Saving…':'Saved';
   label.textContent=state?status+' · '+state.name:projectFailure?'Changes not saved':'Browser storage';
   label.setAttribute('aria-label',label.title+'. '+label.textContent);
-  $('#web-storage-description').textContent=state?'Torque reads and saves robots in '+state.name+' / Torque.json. Keep Torque autosave.json and the Torque models folder with it.':'Your robots are saved in this browser on this device. Clearing site data can remove them.';
+  $('#web-storage-description').textContent=state?'Torque saves your robots, settings and exports in '+state.name+'. Keep the whole folder together.':'Your robots are saved in this browser on this device. Clearing site data can remove them.';
   if(window.TorqueTemporary){
     label.textContent='Temporary session';
     label.setAttribute('aria-label','Temporary session. Changes won’t be saved.');
-    $('#web-storage-description').textContent='Reloading or closing this tab will discard your robots. Download a copy with Save file… before leaving.';
+    $('#web-storage-description').textContent='Choose a folder to save your work. Otherwise, reloading or closing this tab discards your changes.';
   }
   const failing=!!state?.error||!!projectFailure;
   if(projectFailure){
@@ -79,13 +80,12 @@ function display(state=lastState){
   }
   if(state?.error){
     // Another tab's save stops this one until it reloads: trying again can never work.
-    const stuck=state.error.name==='TorqueFolderChanged',all=stuck&&!!current?.otherEdits;
+    const stuck=state.error.name==='TorqueFolderChanged';
     alert.querySelector('p').textContent=state.error.name==='NotFoundError'?'Torque.json or the robot folder is missing. Reconnect the drive or put Torque.json back, then press Try again.':
-      message(state.error)+(all?' Download changes keeps every robot in this tab in one file.':'');
-    $('#web-save-copy').textContent=stuck?'Save file…':'Download changes';
+      message(state.error)+(stuck?' Download changes keeps every robot in this tab in one file.':'');
+    $('#web-save-copy').textContent='Download changes';
     $('#web-save-retry').textContent=stuck?'Reload':'Try again';
-    $('#web-save-original').hidden=!all;
-    $('#web-save-original').textContent='Download changes';
+    $('#web-save-original').hidden=true;
     const toast=$('#toast');
     if(toast?.textContent==='Robot address saved on this device.')toast.hidden=true;
   }
@@ -130,8 +130,8 @@ create.onsubmit=async event=>{
       if(!item.startsWith('.'))empty=false;
     }
     if(!create.open)return;
-    // An empty folder is the one the student just made in the picker: it becomes the robot folder.
-    const dir=empty?parent:await parent.getDirectoryHandle(name,{create:true});
+    // Reuse a matching empty folder if the student just created it in the picker.
+    const dir=empty&&nameKey(parent.name)===nameKey(name)?parent:await parent.getDirectoryHandle(name,{create:true});
     const done=created;created=null;
     create.close();
     done(dir);
@@ -152,7 +152,7 @@ function downloadCopy(text,name){
   a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 // A save this page refused (ui/simulation.js saveNow): moving or reloading now would lose the last edit.
-const unsaved=()=>Error('Torque couldn’t save your last change, so it didn’t move your robots. Use Save file… to keep a copy of your robot, then try again.');
+const unsaved=()=>Error('Torque couldn’t save your last change, so it didn’t move your robots. Check the save warning and try again.');
 // The start screen's question inside the app, wherever a student would otherwise lose work: the bar's Save to a folder
 // (no folder yet), the three-dot menu's Change robot folder (a folder linked), and a temporary session's warnings
 // (window.TorqueSavePrompt). Without a folder, what the session holds moves into the one chosen before Torque reopens there.
@@ -170,13 +170,12 @@ function setupFolderPrompt(){
       <div class="button-row">
         <button type="button" class="primary" id="web-save-folder-create">${createLabel}</button>
         <button type="button" class="secondary" id="web-save-folder-pick">Choose robot folder</button>
-        <button type="button" class="secondary" id="web-save-folder-copy" hidden>Save file…</button>
         <button type="button" class="secondary" id="web-save-folder-open" hidden></button>
         <button type="button" class="text-button" id="web-save-folder-later">Not now</button>
       </div>
     </dialog>`);
   const dialog=$('#web-save-folder'),buttons=[...dialog.querySelectorAll('button')];
-  const [createButton,pick,copy,open,later]=buttons;
+  const [createButton,pick,open,later]=buttons;
   const error=$('#web-save-folder-error'),status=$('#web-save-folder-status');
   const held=temporary?'this session’s robots':'the robots in this browser';
   let answer=null,asked=false,leaving=false,target=null;
@@ -187,7 +186,7 @@ function setupFolderPrompt(){
     $('#web-save-folder-next').textContent=linked?'Switching folders reopens Torque. Changes stay in the current folder.':
       supported?'Torque copies the robots you have now into the folder and reopens on this page.':
       'Torque keeps the robots you have now in this browser and reopens on this page.';
-    createButton.hidden=false;pick.hidden=!supported;copy.hidden=open.hidden=true;
+    createButton.hidden=false;pick.hidden=!supported;open.hidden=true;
     pick.textContent='Choose robot folder';pick.className='secondary';
     error.hidden=status.hidden=true;
   }
@@ -198,9 +197,9 @@ function setupFolderPrompt(){
     $('#web-save-folder-title').textContent=dir?'This folder already has Torque robots':'This browser already has Torque robots';
     $('#web-save-folder-text').textContent=name+' already keeps another set of Torque robots, so Torque won’t copy '+held+' into it.'+
       (dir?' Choose another folder, or open this one as it is.':'');
-    $('#web-save-folder-next').textContent=temporary?'If you open it, this session’s robots are gone. Keep the robot you’re editing with Save file… first.':
+    $('#web-save-folder-next').textContent=temporary?'Opening it discards this session’s changes. To keep them, create a new folder instead.':
       'If you open it, the robots in this browser stay here.';
-    createButton.hidden=true;pick.hidden=!dir;copy.hidden=!temporary;open.hidden=false;
+    createButton.hidden=true;pick.hidden=!dir;open.hidden=false;
     pick.textContent='Choose another folder';pick.className='primary';
     open.textContent=dir?'Open '+dir.name:'Open this browser’s robots';
     // After busy() gives the buttons back.
@@ -230,13 +229,11 @@ function setupFolderPrompt(){
   async function finish(choice,id){
     await remembered(choice);
     const lost=[];
-    if(temporary&&choice.dir)try{keepTemporary(temporary.storage,localStorage);}catch{lost.push('this session’s controller and hub settings');}
     if(id!==undefined)try{window.deck.resume.carry(id);}catch{lost.push('the page you were on');}
-    if(id)try{await window.TorqueBrowserAsset.carry(id);}catch{lost.push('your route export links');}
     if(!lost.length)return leave();
     target=choice.dir||null;
     error.textContent='Your robots are saved. Torque couldn’t keep '+lost.join(', ')+' in this browser.';error.hidden=false;
-    createButton.hidden=pick.hidden=copy.hidden=true;open.hidden=false;open.textContent='Reopen Torque';
+    createButton.hidden=pick.hidden=true;open.hidden=false;open.textContent='Reopen Torque';
     setTimeout(()=>open.focus());
   }
   async function use(dir){
@@ -252,7 +249,7 @@ function setupFolderPrompt(){
     if(window.TorqueSaveNow?.()===false)throw unsaved();
     // A move that stopped part-way may have left its autosave there: the start screen offers to restore it.
     let folder;
-    try{folder=await carryToFolder(dir,{seed:temporary?.storage||localStorage,asset:window.TorqueBrowserAsset},carried);}
+    try{folder=await carryToFolder(dir,{seed:preferenceSeed(temporary?.storage||localStorage),asset:window.TorqueBrowserAsset},carried);}
     catch(e){
       // This page's own only once Torque wrote there; a failure before any write leaves it as it was.
       if(await holdsRobots(dir).catch(()=>false)){carried=dir;carriedId=undefined;}
@@ -269,7 +266,8 @@ function setupFolderPrompt(){
       if(browserHoldsRobots(localStorage))return taken(null);
       if(window.TorqueSaveNow?.()===false)throw unsaved();
       await window.TorqueBrowserAsset.keep();
-      keepTemporary(temporary.storage,localStorage,true);
+      await keepAppearance();
+      await keepTemporary(temporary.storage,localStorage,true);
       kept=true;
     }
     return finish({browser:true},null);
@@ -280,7 +278,6 @@ function setupFolderPrompt(){
   };
   // The picker opens first, while the press still lets it.
   pick.onclick=()=>busy(async()=>{const dir=await pickFolder();if(dir)await use(dir);});
-  copy.onclick=()=>$('#sim-save').click();
   open.onclick=()=>busy(async()=>{
     await remembered(target?{dir:target}:{browser:true});
     await leave();
@@ -360,7 +357,7 @@ function mount(){
     }catch(e){if(!lastState?.error)window.toast?.(message(e));}
   };
   const stuck=()=>lastState?.error?.name==='TorqueFolderChanged',downloadAll=()=>downloadCopy(current.snapshot(true),'Torque recovery.json');
-  $('#web-save-copy').onclick=()=>lastState?.error&&!stuck()?downloadAll():$('#sim-save').click();
+  $('#web-save-copy').onclick=()=>lastState?.error?downloadAll():$('#sim-save').click();
   $('#web-save-original').onclick=()=>current?downloadAll():downloadCopy(projectFailure.original,'Torque original.json');
   $('#web-save-retry').onclick=async()=>{
     if(stuck())return location.reload();
@@ -428,13 +425,13 @@ async function start(){
       restore.focus();
     }else choose.textContent='Choose robot folder';
   }
-  async function load(dir,create,migrate=create&&!$('#web-folder-migration').hidden&&$('#web-folder-copy').checked){
+  async function load(dir,create,migrate=create&&($('#web-folder-migration').hidden||$('#web-folder-copy').checked)){
     title.textContent='Checking '+dir.name+'…';
     note.textContent='';
     pending=null;
     const item=await findRecovery(dir);
     if(item){pending={dir,create,item};return false;}
-    const folder=await openFolder(dir,{create,seed:migrate?localStorage:null,asset:migrate?window.TorqueBrowserAsset:null,onState:display});
+    const folder=await openFolder(dir,{create,seed:migrate?preferenceSeed(localStorage):null,asset:migrate?window.TorqueBrowserAsset:null,onState:display});
     if(create)await remembered({dir});
     current=folder;
     window.TorqueWorkspace=folder;

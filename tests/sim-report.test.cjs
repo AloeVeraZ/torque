@@ -74,7 +74,7 @@ test('after a run the next step is fixing the path where something went wrong, e
 
 test('tips that name a Route options setting say where it is and carry it, so the report can open it',()=>{
   const tips=[...R.build(frames({contactAt:2.5}),{pins,autoSeconds:30,optimized:false}).tips,...R.build(frames(),{pins:[pins[0],pins[1],{...pins[2],path:{power:1}}],autoSeconds:30,optimized:false}).tips];
-  const named=tips.filter(t=>/Optimize|Space around obstacles/.test(t.text));assert.ok(named.length>=1,tips.map(t=>t.text).join('\n'));
+  const named=tips.filter(t=>/Optimize|Obstacle spacing target/.test(t.text));assert.ok(named.length>=1,tips.map(t=>t.text).join('\n'));
   for(const t of named){assert.match(t.text,/Path planning → Route options/);assert.ok(['optimize','clearance'].includes(t.setting),t.text);}
 });
 test('a leg the route gave up on just short of its end is reported once, with what to change',()=>{

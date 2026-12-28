@@ -209,6 +209,15 @@ export function setupArchive(parent) {
     input.click();
   };
   get('clear').onclick = clear;
-  get('download').onclick = () => download(list.value.split('/').pop(),entries.get(list.value));
-  get('save').onclick = () => busy(async () => download('Torque-team-files.zip',await teamZip(entries)));
+  async function output(name,bytes){
+    if(globalThis.TorqueWorkspace||globalThis.TorqueTemporary){
+      status.textContent='Saved to '+await globalThis.TorqueFiles.saveAttachment(name,bytes);
+    }else download(name,bytes);
+  }
+  if(globalThis.TorqueWorkspace){
+    get('download').textContent='Save file';
+    get('save').textContent='Save ZIP';
+  }
+  get('download').onclick = () => busy(()=>output(list.value.split('/').pop(),entries.get(list.value)));
+  get('save').onclick = () => busy(async () => output('Torque-team-files.zip',await teamZip(entries)));
 }

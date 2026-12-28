@@ -151,6 +151,7 @@ export function setupRestart(){
   const workspace=window.TorqueWorkspace;
   dialog.querySelector('#web-restart-backup').textContent=workspace?
     'First, Torque will move its files from “'+workspace.dir.name+'” into a dated folder inside reset. Other files and previous backups stay where they are.':
+    window.TorqueTemporary?'This session’s robots and changes will be lost. To keep them, cancel and choose storage first.':
     'To keep a robot, cancel and choose Save file… in Setup first. Downloads stay on your device.';
   button.onclick=about.onclick=()=>{
     if(!menu.hidden)document.querySelector('#more').click();

@@ -192,7 +192,7 @@ fs.mkdirSync(results,{recursive:true});
     await drag(await point(extended.pins[last]),await point(end));
     await until('2D reposition',l=>l.pins.length===extended.pins.length&&nearby(l.pins[last],end));
     await page.keyboard.press('Enter');
-    await page.waitForSelector('#path-x-'+last);
+    await page.waitForSelector('#sim-pin-list [data-path="'+last+'"] .sim-path-body');
     assert.equal((await route()).pins.length,extended.pins.length,'Enter added a pin');
     await shot('settings');
     await click('#sim-pin-list [data-value=custom]');

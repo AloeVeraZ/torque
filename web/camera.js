@@ -8,13 +8,14 @@ import server from '../examples/field-camera-pi/server.py';
 import install from '../examples/field-camera-pi/install.sh';
 import readme from '../examples/field-camera-pi/README.md';
 
-function zip(folder, files) {
+async function zip(folder, files) {
   const entries = Object.create(null);
   for (const {name,data} of files) {
     const bytes = typeof data === 'string' ? strToU8(data) : data;
     const mode = name === 'install.sh' ? 0o100755 : 0o100644;
     entries[folder + '/' + name] = [bytes,{os:3,attrs:mode << 16}];
   }
+  if(window.TorqueWorkspace||window.TorqueTemporary)return window.TorqueFiles.saveAttachment(folder+'.zip',zipSync(entries),'Calibrate');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([zipSync(entries)],{type:'application/zip'}));
   a.download = folder + '.zip';
@@ -29,7 +30,7 @@ async function savePiFiles() {
 }
 async function makeFiles(input) {
   const made = print(checkPrint(input));
-  return {folder:zip(made.folder,made.files),files:made.files.map(f => f.name),plates:made.plates,oversize:made.oversize};
+  return {folder:await zip(made.folder,made.files),files:made.files.map(f => f.name),plates:made.plates,oversize:made.oversize};
 }
 
 // No discovery or proxy. The browser mediates direct access to the Pi address

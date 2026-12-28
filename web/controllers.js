@@ -140,7 +140,7 @@ export function controllers({read,write,download,practice,robot=()=>false,previe
         case 'delete':result=profiles.remove(n);break;
         case 'export':{
           const p=profiles.exported(n),file=p.name+'.torque-keybinds.json';
-          download(file,p.text);return {file};
+          const path=await download(file,p.text);return {file:path||file};
         }
         case 'import':{
           if(!window.showOpenFilePicker)throw Error('Allow local file access to import keybinds.');

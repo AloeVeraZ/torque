@@ -16,7 +16,7 @@
   </div>
   <dialog id="web-opt-warning" class="web-utility" aria-labelledby="web-opt-title" aria-describedby="web-opt-description">
     <h2 id="web-opt-title">Are you sure?</h2>
-    <p id="web-opt-description">Robot and route changes disappear when you reload or close this tab unless you save a file. This browser still remembers display and keyboard preferences.</p>
+    <p id="web-opt-description">You can try the starter robot. Saving is off until you choose storage. Reloading or closing this tab discards your changes.</p>
     <form method="dialog" class="button-row">
       <button class="secondary" autofocus>Cancel</button>
       <button type="button" id="web-opt-confirm" class="primary">Opt out</button>
@@ -30,9 +30,9 @@
 <dialog id="web-create" class="web-utility" aria-labelledby="web-create-title">
   <h2 id="web-create-title">Create robot folder</h2>
   <form>
-    <p>In the next window, open Documents, make a new folder there, and choose it. If you choose a folder that already has files in it, Torque makes a folder with the name below inside it.</p>
+    <p>Choose where to create your folder. Torque keeps all your robots, settings and exports together inside it.</p>
     <label for="web-create-name">Folder name</label>
-    <input id="web-create-name" value="Torque robots" maxlength="40" required autofocus>
+    <input id="web-create-name" value="Torque - Web App" maxlength="40" required autofocus>
     <p id="web-create-hint" class="hint">Your browser won’t open Documents, Desktop, Downloads or your home folder themselves.</p>
     <p id="web-create-error" role="alert" hidden></p>
     <div class="button-row"><button type="button" class="secondary">Cancel</button>

@@ -3,7 +3,7 @@
    hairlines. sim-studio.js works the picture's width out from the body's height, counting 12 px between the two columns
    and 6 px above a transport of one fixed height, and starts the timeline's lanes 96 px in: those sizes stay as they are. */
 @layer features {
-  #sim-panel-video[hidden] { display: none !important; }
+  #sim-panel-video[hidden], #sim-panel-video [hidden] { display: none !important; }
   /* A clip has its camera's colour in both themes and the picture's frame is dark in both, so what is written on them
      has an ink of its own: --studio-ink on a clip (--studio-edge is a tint of it, for a block's rim), --studio-on-frame
      on the frame. */
@@ -11,19 +11,21 @@
 
   /* ---- One toolbar language: quiet buttons of one height. Save video is the screen's only solid one. ---------------- */
   #sim-panel-video :is(.studio-head-actions, .studio-transport, .studio-tools, .studio-pane) :is(.primary, .secondary) { flex: none; height: var(--studio-h); min-width: 0; padding: 0 12px; white-space: nowrap; }
-  #sim-panel-video :is(#studio-start, #studio-back, #studio-fwd, #studio-end, [data-act=zoom-out], [data-act=zoom-in]) { width: var(--studio-h); padding: 0; }
+  #sim-panel-video :is(#studio-start, #studio-back, #studio-fwd, #studio-end, [data-act=zoom-out], [data-act=zoom-in], [data-act=duplicate], [data-act=remove]) { width: var(--studio-h); padding: 0; }
 
   /* ---- The head: the video's name, then what is done to the whole of it. -------------------------------------------- */
-  .studio-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
-  .studio-name { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .studio-name input { flex: 0 1 320px; min-width: 120px; height: var(--studio-h); min-height: var(--studio-h); font-size: var(--text-base); font-weight: 600; }
+  .studio-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .studio-name { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; }
+  .studio-name > label { margin: 0; flex: none; color: var(--muted); }
+  .studio-name input { width: clamp(160px, 23vw, 340px); min-width: 0; height: var(--studio-h); min-height: var(--studio-h); font-size: var(--text-base); font-weight: 600; }
   /* How long the video is, is read off the transport's clock. */
   #studio-meta { display: none; }
   .studio-part { flex: none; flex-wrap: nowrap; align-items: center; gap: 8px; margin: 0; color: var(--quiet); }
   .studio-part select { width: auto; height: var(--studio-h); min-height: var(--studio-h); }
-  .studio-head-actions { flex: none; display: flex; align-items: center; gap: 8px; }
-  #studio-save { margin-left: 8px; }
-  #studio-progress { flex: none; width: 110px; }
+  .studio-head-actions { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  #studio-save { margin-left: 4px; }
+  #studio-output { margin: 0; min-width: 0; color: var(--muted); text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  #studio-progress { width: clamp(60px, 8vw, 110px); accent-color: var(--accent); }
 
   /* ---- The picture and its transport. ------------------------------------------------------------------------------- */
   .studio-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; min-height: 0; }
@@ -57,11 +59,15 @@
     .studio-time { margin-left: 6px; }
   }
 
-  /* ---- The tools: three tabs, and Clip while one is chosen. No box: the tabs head a column of plain rows. ---------- */
-  .studio-side { container: studio-side / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: -4px -4px 0 0; padding: 4px 4px 4px 12px; overflow-y: auto; overscroll-behavior: contain; }
-  .studio-side-tabs { flex: none; align-self: flex-start; display: flex; max-width: 100%; margin: 0 0 12px; }
-  .studio-side-tabs > button { flex: 1 1 auto; min-width: 0; min-height: var(--h-sm); padding: 0 14px; white-space: nowrap; }
-  @container studio-side (max-width: 330px) { .studio-side-tabs > button { padding: 0 10px; } }
+  /* ---- Inspector: keep the tab switcher in place over the scrolling settings. ---- */
+  .studio-side { container: studio-side / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 10px; }
+  #sim-panel-video .studio-side-tabs { display: flex; flex: none; gap: 4px; padding: 0; background: none; }
+  .studio-side-tabs > button { flex: 1 1 auto; min-width: 0; min-height: var(--studio-h); padding: 0 8px; }
+  .studio-pages { min-height: 0; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--surface); overflow-y: auto; overscroll-behavior: contain; }
+  @container studio-side (max-width: 340px) {
+    .studio-side-tabs > button { padding: 0 4px; }
+    .studio-pages { padding: 10px 12px; }
+  }
   .studio-pane { min-width: 0; }
   .studio-pane:not([hidden]) ~ .studio-pane:not([hidden]) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   .studio-pane .hint { margin: 0 0 8px; color: var(--quiet); font-size: var(--text-sm); line-height: 1.45; }
@@ -94,60 +100,78 @@
   /* Nothing tells a camera's bars how far they are filled, so their track is drawn plain. */
   #studio-tune-body input[type=range]::-webkit-slider-runnable-track { background: var(--track); }
   .studio-pane .studio-check { flex-wrap: nowrap; justify-content: flex-start; align-items: flex-start; gap: 10px; min-height: var(--h-sm); margin: 0; padding: 7px 0; color: var(--text); font-size: var(--text-md); font-weight: 400; line-height: 18px; cursor: pointer; }
+  .studio-check input[type=checkbox] { flex: none; margin: 0; }
   .studio-num { flex: 1 0 100%; display: flex; align-items: flex-start; gap: 6px; }
   .studio-num > :is(input, .num-field) { flex: 1; min-width: 0; }
   .studio-num > span:last-child { flex: none; line-height: var(--h-md); }
   .studio-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
   .studio-pane details { margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
-  .studio-pane details > summary { min-height: var(--h-md); padding: 0; }
+  .studio-pane details > summary { min-height: var(--h-md); padding-inline: 10px; }
   .studio-pane details[open] > summary { margin-bottom: 0; }
   .studio-pane details > label:first-of-type { margin-top: 0; }
   .studio-pane .button-row { margin-top: 12px; }
-  #sim-panel-video #studio-end-card { height: auto; min-height: var(--studio-h); padding-block: 8px; white-space: normal; }
+  .studio-pane .studio-check.studio-credit { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 
   /* The chosen clip. */
   .studio-clip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .studio-sub { margin: 0; font: 600 var(--text-base)/1.3 var(--font); }
   .studio-sub > .hint { margin: 0 0 0 6px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .studio-remove { display: inline-flex; align-items: center; margin-top: 8px; }
+  .studio-remove { display: inline-flex; align-items: center; margin-top: 8px; padding-inline: 12px; }
 
-  /* Export. */
+  /* Overlay presets leave the user's titles and end-card choice alone. */
+  .studio-looks { display: flex; gap: 6px; padding: 0; }
+  .studio-looks > button { min-height: var(--studio-h); padding-inline: 6px; }
+  .studio-option-groups { display: grid; margin: 16px 0 0; gap: 10px 20px; }
+  .studio-options .studio-sub { margin-bottom: 4px; }
+
+  /* Export. The active range is shared by playback, the ruler and the file. */
+  #studio-estimate, .studio-range-settings span { font-size: var(--text-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .studio-file-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .studio-file-settings > label:last-child { grid-column: 1 / -1; }
+  .studio-pane .studio-file-settings label { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; }
+  .studio-range-settings { margin-top: 14px; border-top: 1px solid var(--line); }
+  .studio-range-settings .studio-pair { margin-top: 10px; gap: 4px 10px; text-align: center; }
   #studio-export-note:empty { display: none; }
-  .studio-pane #studio-export-note { margin: 8px 0 0; }
-  .studio-export-go { margin-top: 16px; }
+  .studio-pane #studio-export-note { margin: 8px 0 0; color: var(--warn); }
+  #studio-original { margin-top: 12px; width: 100%; }
 
-  /* A wide column sets its choices side by side. */
+  /* Keep related options together as the inspector changes width. */
   @container studio-side (min-width: 348px) { .studio-cams { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @container studio-side (min-width: 524px) { .studio-cams { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @container studio-side (min-width: 470px) {
-    .studio-pane[data-side=look]:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
-    .studio-pane[data-side=look] > :is(.hint, .button-row) { grid-column: 1 / -1; }
-  }
-  @container studio-side (min-width: 520px) {
-    .studio-pane[data-side=export]:not([hidden]), #studio-tune-body:has(> label) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
-    .studio-pane[data-side=export] > :is(.hint, button), #studio-tune-body > :is(label:first-child, button) { grid-column: 1 / -1; }
-    .studio-pane[data-side=export] > button, #studio-tune-body > button { justify-self: start; }
-    .studio-pane[data-side=export] > label:nth-of-type(-n+2) { margin-top: 4px; }
+  @container studio-side (min-width: 460px) {
+    .studio-option-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .studio-file-settings { grid-template-columns: 1fr 1fr 1.4fr; }
+    .studio-file-settings > label:last-child { grid-column: auto; }
+    #studio-tune-body:has(> label) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
+    #studio-tune-body > :is(label:first-child, button) { grid-column: 1 / -1; }
+    #studio-tune-body > button { justify-self: start; }
   }
 
-  /* ---- The timeline: a ruler, a row a track, hairlines between. Track names stay put while the lanes scroll. ------- */
-  .studio-timeline { display: flex; flex-direction: column; gap: 8px; min-height: 0; margin-top: -4px; padding-top: 8px; border-top: 1px solid var(--line); }
-  .studio-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .studio-more { display: contents; }
-  .studio-sep { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line-strong); }
+  /* ---- Timeline. Keep clip edits, additions, jumps and zoom together. ---- */
+  .studio-timeline { container: studio-timeline / inline-size; display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+  .studio-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .studio-tool-group, .studio-zoom { display: flex; align-items: center; gap: 4px; }
+  .studio-tool-group + .studio-tool-group { border-left: 1px solid var(--line-strong); padding-left: 12px; }
+  .studio-zoom { margin-left: auto; }
   .studio-spacer { flex: 1; }
-  .studio-zoom { flex: none; display: flex; gap: 4px; margin-left: auto; }
-  @media (max-width: 1150px) {
+  #studio-moment { height: var(--studio-h); min-height: var(--studio-h); flex: 0 1 230px; min-width: 154px; width: 100%; text-overflow: ellipsis; }
+  @container studio-timeline (max-width: 1090px) {
     .studio-tools { gap: 6px; }
-    #sim-panel-video .studio-tools .secondary { padding: 0 8px; }
+    .studio-tool-group + .studio-tool-group { padding-left: 6px; }
+    #sim-panel-video .studio-tools .secondary { padding-inline: 8px; }
+    #studio-moment { flex-basis: 154px; }
+  }
+  @container studio-timeline (max-width: 850px) {
+    .studio-tool-group + .studio-tool-group { border: 0; padding: 0; }
+    .studio-tools { justify-content: space-between; }
+    #studio-moment { flex-grow: 1; }
   }
   .studio-scroll { overflow-x: auto; overflow-y: hidden; }
   .studio-tracks { position: relative; min-width: 100%; user-select: none; -webkit-user-select: none; touch-action: none; }
   .studio-row { display: flex; height: var(--studio-row); border-bottom: 1px solid var(--line); }
   .studio-ruler-row { height: var(--studio-ruler); }
   .studio-headcell { position: sticky; left: 0; z-index: 3; flex: none; display: flex; align-items: center; width: 96px; padding-right: 8px; border-right: 1px solid var(--line); background: var(--bg); color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
-  /* The clock above says how long the video is; the ruler's corner does not say it again. */
-  .studio-corner { font-size: 0; }
+  .studio-corner { font-weight: 600; color: var(--text); }
   .studio-lane, .studio-ruler { position: relative; flex: 1; }
   .studio-ruler { cursor: col-resize; }
   .studio-tick { position: absolute; bottom: 0; height: 5px; border-left: 1px solid var(--line-strong); font-size: 0; }
@@ -179,21 +203,32 @@
     #sim-panel-video { --studio-h: var(--h-sm); --studio-row: 28px; --studio-ruler: 20px; gap: 8px; }
     .studio-timeline { gap: 6px; margin-top: 0; padding-top: 6px; }
     .studio-tick.major { padding-top: 2px; }
-    .studio-side-tabs { margin-bottom: 8px; }
+    .studio-side { gap: 8px; }
     .studio-pane .studio-cam-hint { margin-bottom: 8px; }
     .studio-pane:not([hidden]) ~ .studio-pane:not([hidden]) { margin-top: 8px; padding-top: 8px; }
     @container studio-side (min-width: 450px) { .studio-cams { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   }
-  /* Narrow windows: one column that scrolls, the picture full width. */
-  @media (max-width: 900px) {
-    #sim-panel-video { flex: none; grid-template-rows: auto auto auto; }
+  /* On smaller screens, put the timeline right under playback so the
+     playhead stays near the image while editing. */
+  @media (max-width: 900px), (max-height: 490px) {
+    #sim-panel-video { flex: none; grid-template-rows: auto; }
     .sim-workspace #simulation-view[data-tab=video] { overflow-y: auto; }
-    .studio-head, .studio-head-actions { flex-wrap: wrap; }
-    .studio-name { flex: 1 1 280px; }
-    .studio-name input { flex: 1 1 auto; }
-    .studio-head-actions { flex: 0 1 auto; }
-    .studio-body { grid-template-columns: minmax(0, 1fr); }
+    .studio-head { align-items: stretch; }
+    .studio-name, .studio-head-actions { flex: 1 1 100%; }
+    .studio-name input { flex: 1; }
+    .studio-body { display: contents; }
     .studio-screen { flex: none; aspect-ratio: 16 / 9; min-height: 0; }
-    .studio-side { margin: 0 -4px; padding: 4px; }
+    .studio-side { order: 1; }
+    .studio-pages { overflow: visible; }
+  }
+  @media (max-width: 550px) {
+    .studio-name { flex-wrap: wrap; }
+    .studio-name input { flex: 1 1 145px; }
+    .studio-head-actions { flex-wrap: wrap; }
+    #studio-output { order: 1; flex: 1 0 100%; text-align: left; }
+    #sim-panel-video :is(.studio-tools,.studio-head-actions,.studio-transport,.studio-pane) :is(.primary,.secondary) { min-height: 40px; }
+    #sim-panel-video { --studio-h: 40px; --studio-row: 40px; }
+    .studio-trim { width: 12px; }
+    .studio-side-tabs { flex-wrap: wrap; }
   }
 }

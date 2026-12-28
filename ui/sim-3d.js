@@ -184,14 +184,11 @@ window.DeckSim3D={create(host,options){
     for(const z of l.zones){const p=window.DeckPlanner.polygon(z);
       if(p.length===2){const [a,b]=p,m=new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(b.x-a.x,b.y-a.y),1,3),red);m.position.set((a.x+b.x)/2,(a.y+b.y)/2,1.5);m.rotation.z=Math.atan2(b.y-a.y,b.x-a.x);overlay.add(m);}
       else overlay.add(prism(p,12,red));}
-    if(l.route?.segments?.length){const indices=window.DeckSimExport.pathIndex(l.route);for(const [i,seg]of l.route.segments.entries()){
+    // The planner draws its legs and pins together in screen space. Runs
+    // and recorded videos keep the world-space route to respect occlusion.
+    if(!planning()&&l.route?.segments?.length){const indices=window.DeckSimExport.pathIndex(l.route);for(const [i,seg]of l.route.segments.entries()){
       const path=l.pins[indices[i]]?.path,appearance=window.DeckPlanner.pathAppearance(path),points=Array.from({length:41},(_,j)=>{let ps=seg.points;const t=j/40;while(ps.length>1)ps=ps.slice(1).map((p,k)=>({x:ps[k].x+(p.x-ps[k].x)*t,y:ps[k].y+(p.y-ps[k].y)*t}));return ps[0];}),material=appearance.action?new THREE.LineDashedMaterial({color:appearance.color,dashSize:2.2,gapSize:1.2}):new THREE.LineBasicMaterial({color:appearance.color});
       overlay.add(line(points,material,.6));}}
-    else if(!video&&s.editPose&&s.start&&l.pins.length){
-      // The validated route is absent during a drag. Keep the legs visible
-      // as dashed guides until the planner supplies the new curves.
-      overlay.add(line([s.start,...l.pins],new THREE.LineDashedMaterial({color:color('--accent'),dashSize:2,gapSize:1}),.6));
-    }
     if(!planning()){
       const pin=new THREE.MeshStandardMaterial({color:color('--accent')}),stop=new THREE.MeshStandardMaterial({color:color('--warning')});
       for(const q of l.pins){const m=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,4,16),q.wait>0?stop:pin);m.rotation.x=Math.PI/2;m.position.set(q.x,q.y,2);overlay.add(m);}
@@ -251,18 +248,103 @@ window.DeckSim3D={create(host,options){
       return true;
     });
   }
-  // Keep the grab target round and readable even at a grazing camera angle.
-  // The handle is visual only. Its pointer events belong to the field.
-  let guide;
+  // The planner uses a single projected overlay. All handles and anchors are
+  // at the raycast's floor, even if another field element stands above them.
+  let guide,guideRoute,guideKey='',projectionKey='';
+  const svg=(tag,attrs={},text)=>{
+    const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [key,value] of Object.entries(attrs))n.setAttribute(key,value);
+    if(text!==undefined)n.textContent=text;
+    return n;
+  };
+  // Retain the sampled field geometry as the camera moves. Reproject it only on
+  // orbit, zoom, resize or actual edits, never just for a scenery animation.
+  const projections=[];
+  function buildGuide(s){
+    const [legs,,labels,controls]=guide.children;
+    projections.length=0;legs.replaceChildren();labels.replaceChildren();controls.replaceChildren();
+    function place(target,point){
+      projections.push(project=>{
+        const [x,y]=project(point);
+        target.setAttribute('transform',`translate(${x} ${y})`);
+      });
+    }
+    function trace(parent,points,attrs){
+      const node=svg('polyline',attrs);
+      parent.append(node);
+      projections.push(project=>node.setAttribute('points',points.map(project).join(' ')));
+      return node;
+    }
+    function arrow(parent,p,h,stroke,length,offset=0){
+      if(!Number.isFinite(h))return;
+      const end={x:p.x+Math.cos(h*DEG),y:p.y+Math.sin(h*DEG)};
+      const node=svg('path',{class:'sim-heading-arrow',stroke,d:`M${offset} 0H${length}m-5 -3 5 3 -5 3`});
+      parent.append(node);
+      projections.push(project=>{
+        const [x,y]=project(p),[a,b]=project(end);
+        node.setAttribute('transform',`translate(${x} ${y}) rotate(${Math.atan2(b-y,a-x)/DEG})`);
+      });
+    }
+    const l=s.layout,route=l.route,planner=window.DeckPlanner,warnings=new Set(s.issues);
+    for(const item of route?.unclear||[])warnings.add(item.pin);
+    const selected=s.pinIndex,focus=s.curveFocus,muted=' sim-muted-leg';
+    const moved=(q,i)=>i===s.movingPin?s.handleOrigin:q;
+    const pins=l.pins.map(moved),anchor=i=>i?pins[i-1]:s.start;
+    function leg(i,points,draft=false){
+      const warning=warnings.has(i),appearance=planner.pathAppearance(pins[i]?.path);
+      const classes='sim-path'+(warning?' unclear':appearance.action?' action':'')+
+        (draft?' draft':'')+(i===selected?' selected':'')+(focus>=0&&i!==focus?muted:'');
+      const node=trace(legs,points,{class:classes,'data-path':i});
+      if(!warning)node.style.stroke=appearance.color;
+      return warning?'var(--sim-unclear,#ffd60a)':appearance.color;
+    }
+    const segments=route?.segments||[],indices=segments.length?window.DeckSimExport.pathIndex(route):[];
+    const drawn=new Set();
+    segments.forEach((seg,j)=>{
+      const i=indices[j];
+      if(s.movingPin===i||s.movingPin===i-1||i===focus)return;
+      const points=Array.from({length:25},(_,j)=>s.bez(seg.points,j/24)),colour=leg(i,points);
+      drawn.add(i);
+      const path=pins[i]?.path;
+      if(path?.rotate&&path.rotate!=='keep'&&!route.nonholonomic&&focus<0){
+        for(const t of [.25,.75])arrow(legs,points[(points.length-1)*t],planner.headingAt(seg,t),colour,16);
+      }
+    });
+    for(const [i,pin] of pins.entries()){
+      if(drawn.has(i))continue;
+      const c=i===selected&&s.controls||pin.path?.controls;
+      const knots=c?.length?[anchor(i),...c,pin]:null;
+      const points=knots?Array.from({length:49},(_,j)=>s.bez(knots,j/48)):[anchor(i),pin];
+      leg(i,points,i!==focus);
+    }
+    for(const [i,pin] of pins.entries()){
+      const active=selected===i,dim=focus>=0&&i!==focus&&i!==focus-1;
+      const label=svg('g',{'data-pin':i,class:'sim-pin'+(active?' selected':'')+
+        (warnings.has(i)?' unclear':pin.wait>0||pin.action?' stop':'')+(dim?muted:'')});
+      label.append(svg('circle',{r:active?12:10}),svg('text',{y:4},i+1));
+      labels.append(label);place(label,pin);
+      if(!dim&&Number.isFinite(pin.turn))arrow(legs,pin,route?.stops?.[i]?.turn??pin.turn,'var(--text)',22,10);
+    }
+    const c=s.controls;
+    if(!c?.length||selected<0)return;
+    const dash={class:'sim-control-guide'};
+    trace(controls,[anchor(selected),c[0]],dash);
+    trace(controls,[c.at(-1),pins[selected]],dash);
+    if(c.length>2)trace(controls,c,dash);
+    c.forEach((p,j)=>{
+      const handle=svg('g');
+      handle.append(svg('circle',{class:'sim-control'+(s.controlIndex===j?' active':''),'data-control':j,r:9}),
+        svg('text',{class:'sim-control-letter',y:3.8},String.fromCharCode(65+j)));
+      controls.append(handle);place(handle,p);
+    });
+  }
   function planningGuide(){
-    const edit=state?.editPose;
     if(!planning()||topView){if(guide)guide.style.display='none';return;}
     if(!guide){
-      guide=document.createElementNS('http://www.w3.org/2000/svg','svg');
-      guide.setAttribute('aria-hidden','true');
-      Object.assign(guide.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'});
-      guide.innerHTML=`<path fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/>
-        <g class="sim-stop-numbers" text-anchor="middle" font-family="var(--font)" font-size="11" font-weight="600" fill="var(--bg)"></g>
+      guide=svg('svg',{'aria-hidden':'true',class:'sim-plan-3d','text-anchor':'middle'});
+      guide.innerHTML=`<g class="sim-plan-legs"></g>
+        <path fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/>
+        <g class="sim-stop-numbers"></g><g class="sim-curve-controls"></g>
         <g stroke-linecap="round" stroke-linejoin="round">
           <path stroke="var(--on-accent)" stroke-width="4"/><path stroke="var(--accent)" stroke-width="2"/>
           <g class="sim-turn-handle"><circle r="11" fill="var(--accent)" stroke="var(--on-accent)" stroke-width="1.5"/>
@@ -271,30 +353,26 @@ window.DeckSim3D={create(host,options){
       box.append(guide);
     }
     guide.style.display='';
+    const s=state,key=JSON.stringify([lastOverlay,s.pinIndex,s.issues,s.controls,s.controlIndex,s.curveFocus,s.movingPin,s.movingPin!=null&&s.handleOrigin]);
+    if(guideRoute!==s.layout.route||guideKey!==key){
+      guideRoute=s.layout.route;guideKey=key;projectionKey='';buildGuide(s);
+    }
+    const view=JSON.stringify([camera.matrixWorld.elements,camera.projectionMatrix.elements,boxSize,s.handle,s.handleOrigin,s.stroke]);
+    if(projectionKey===view)return;
+    projectionKey=view;
+    const v=new THREE.Vector3();
     const project=q=>{
-      const v=v3(q).project(camera);
+      v.set(q.x,q.y,0).project(camera);
       return [(1+v.x)*boxSize.w/2,(1-v.y)*boxSize.h/2];
     };
-    const [path,labels,turn]=guide.children;
-    // Project each stop at its floor position so its visible and draggable
-    // centres coincide. The chassis stays at Start. The selected pin has its own heading handle.
-    const pins=state.layout.pins;
-    if(labels.childElementCount!==pins.length){
-      labels.innerHTML=pins.map((_,i)=>`<g><circle r="10" stroke="var(--bg)" stroke-width="1.6"/><text y="4">${i+1}</text></g>`).join('');
-    }
-    for(const [i,pin] of pins.entries()){
-      const label=labels.children[i];
-      const selected=state.pinIndex===i||(state.pinIndex==null&&edit&&pin.x===edit.x&&pin.y===edit.y);
-      const [x,y]=project(selected&&state.handleOrigin||pin);
-      label.firstElementChild.setAttribute('r',selected?12:10);
-      label.firstElementChild.setAttribute('stroke-width',selected?3:1.6);
-      label.setAttribute('transform',`translate(${x} ${y})`);
-      label.firstElementChild.setAttribute('fill',pin.wait>0||pin.action?'var(--warning)':'var(--accent)');
-    }
-    path.setAttribute('d',state.stroke?.length?'M'+state.stroke.map(project).join('L'):'');
-    turn.style.display=state.handle?'':'none';
-    if(!state.handle)return;
-    const [x,y]=project(state.handle),[cx,cy]=project(state.handleOrigin||edit);
+    for(const paint of projections)paint(project);
+    const [,path,,,turn]=guide.children;
+    path.setAttribute('d',s.stroke?.length?'M'+s.stroke.map(project).join('L'):'');
+    turn.style.display=s.handle?'':'none';
+    if(!s.handle)return;
+    const [hx,hy]=project(s.handle),[cx,cy]=project(s.handleOrigin||s.editPose);
+    // Leave a reachable grip even when the field is tilted away from us.
+    const scale=Math.max(1,36/Math.max(.01,Math.hypot(hx-cx,hy-cy))),x=cx+(hx-cx)*scale,y=cy+(hy-cy)*scale;
     const d=`M${cx} ${cy}L${x} ${y}`;
     turn.children[0].setAttribute('d',d);turn.children[1].setAttribute('d',d);
     turn.children[2].setAttribute('transform',`translate(${x} ${y})`);

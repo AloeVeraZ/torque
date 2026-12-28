@@ -450,3 +450,40 @@ test('a TeamCode export into a second folder asks even when its contents match t
   assert.equal(await a.simFile('teamcode-save',{files:{'team/Run.java':'two'}}),null);
   assert.equal(await (await b.files.get('Run.java').getFile()).text(),'one');
 });
+
+test('folder exports follow one robot, avoid duplicate revisions and never reuse a picker',async()=>{
+  const {window,simFile,store,files}=browser(),written=[],values=new Map();
+  let prefix='Team',missing=false;
+  window.TorqueWorkspace={
+    storage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)},flush:async()=>{},
+    async saveArtifact(o){written.push(o);return {path:[prefix,o.category,written.length,o.name].join('/')};},
+    async artifactPath({path}){return missing?null:prefix+path.slice(path.indexOf('/'));}
+  };
+  const job={setupId:'r1',key:'route',format:'onbot',name:'Red.java',text:'class Red {}',keep:true,beside:[{name:'Check.java',text:'class Check {}'}]};
+  const first=await simFile('export-save',job);
+  assert.equal(first.name,'Team/Autonomous/1/Red.java');
+  assert.equal(written[0].files[0].bytes,job.beside[0].text);
+  assert.equal(await simFile('export-status',{...job,setupId:'r2'}),null);
+  prefix='Renamed';
+  assert.equal((await simFile('export-status',job)).name,'Renamed/Autonomous/1/Red.java');
+  assert.equal((await simFile('export-update',job)).name,'Renamed/Autonomous/1/Red.java');
+  assert.equal(written.length,1);
+  missing=true;
+  await simFile('export-update',job);missing=false;
+  assert.equal(written.length,2);
+  await simFile('export-update',{...job,text:'class Red { int n; }'});
+  assert.equal(written.length,3);
+  await simFile('export-forget',job);
+  assert.equal(await simFile('export-update',job),null);
+  assert.equal(await simFile('code-save',{setupId:'r2',category:'TeleOp',name:'Drive.java',text:'class Drive {}'}),'Renamed/TeleOp/4/Drive.java');
+  assert.equal(written[3].robotId,'r2');assert.equal(store.opens,0);assert.equal(files.size,0);
+});
+
+test('opting out blocks durable copies even for file tools called directly',async()=>{
+  const {window,simFile,saveAttachment,files,store}=browser();
+  window.TorqueTemporary={files:new Map()};
+  for(const action of ['project-save','code-save','config-save','robot-save','video-save','log-save','export-save','teamcode-save'])
+    await assert.rejects(simFile(action,{}),/temporary session/);
+  await assert.rejects(saveAttachment('settings.json','{}'),/temporary session/);
+  assert.equal(files.size,0);assert.equal(store.opens,0);
+});

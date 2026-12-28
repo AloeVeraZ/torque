@@ -1,10 +1,17 @@
 // The chosen directory is authoritative. Only the directory grant is remembered
 // by the browser. The renderer needs synchronous reads during its first draw.
-import {checkFolders,robotFolders} from './robot-folders.js';
+import {checkFolders,robotFolders,nestedFolder} from './robot-folders.js';
 export const FILE='Torque.json';
 export const PROJECT='deck-simulation-project-v2', OLD='deck-simulation-project-v1', LIBRARY='torque-web:robots';
+// These settings include plain strings (e.g. sent-code fingerprints). Copy
+// only Torque's own keys from a session, never the rest of a browser origin.
+const RAW=['torque-folded-cards','torque-reliable-closed',...[
+  'profiles','keyboard','preferred','zones','debug-crashes','debug-failed','configuration-notes',
+  'hub-seen','hub-wifi-robots','sent-code'].map(name=>'torque-web:'+name)];
+const rawKey=key=>RAW.includes(key)||/^torque-(?:auto-sent-v1|teleop-sent-v1|hub-checks):/.test(key);
 export const KEYS=[PROJECT,OLD,LIBRARY,'deck-simulation-start-v1','torque-debug-devices','torque-debug-checks',
-  'torque-debug-sensing','torque-debug-found','torque-camera','torque-cad-sensors-found'];
+  'torque-debug-sensing','torque-debug-found','torque-camera','torque-cad-sensors-found',
+  'torque-web:preferences','torque-web:appearance','torque-web:exports'];
 const DEMO='preset:startermecanum';
 const MAX=32*1024*1024,MAX_CAD=150*1024*1024;
 const MODEL=/^[0-9a-f]{32}\.glb$/;
@@ -70,9 +77,16 @@ function unpack(text){
     if(!KEYS.includes(key)||key===PROJECT||key===LIBRARY)throw error();
     values.set(key,JSON.stringify(value));
   }
+  if(data.raw!==undefined){
+    if(!record(data.raw))throw error();
+    for(const [key,value] of Object.entries(data.raw)){
+      if(!rawKey(key)||typeof value!=='string'||values.has(key))throw error();
+      values.set(key,value);
+    }
+  }
   return {id:data.id,kit:data.kit||null,values,folders:checkFolders(data.robotFolders)};
 }
-async function optional(dir,name){
+export async function optional(dir,name){
   try{return await dir.getFileHandle(name);}
   catch(e){if(e.name==='NotFoundError')return null;throw e;}
 }
@@ -81,7 +95,7 @@ async function textOf(handle){
   if(f.size>MAX)throw Error('Torque.json exceeds 32 MiB. Keep CAD in the Torque models folder.');
   return f.text();
 }
-async function write(handle,data,verify){
+export async function write(handle,data,verify){
   const file=await handle.createWritable({mode:'exclusive'});
   try{await file.write(data);await verify();await file.close();}
   catch(e){await file.abort().catch(()=>{});throw e;}
@@ -117,7 +131,7 @@ function withLock(task){
 // Write one complete recovery point in the selected folder before replacing
 // the primary file. Both the record and the version it was based on are pinned.
 const BACKUP='Torque autosave.json';
-async function digest(text){
+export async function digest(text){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
   return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
 }
@@ -243,12 +257,15 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
       if(demo?.model)await readModel(dir,demo.model.id).catch(e=>{if(e.name==='Error')lostModel=demo.model.id;});
       return;
     }
-    if(create&&await optional(dir,'Robot.json'))throw Error('This folder contains one robot. Choose its parent folder or use Setup → Open file… to import Robot.json.');
+    if(create&&await nestedFolder(dir))throw Error('This folder contains one robot. Choose its parent folder or use Setup → Open file… to import Robot.json.');
     if(!create)throw Error('Torque.json is missing. Restore it or choose a different robot folder.');
     id=crypto.randomUUID();kit=null;values=new Map();
-    if(seed)for(const key of KEYS){
+    await seed?.prepareAppearance?.(dir);
+    const keys=new Set([...KEYS,...RAW]);
+    for(const key of seed?.keys?.()||[])if(rawKey(key))keys.add(key);
+    if(seed)for(const key of keys){
       const raw=seed.getItem(key);
-      if(raw!==null)values.set(key,raw);
+      if(raw!=null)values.set(key,raw);
     }
     if(!values.has(LIBRARY))values.set(LIBRARY,'{"version":2,"robots":[],"lastId":null}');
     unpack(snapshot());
@@ -270,10 +287,13 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
   });
   const copies=await robotFolders(dir,id,folders,{readModel,write,digest});
   function snapshot(recovery=false,robotFolders=folders){
-    const settings={};
-    for(const [key,raw] of values)if(key!==LIBRARY&&key!==PROJECT)settings[key]=JSON.parse(raw);
+    const settings={},raw={};
+    for(const [key,value] of values){
+      if(rawKey(key))raw[key]=value;
+      else if(key!==LIBRARY&&key!==PROJECT)settings[key]=JSON.parse(value);
+    }
     const text=JSON.stringify({torqueFolder:1,id,robots:JSON.parse(values.get(LIBRARY)),
-      project:JSON.parse(values.get(PROJECT)||'null'),settings,kit,robotFolders},null,2);
+      project:JSON.parse(values.get(PROJECT)||'null'),settings,raw:Object.keys(raw).length?raw:undefined,kit,robotFolders},null,2);
     if(!recovery&&new Blob([text]).size>MAX)throw Error('Torque.json exceeds 32 MiB. Save a separate project file.');
     return text;
   }
@@ -284,7 +304,7 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     // A folder on a drive that was unplugged comes back, so a retry can still save. One that changed never matches again.
     if(!current)throw new DOMException('Torque.json is missing.','NotFoundError');
     if(!await handle.isSameEntry(current)||await textOf(current)!==expected)
-      throw Object.assign(Error('Another Torque tab or program changed this robot folder, so this tab stopped saving. Use Save file… to keep the robot you are editing, then reload.'),{name:'TorqueFolderChanged'});
+      throw Object.assign(Error('Another Torque tab or program changed this robot folder, so this tab stopped saving. Download your changes before reloading.'),{name:'TorqueFolderChanged'});
   }
   function flush(){
     if(running)return running;
@@ -335,21 +355,21 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
   }
   let firstProject=true;
   const storage={
-    getItem:key=>KEYS.includes(key)?values.get(key)??null:localStorage.getItem(key),
+    keys:()=>values.keys(),
+    getItem:key=>values.get(key)??null,
     setItem(key,raw){
       if(archiving)return;
-      if(!KEYS.includes(key))return localStorage.setItem(key,raw);
+      if(!KEYS.includes(key)&&!rawKey(key))return;
       // Materialize legacy workspaces when the renderer first exports its
       // refreshed project, even if the rest of Torque.json was already current.
       const first=key===PROJECT&&firstProject;
       if(first)firstProject=false;
-      if(values.get(key)===raw&&(!first||folders.length))return;
-      JSON.parse(raw);
+      if(values.get(key)===raw&&!first)return;
+      if(!rawKey(key))JSON.parse(raw);
       values.set(key,raw);edited();
     },
     removeItem(key){
       if(archiving)return;
-      if(!KEYS.includes(key))return localStorage.removeItem(key);
       if(values.delete(key))edited();
     }
   };
@@ -362,6 +382,18 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
         (now?.setups||[]).some(s=>s.id!==now.setupId&&!same.has(JSON.stringify(s)));
     },
     nameProblem:copies.problem,refreshNames:copies.refreshNames,
+    hasArtifact:copies.hasArtifact,artifactPath:copies.artifactPath,
+    async saveArtifact(request){
+      // Materialize a legacy/seeded project even if no fields were edited.
+      if(archiving)throw conflict();
+      if(firstProject&&values.has(PROJECT))storage.setItem(PROJECT,values.get(PROJECT));
+      await flush();
+      return withLock(async()=>{
+        if(archiving||changed!==saved)throw conflict();
+        await verify();
+        return copies.saveArtifact(request,verify);
+      });
+    },
     async archive(callback){
       await flush();
       return withLock(async()=>{

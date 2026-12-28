@@ -143,9 +143,12 @@ test('Setup groups Debug with its tools, Calibrate has its own steps and Debug l
   assert.match(page,/subs:\[\['send','Send to robot'\],\['files','Save to a file'\]\]/);assert.match(page,/subs:\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]/);
   // The website sends to a Control Hub as the desktop does; only a MotionModule there keeps the save-only words.
   assert.match(src,/function webSaveOnly\(\)\{return !!api\.web&&project\.controller!=='ftc';\}/);assert.match(src,/saveOnly\?'Review route':'Send to robot'/);assert.match(src,/saveOnly\?'Controls and code':'Controls and sending'/);assert.match(src,/DeckAutoTab\.create\(\{get web\(\)\{return webSaveOnly\(\);\}/);assert.match(src,/DeckTeleopTab\.create\(\{get web\(\)\{return webSaveOnly\(\);\}/);
-  // A browser that can never connect says why in Calibrate's gate and on the motor check, with no Connect robot (runtime's usb.unsupported).
+  // Calibrate sends disconnected students to Setup. The motor check still explains unsupported connections.
   assert.match(src,/function browserCant\(\)\{const u=link\.usb\?\.unsupported\?link\.usb:hubLive\?\.status\?\.unsupported\?hubLive\.status:null;return u\?\.message\|\|'';\}/);
-  assert.match(src,/cant=offline&&ftc\?browserCant\(\):''/);assert.match(src,/const text=cant\|\|\(/);assert.match(src,/setHidden\(\$\('#cal-reconnect'\),!offline\|\|api\.web&&!ftc\|\|!!cant\)/);assert.match(src,/off:\(\)=>[^\n]*\?browserCant\(\)\|\|'Connect to the robot first/);
+  assert.match(src,/setHidden\(\$\('#cal-reconnect'\),!offline\)/);
+  assert.match(src,/\$\('#cal-reconnect'\).onclick=\(\)=>showSetupStep\('connect'\)/);
+  assert.doesNotMatch(src,/id="cal-gate-sim"/);
+  assert.match(src,/off:\(\)=>[^\n]*\?browserCant\(\)\|\|'Connect to the robot first/);
   // While Torque puts its Wi-Fi link on the robot, Torque Debug's banner says so rather than that it is starting.
   assert.match(src,/if\(want&&!live\)\{if\(hubLive\?\.linking\)text='Torque is putting its Wi-Fi link on this robot first\. Torque Debug starts when that is done, in about a minute\.';\n\s*else if\(failed&&!doing\)/);assert.match(src,/if\(saveOnly\)say=[^\n]*\n\s*else if\(browserCant\(\)\)say=browserCant\(\);/);
   // Calibrate separates automatic and manual procedures. Setup lists Debug with the optional tools.

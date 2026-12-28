@@ -1,7 +1,7 @@
 'use strict';
 const {openSetupTool}=require('./fixtures/setup-tool.cjs');
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
-const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
+const {openCalibrationSection,chooseCalibrationDemo}=require('./fixtures/calibration-navigation.cjs');
 // Every screen a student uses fits the window, in the real app: at a laptop's maximized 1280 × 718, the Steam Deck's
 // 1280 × 800 and a small 1024 × 600, the page itself never scrolls (what is long scrolls in its own list, pane or column),
 // and no button, field or tab is cut off where no scrolling reaches it. Drive is not checked here.
@@ -106,7 +106,7 @@ function check(along){
     // No real robot is reached (tests/no-robot.cjs): with a Control Hub on this computer's cable, Drive left alone opens nothing.
     // With none plugged in it passes trivially.
     await page.evaluate(()=>window.deck.page('drive'));await page.waitForTimeout(10000);assert.equal(await page.evaluate(()=>state.url||''),'','Drive opened a real robot: a test reached it');
-    const go=async p=>{await page.evaluate(x=>window.deck.page(x),p);await page.waitForFunction(x=>state.page===x,p);},click=s=>page.locator(s).first().click(),simTab=t=>page.evaluate(x=>document.querySelector(`.sim-tabs [data-tab=${x}]`).click(),t);
+    const go=async p=>{await page.evaluate(x=>window.deck.page(x),p);await page.waitForFunction(x=>state.page===x,p);},click=s=>page.locator(s).first().click(),simTab=t=>click('#sim-tab-'+t);
     let loaded=false;const screens=[
       ['Setup → Robot',async()=>{await go('setup');await click('#sim-setup-step-robot');}],
       ['Setup → Mechanisms',()=>click('#sim-setup-step-mechanisms')],
@@ -116,40 +116,50 @@ function check(along){
       ['Setup → SWYFT Programmer',()=>openSetupTool(page,'swyft')],
       ['Setup → Servo Test',()=>openSetupTool(page,'servotest')],
       ['Setup → Debug',()=>openSetupTool(page,'debug')],
-      ['Calibrate → Chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
-      ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],
+      ['Calibrate → Chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');await chooseCalibrationDemo(page);await click('#cal-robot-chassis');}],
+      ['Calibrate → Electronics',async()=>{await go('calibrate');await chooseCalibrationDemo(page);await openCalibrationSection(page,'electronics');}],
       ['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],
       ['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
       // The first visit waits for Simulate to load its field and robot.
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],
       ['Simulate → Path planning',()=>simTab('plan')],
       ['Simulate → Run & review',()=>simTab('run')],
-      // The Video editor films a finished run: wait for Simulate's own, and say Not now if it still asks for one.
-      ['Simulate → Video editor',async()=>{await page.waitForFunction(()=>document.querySelector('#sim-tab-video')?.dataset.state==='done',null,{timeout:120000}).catch(()=>{});await simTab('video');await page.waitForTimeout(400);if(await page.locator('#sim-video-run[open]').count())await page.click('#sim-video-run button[value=no]');}],
+      // The Video editor films a finished run: wait for Simulate's own and check the editor itself.
+      ['Simulate → Video editor',async()=>{await click('#sim-tab-video[data-state=done]');await page.locator('#studio-play').waitFor();await page.locator('#studio-loading').waitFor({state:'hidden'});}],
       ['Export → Autonomous',async()=>{await go('export');await click('#export-tab-auto');await click('#export-auto-tab-send');}],['Export → Autonomous → Save to a file',()=>click('#export-auto-tab-files')],
       ['Export → TeleOp',async()=>{await click('#export-tab-teleop');await click('#export-teleop-tab-controls');}],['Export → TeleOp → Save to a file',()=>click('#export-teleop-tab-files')],
       ['Settings',()=>go('settings')],
     ];
     const problems=[],along=Object.keys(ALONG).join(',');
+    // Settle each transition and let layout and ResizeObserver run before measuring.
+    const settle=()=>page.evaluate(async()=>{
+      for(const animation of document.getAnimations())if(animation.effect?.getComputedTiming().iterations!==Infinity)animation.finish();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
     const report=()=>fs.writeFileSync(path.join(out,"issues.json"),JSON.stringify(problems,null,2));
-    for(const [W,H] of SIZES){await page.setViewportSize({width:W,height:H});
-      for(const [label,open] of screens){await open();await page.waitForTimeout(700);const r=await page.evaluate(check,along);
-        if(r.down>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.down}px`);if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);
-        for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);
-        if(label==='Calibrate → Chassis tuning'){
+    // Resize each live screen through all the window shapes. In particular
+    // keep the same recorded run open while measuring the video editor.
+    for(const [label,open] of [...screens,['Drive',()=>go('drive')]]){
+      await page.setViewportSize({width:1280,height:718});await open();
+      for(const shape of label==='Drive'?MORE:[...SIZES,...MORE]){
+        const [W,H]=shape,laptop=SIZES.includes(shape);
+        await page.setViewportSize({width:W,height:H});await settle();
+        const r=await page.evaluate(check,along);
+        if(laptop&&r.down>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.down}px`);
+        if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);
+        for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails,...(laptop?[]:r.stretched)])problems.push(`${W}×${H} ${label}: ${c}`);
+        if(laptop&&label==='Calibrate → Chassis tuning'){
           const pane=await page.locator('#cal-panel-imucal').boundingBox();
           const preview=await page.locator('[data-run-still]').boundingBox();
           if(!preview||Math.abs(preview.width-preview.height)>1||preview.y+preview.height>pane.y+pane.height+1)
             problems.push(`${W}×${H} ${label}: the idle wheel preview must be square and fully visible`);
           if(await page.locator('#hardware-run-title').isVisible())problems.push(`${W}×${H} ${label}: the preview has a title while idle`);
         }
-        if(W===1280&&H===718)await page.screenshot({path:path.join(out,`${label.replace(/[^a-z]+/gi,'-').toLowerCase()}.png`)});}}
-    report();assert.deepEqual(problems,[],'every screen fits the window');
-    screens.push(['Drive',()=>go('drive')]);
-    for(const [W,H] of MORE){await page.setViewportSize({width:W,height:H});
-      for(const [label,open] of screens){await open();await page.waitForTimeout(500);const r=await page.evaluate(check,along);
-        if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);for(const c of r.stretched)problems.push(`${W}×${H} ${label}: ${c}`);}}
-    report();assert.deepEqual(problems,[],'every screen works at every window size');
+        if(W===1280&&H===718)await page.screenshot({path:path.join(out,`${label.replace(/[^a-z]+/gi,'-').toLowerCase()}.png`)});
+      }
+      report();
+    }
+    assert.deepEqual(problems,[],'every screen works at every window size');
     // The automatic and manual choices sit side by side at laptop widths, then stack on a small screen.
     await go('calibrate');await openCalibrationSection(page,'electronics');
     const robotNav=page.locator('#cal-robot-nav');

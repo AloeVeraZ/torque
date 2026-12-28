@@ -5,8 +5,7 @@ const {createHash}=require('node:crypto');
 const hash=data=>createHash('sha256').update(data).digest('hex');
 let archiveFolder;
 test.before(async()=>{
-  const source=require('node:fs').readFileSync(require.resolve('../web/reset-archive.js'),'utf8');
-  ({archiveFolder}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')));
+  ({archiveFolder}=await import('../web/reset-archive.js'));
 });
 
 function directory(){
@@ -170,4 +169,25 @@ test('failed cleanup restores removed files and keeps the verified archive',asyn
     assert.equal(await folder.child(name).read('Robot.json'),robot);
     assert.ok(folder.child('Torque models').nodes.has(file));
   }
+});
+
+test('nested mirrors, export companions and custom fonts and themes are part of the verified backup',async()=>{
+  const {openFolder,PROJECT}=await import('../web/folder.js');
+  const root=directory(),folder=await openFolder(root,{create:true});
+  const data={robot:{mass:12}},name='Luna';
+  folder.storage.setItem(PROJECT,JSON.stringify({...data,setupId:'a',setupName:name,setups:[{id:'a',name,data}]}));
+  const {path}=await folder.saveArtifact({robotId:'a',category:'Autonomous',name:'Auto.java',bytes:'class Auto {}',
+    files:[{name:'Helper.java',bytes:'class Helper {}'}]});
+  const version=path.split('/')[2];
+  const model=root.child('Torque models');
+  for(const ext of ['font','theme'])model.put(hash(ext).slice(0,32)+'.'+ext,ext);
+  root.child(name).child('Autonomous').child(version).put('notes.txt','Keep me');
+  await folder.archive((dir,doc)=>archiveFolder(dir,doc,now));
+  const backup=root.child('reset').child(stamp),robot=backup.child(name);
+  assert.equal(JSON.parse(await robot.child('Setup').read('Setup.json')).robot.mass,12);
+  assert.equal(await robot.child('Autonomous').child(version).read('Helper.java'),'class Helper {}');
+  assert.equal(await robot.child('Autonomous').child(version).read('Auto.java'),'class Auto {}');
+  assert.deepEqual([...root.child(name).child('Autonomous').child(version).keys()],['notes.txt']);
+  for(const ext of ['font','theme'])assert.equal(await backup.child('Torque models').read(hash(ext).slice(0,32)+'.'+ext),ext);
+  assert.equal((await openFolder(backup)).id,folder.id);
 });

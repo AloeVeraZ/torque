@@ -14,6 +14,7 @@ const out=path.resolve(__dirname,'../test-results/preferences');fs.mkdirSync(out
     const ctx=await browser.newContext({viewport:{width:1380,height:836},colorScheme:'dark',reducedMotion:'reduce'});
     await isolate(ctx,url);
     await ctx.addInitScript(()=>{
+      if(sessionStorage.pickRobotFolder)window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle(sessionStorage.pickRobotFolder,{create:true});
       window.testPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('personal',{create:true});
       window.preferenceFile=async()=>(await window.testPicker()).getFileHandle('Torque preferences.json');
     });
@@ -51,7 +52,31 @@ const out=path.resolve(__dirname,'../test-results/preferences');fs.mkdirSync(out
     await click('#preferences-unlink');await p.waitForSelector('#preferences-unlink',{state:'hidden'});
     await p.evaluate(()=>{localStorage.removeItem('torque-looks');localStorage.removeItem('torque-app-colour');});
     await p.reload();await settings();await p.waitForSelector('#colours-app [data-id=purple][aria-checked=true]');
-    assert.deepEqual(errors,[]);console.log('PASS: Mono default, four palettes in both modes, preference file, external edits and cookie recovery.');
+    // A new folder inherits this browser's choices. Switching to another
+    // empty folder starts fresh. Reopening either folder loads its own data.
+    await p.evaluate(()=>{sessionStorage.pickRobotFolder='Team A';});
+    await p.reload();await click('#web-save-folder-tab');await click('#web-save-folder-pick');
+    const ready=name=>p.waitForFunction(name=>window.TorqueWorkspace?.dir.name===name&&window.deck&&document.querySelector('#web-storage-label')&&!window.TorqueWorkspace.dirty,name);
+    const change=async name=>{
+      await p.evaluate(name=>{sessionStorage.pickRobotFolder=name;},name);
+      await click('#more');await click('#menu-folder');await click('#web-save-folder-pick');
+      await ready(name);await settings();
+    };
+    await ready('Team A');await settings();
+    await p.waitForSelector('#colours-app [data-id=purple][aria-checked=true]');
+    const baseline=await p.evaluate(()=>[localStorage.getItem('torque-app-colour'),localStorage.getItem('deck-theme'),document.cookie]);
+    await colour('orange');await click('#mode-pick [data-mode=light]');
+    await p.evaluate(()=>window.deck.robotStorage.setItem('torque-web:configuration-notes','{"team":"A"}'));
+    await change('Team B');
+    await p.waitForSelector('#colours-app [data-id=mono][aria-checked=true]');
+    assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),'dark');
+    assert.equal(await p.evaluate(()=>window.deck.robotStorage.getItem('torque-web:configuration-notes')),null);
+    await change('Team A');
+    await p.waitForSelector('#colours-app [data-id=orange][aria-checked=true]');
+    assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),'light');
+    assert.equal(await p.evaluate(()=>window.deck.robotStorage.getItem('torque-web:configuration-notes')),'{"team":"A"}');
+    assert.deepEqual(await p.evaluate(()=>[localStorage.getItem('torque-app-colour'),localStorage.getItem('deck-theme'),document.cookie]),baseline);
+    assert.deepEqual(errors,[]);console.log('PASS: Mono default, four palettes in both modes, preference file, external edits, cookie recovery and independent folders.');
   }catch(e){await browser.contexts()[0]?.pages()[0]?.screenshot({path:path.join(out,'failure.png')});throw e;}
   finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

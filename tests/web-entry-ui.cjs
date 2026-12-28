@@ -95,7 +95,7 @@ async function check(engine,url){
       await p.click('#web-opt-out');
       const warning=p.getByRole('dialog',{name:'Are you sure?'});
       await warning.waitFor();
-      assert.match(await warning.innerText(),/Robot and route changes disappear when you reload or close this tab/);
+      assert.match(await warning.innerText(),/Saving is off until you choose storage. Reloading or closing this tab discards your changes/);
       await shot(p,'opt-out');
       await warning.getByRole('button',{name:'Cancel'}).click();
       assert.ok(await pick.isVisible());
@@ -103,7 +103,7 @@ async function check(engine,url){
       await p.setViewportSize({width:1280,height:800});
       await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
       await p.locator('#recent-title').waitFor();
-      assert.doesNotMatch(await p.innerText('#connect-view'),/Temporary session|Saved robots|Drive is for practice|Plug in the Control Hub with USB-C|Robots appear here/);
+      assert.doesNotMatch(await p.innerText('#connect-view'),/Temporary session|Drive is for practice|Plug in the Control Hub with USB-C|Robots appear here/);
       await shot(p,'drive');
       await p.click('#more');await p.click('#web-storage-label');await p.click('#web-folder-done');
       await p.click('#drive-tab');await p.click('#manage-robots');await p.click('#add-saved-robot');
@@ -120,12 +120,11 @@ async function check(engine,url){
       await field.fill('Temporary chassis');await field.press('Enter');
       await p.locator('#sim-setup strong').filter({hasText:'Temporary chassis'}).waitFor();
       await p.locator('#sim-saved').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
-      // The file is named after the robot, and its note goes once the robot is no longer what the file holds.
-      const [chassis]=await Promise.all([p.waitForEvent('download'),p.click('#sim-save')]);
-      assert.equal(chassis.suggestedFilename(),'Temporary chassis.json');
-      await p.locator('#sim-saved').filter({hasText:'Saved to Temporary chassis.json'}).waitFor();
-      await p.click('#sim-setup-step-robot');await p.waitForTimeout(500);
-      assert.equal(await p.locator('#sim-saved').textContent(),'Saved to Temporary chassis.json','Looking around changes nothing in the file');
+      // Temporary edits require an explicit change of storage to keep.
+      assert.ok(await p.locator('#sim-save').isDisabled());
+      assert.match(await p.locator('#sim-save').getAttribute('title'),/choose storage/i);
+      await assert.rejects(p.evaluate(()=>window.deck.simFile('project-save',{name:'Temporary chassis',text:'{}'})),/saving is off/i);
+      await p.click('#sim-setup-step-robot');
       await p.fill('#sim-length','15');await p.keyboard.press('Tab');
       await p.locator('#sim-saved').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
       assert.deepEqual(await p.evaluate(()=>['deck-simulation-project-v2','torque-web:robots'].map(key=>localStorage.getItem(key))),[null,null]);

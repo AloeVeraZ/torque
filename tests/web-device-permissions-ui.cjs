@@ -2,6 +2,7 @@
 // Exercise denial and retry with browser API stubs only, never a real picker.
 const {env}=require('./no-robot.cjs');
 const {isolate}=require('./fixtures/web-browser.cjs');
+const {chooseCalibrationDemo}=require('./fixtures/calibration-navigation.cjs');
 const {serve}=require('../tools/web.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
@@ -69,7 +70,7 @@ const output=path.resolve(__dirname,'../test-results/web-device-permissions');
     await page.locator('#web-file-access[open]').waitFor();
     assert.match(await page.innerText('#web-file-access'),/Allow file access/);
     await click('#web-file-access .secondary');
-    await click('#calibrate-tab');await click('#cal-gate-sim');await click('#cal-tab-fieldcam');
+    await click('#calibrate-tab');await chooseCalibrationDemo(page);await click('#cal-tab-fieldcam');
     await click('[data-line-view=setup]');await click('[data-fc-src=local]');
     await retry('camera','Camera');
     await page.getByText(/Torque cannot find a camera/).waitFor();

@@ -1,0 +1,103 @@
+'use strict';
+// Exercise a real simulated run and decode the index Chrome writes on export.
+const {env}=require('./no-robot.cjs');
+const {isolate}=require('./fixtures/web-browser.cjs');
+const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
+const {serve}=require('../tools/web.cjs');
+const {inspectMp4,inspectWebm}=require('../ui/sim-encode.js');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const results=path.resolve(__dirname,'../test-results/web-studio');
+fs.mkdirSync(results,{recursive:true});
+(async()=>{
+  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
+  await new Promise(resolve=>server.once('listening',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/torque/';
+  let browser,page;
+  try{
+    browser=await chromium.launch({channel:'chrome',env:env(),args:['--enable-unsafe-swiftshader']});
+    const desktop={width:1380,height:836};
+    const ctx=await browser.newContext({viewport:desktop});
+    await isolate(ctx,url);
+    page=await ctx.newPage();page.setDefaultTimeout(20000);
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const click=s=>page.locator(s).click();
+    const shot=async name=>{
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      await page.screenshot({path:path.join(results,name+'.png')});
+      const overflow=await page.evaluate(()=>[...document.querySelectorAll('#simulation-view,#sim-panel-video,.studio-tools,.studio-pages,.studio-head,.studio-side-tabs')]
+        .filter(x=>x.scrollWidth>x.clientWidth+2).map(x=>x.id||x.className));
+      assert.deepEqual(overflow,[],name+' has horizontal overflow');
+    };
+    async function runDemo(){
+      await click('#simulate-tab');await click('#sim-tab-run');
+      await page.selectOption('#sim-speed','4');await click('#sim-run');
+      await page.waitForFunction(()=>/Finished in|Practice is over/.test(document.querySelector('#sim-run-status').textContent),null,{timeout:45000});
+      await click('#sim-tab-video');await page.waitForSelector('#studio-play');
+    }
+    await page.goto(url);await click('#web-browser-store');await runDemo();await page.waitForSelector('#studio-save:enabled');
+    await shot('cameras');
+    await click('#studio-play');await click('#export-tab');await page.keyboard.press('t');
+    await click('#simulate-tab');await page.waitForSelector('#studio-play');
+    assert.equal(await page.innerText('#studio-play'),'Play');
+    assert.equal(await page.locator('[data-field=text]:visible').count(),0);
+    await click('#sim-tab-run');await click('#sim-tab-video');
+    await page.waitForSelector('#studio-play');
+    assert.ok(!await page.isVisible('#sim-video-run'),'The current edit is still available.');
+    await click('#studio-start');
+    await click('[data-sidetab=look]');await click('[data-look=Clean]');
+    assert.equal(await page.locator('[data-overlay]:checked').count(),0);
+    await click('[data-look=Analysis]');
+    for(const key of ['position','velocity','guides'])assert.ok(await page.isChecked('[data-overlay='+key+']'));
+    await click('[data-overlay=position]');await click('#studio-undo');
+    assert.ok(await page.isChecked('[data-overlay=position]'));
+    await click('#studio-end-card');await shot('overlays');
+    await click('[data-act=title]');await page.fill('[data-field=text]','Autonomous practice');await page.press('[data-field=text]','Tab');
+    assert.match(await page.innerText('[data-lane=T1]'),/Autonomous practice/);
+    await click('[data-clip-done]');await click('[data-act=pip]');
+    assert.ok(await page.locator('[data-lane=V2] .studio-clip').isVisible());
+    await shot('clip');await click('[data-act=remove]');
+    await page.selectOption('#studio-moment',{index:1});
+    await click('#studio-start');await click('#studio-fwd');await page.keyboard.press('i');
+    await click('#studio-fwd');await click('#studio-fwd');await click('[data-act=out]');
+    assert.equal(await page.inputValue('[data-exp=part]'),'range');
+    assert.equal(await page.innerText('#studio-in'),'0:00.01');
+    assert.equal(await page.innerText('#studio-out'),'0:00.03');
+    assert.equal(await page.locator('#studio-original').isVisible(),false);
+    await page.selectOption('[data-exp=size]','1920x1080');
+    await page.selectOption('[data-exp=fps]','60');
+    await page.selectOption('[data-exp=size]','1280x720');
+    await page.selectOption('[data-exp=fps]','30');
+    await page.waitForSelector('#studio-save:enabled');
+    await shot('export');
+    await page.setViewportSize({width:1366,height:660});await shot('short');
+    await page.setViewportSize({width:390,height:844});await shot('mobile');
+    await page.locator('#studio-out').scrollIntoViewIfNeeded();await shot('mobile-export');
+    await page.setViewportSize(desktop);
+    await page.selectOption('[data-exp=part]','all');
+    assert.equal(await page.locator('.studio-range').count(),0);
+    await click('#studio-save');await page.waitForSelector('#studio-progress:visible');
+    await click('#studio-save');await page.waitForSelector('#studio-progress',{state:'hidden'});
+    assert.match(await page.innerText('#studio-output'),/cancelled/);
+    await click('#studio-undo');assert.equal(await page.inputValue('[data-exp=part]'),'range');
+    const [file]=await Promise.all([page.waitForEvent('download'),click('#studio-save')]);
+    const bytes=fs.readFileSync(await file.path());
+    const meta=file.suggestedFilename().endsWith('.mp4')?inspectMp4(bytes).tracks[0]:inspectWebm(bytes);
+    assert.equal(meta.samples??meta.blocks,2,'Only the marked two frames should be saved');
+    assert.equal(meta.width,1280);assert.equal(meta.height,720);
+    await click('#studio-discard');await click('#studio-discard');await page.waitForSelector('#sim-panel-run');
+    await ctx.close();
+    const temp=await browser.newContext({viewport:desktop});
+    await isolate(temp,url);page=await temp.newPage();page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(url);await click('#web-opt-out');await click('#web-opt-confirm');await runDemo();
+    await click('[data-sidetab=export]');
+    assert.ok(await page.isDisabled('#studio-save'));
+    assert.ok(await page.isDisabled('#studio-original'));
+    assert.match(await page.innerText('#studio-export-note'),/temporary session/);
+    await shot('temporary');
+    assert.deepEqual(errors,[]);
+    console.log('PASS: video controls, overlays, text, corner camera, mobile layout, cancellation, two-frame export, discard and temporary mode');
+  }catch(e){
+    if(page)await page.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});
+    throw e;
+  }finally{await browser?.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

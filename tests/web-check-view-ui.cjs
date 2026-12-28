@@ -6,6 +6,7 @@
 // kind of swerve; a row's button and a wheel reading never break a word apart, and Stop stays in reach. Usage: node tests/web-check-view-ui.cjs [site]
 const {env}=require('./no-robot.cjs');
 const {isolate}=require('./fixtures/web-browser.cjs');
+const {chooseCalibrationDemo}=require('./fixtures/calibration-navigation.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
 const {serve}=require('../tools/web.cjs');
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
@@ -109,7 +110,7 @@ async function clear(page,name,at){
     page=await ctx.newPage();page.setDefaultTimeout(60000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(url);await page.click('#web-browser-store');await page.click('#robot-setup-tab');
-    await page.click('#calibrate-tab');await page.click('#cal-gate-sim');await page.click('#cal-robot-chassis');
+    await page.click('#calibrate-tab');await chooseCalibrationDemo(page);await page.click('#cal-robot-chassis');
     await page.click('[data-fca-rerun=wheels]');
     await page.locator('#cal-imucal [data-fca-detail=wheels]').waitFor({timeout:120000});
     await page.locator('#cal-imucal [data-fca="stop"]').waitFor({state:'detached'});
@@ -194,8 +195,8 @@ async function clear(page,name,at){
         // The page's own save on the way out would put the last robot back.
         const was=Storage.prototype.setItem;Storage.prototype.setItem=function(a,b){if(a!==k)was.call(this,a,b);};},[robot,name]);
       await page.reload();await page.click('#robot-setup-tab');await page.click('#calibrate-tab');
-      await page.locator('#cal-gate-sim, #cal-robot-chassis').filter({visible:true}).first().waitFor();
-      if(await page.locator('#cal-gate-sim').isVisible())await page.click('#cal-gate-sim');
+      // Offline swerve runs simulate the selected chassis. Picking the mecanum demo here would replace it.
+      assert.equal(await page.evaluate(()=>JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2')).robot.drivetrain),robot.drivetrain,name);
       await page.click('#cal-robot-chassis');await page.locator('#cal-swerve [data-swr=start]').waitFor();
       await clear(page,name,swerve);
       await page.click('#cal-swerve [data-swr=start]');await page.locator('#cal-swerve [data-swr-ask]').waitFor({timeout:60000});

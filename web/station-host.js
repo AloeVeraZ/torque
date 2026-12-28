@@ -5,6 +5,8 @@
 (()=>{
   let api=null;try{api=window.parent!==window&&window.parent.TorqueStation?.connect(window);}catch{}
   if(!api)return;
+  // Read the same in-memory or folder settings as Drive in the host tab.
+  window.TorquePreferenceStorage=window.parent.TorquePreferenceStorage;
   const own=v=>{if(v===null||typeof v!=='object')return v;try{return structuredClone(v);}catch{return v;}};
   const fail=e=>Error(e?.message||String(e));
   const ask=name=>(...args)=>new Promise((done,no)=>{try{Promise.resolve(api[name](...args)).then(v=>done(own(v)),e=>no(fail(e)));}catch(e){no(fail(e));}});

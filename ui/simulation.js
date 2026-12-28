@@ -486,7 +486,7 @@ public class MyAuto implements DeckAutonomous {
         <div class="sim-path-tools"><button id="sim-clear-pins" class="secondary" type="button">Clear all paths</button></div>
         <label>Route shape</label>${segmented('style',STYLES,'Route shape')}
         <label>Turning</label>${segmented('rotate',{auto:'Turn to fit',off:'Keep heading'},'Turning')}<p id="sim-rotate-note" class="hint"></p>
-        <div class="start-xy"><div><label for="sim-clearance">Space around obstacles · in</label><input id="sim-clearance" type="number" min="0.05" data-slider-max="6" step="any" data-slider-step="0.05"></div><div><label>&nbsp;</label><button id="sim-optimize" class="secondary" type="button">Optimize</button></div></div>
+        <div class="start-xy"><div><label for="sim-clearance" title="The planner aims for this much space around obstacles. Turns and curves can pass closer.">Obstacle spacing target · in</label><input id="sim-clearance" type="number" min="0.05" data-slider-max="6" step="any" data-slider-step="0.05"></div><div><label>&nbsp;</label><button id="sim-optimize" class="secondary" type="button">Optimize</button></div></div>
         <p class="hint">Optimize test-drives straight and curved shapes for each path and keeps the fastest one that stays clear and ends on target. It leaves any shape you picked yourself alone.</p><p id="sim-plan-status" role="status"></p><div id="sim-tested" class="sim-tested"></div>
         </div></div>
       <div data-panel="run" id="sim-panel-run" role="tabpanel" aria-labelledby="sim-tab-run" hidden>${segmented('practice',{autonomous:'Autonomous',teleop:'TeleOp',match:'Full match'},'Practice mode')}
@@ -552,7 +552,7 @@ public class MyAuto implements DeckAutonomous {
         <rect x="-15" y="-32" width="30" height="64" rx="8"/>
         <path class="wheel-rollers" transform="scale(${mirror} 1)" d="m-10 -18 20 -9 m-20 21 20 -9 m-20 21 20 -9 m-20 21 20 -9 m-20 21 20 -9"/></g>`;
     }).join('')}</svg>`;
-  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><div class="notice warn cal-wait"><p></p></div><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Open Setup → Connect</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
+  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><div class="notice warn cal-wait"><p></p></div><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Open connection setup</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-robot-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
     <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div class="hardware-run-layout"><section class="cal-card cal-imucal cal-swerve" id="cal-swerve" aria-label="Chassis tuning" hidden></section><section class="swr-preview" data-swerve-preview aria-label="The modules from above" hidden></section><section class="cal-card cal-imucal" id="cal-imucal" aria-label="Chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-label="Chassis preview" hidden><div class="segmented hardware-run-view" data-run-view role="group" aria-label="Show the run as"><button type="button" data-view="graphic" aria-pressed="true">Graphic</button><button type="button" data-view="code" aria-pressed="false">Code</button></div><div class="hardware-run-code" data-run-code hidden><h2 data-run-code-title></h2><p class="hint" data-run-code-note></p><ol class="sim-code-lines" tabindex="0" aria-label="Code for this check"></ol></div><div class="hardware-preview"><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-still" data-run-still hidden>${wheelDiagram}<span class="wheel-front-label" hidden>Front</span><div class="wheel-cad-host" aria-label="Robot CAD from above"></div></div></div><div class="hardware-run-text" data-run-text><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><div class="cal-card" data-chassis-reference hidden><section id="cal-hardware-tests" hidden></section><section id="cal-marked" hidden></section></div><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section><div id="cal-swerve-manual" class="cal-elec2 cal-mech2" hidden><aside class="sim-garage cal-elec-list" id="cal-swerve-rail" aria-label="Chassis steps, in order"></aside><div class="cal-mech-pane" id="cal-swerve-pane"></div></div><dialog id="cal-swerve-config" class="cal-swerve-config" aria-labelledby="cal-swerve-config-title"></dialog></div>
@@ -667,7 +667,7 @@ public class MyAuto implements DeckAutonomous {
   async function call(method,...args){await ready();return api.sim(method,...args);}
   if(native)api.onSim(message=>{
     if(!active)return;
-    if(message.type==='frame'){/* The preloaded autonomous is on the timeline and the idle simulator's frames are not part of it: Run & review keeps showing it, any other tab takes it off (coming back puts it on again, at 0 s). */if(bgRunShown){if(tab==='run'&&runState==='idle'&&project.practice.mode==='autonomous'&&project.program.kind==='route')return;bgRunShown=false;runData?.reset();}liveFrame=message;runData?.record(message);if(runData&&!runData.live())return;frame=message;trailPoint(message);const key=pictureKey(message);if(key!==pictureKey.last){pictureKey.last=key;pictureKey.same=0;if(!glideAdd(message))paint();}else pictureKey.same=(pictureKey.same||0)+1;telemetry();return;}
+    if(message.type==='frame'){/* The preloaded autonomous is on the timeline and the idle simulator's frames are not part of it: Run & review keeps showing it, any other tab takes it off (coming back puts it on again, at 0 s). */if(bgRunShown){if(tab==='run'&&runState==='idle'&&project.practice.mode==='autonomous'&&project.program.kind==='route')return;bgRunShown=false;runData?.reset();videoTab();}liveFrame=message;runData?.record(message);if(runData&&!runData.live())return;frame=message;trailPoint(message);const key=pictureKey(message);if(key!==pictureKey.last){pictureKey.last=key;pictureKey.same=0;if(!glideAdd(message))paint();}else pictureKey.same=(pictureKey.same||0)+1;telemetry();return;}
     if(message.type==='run')runEvent(message);
     else if(message.type==='practice')practicePanel(message);
     else if(message.type==='optimize'&&optimizing&&optimize.layoutId===L().id)status('#sim-plan-status',`Test-driving option ${message.index+1} of ${message.total}…`);
@@ -790,24 +790,39 @@ public class MyAuto implements DeckAutonomous {
     // No-go zones the robot touches turn red; looked up only when that changes (draw() rebuilds the zones and clears it).
     const hit=f?.hit?.join()||'';robotGlyph.classList.toggle('hit',!!hit);if(paint.hit!==hit){paint.hit=hit;for(const z of $$('#sim-zones [data-zone]'))z.classList.toggle('hit',!!f?.hit?.includes(z.dataset.zone));}
   }
+  // The grip is where a turn starts. After that the entire plane is a dial.
+  // Update just this guide while turning, without rebuilding the route or
+  // restarting its diagnostic animations for every mouse event.
+  function drawPoseGuide(pose){
+    $('#sim-pose-guide')?.remove();
+    if(!editing()||project.view==='3d')return;
+    const guide=svg('g',{id:'sim-pose-guide','pointer-events':'none'}),handle=grip(pose);
+    if(gesture?.mode==='move'&&gesture.index>=0){
+      const pin=gesture.index,leg=[L().pins[pin-1]||start,pose,L().pins[pin+1]].filter(Boolean);
+      guide.append(svg('polyline',{points:pts(leg),class:'sim-draw-stroke','stroke-dasharray':'2 1'}));
+    }
+    if(handle){
+      const scale=Math.hypot(graph.getScreenCTM()?.a||1,graph.getScreenCTM()?.b||0);
+      const r=Math.min(5,Math.max(11/scale,3.2*marker()));
+      if(gesture?.mode==='turn'){
+        const to=gesture.cursor;
+        if(to)guide.append(svg('line',{x1:pose.x,y1:pose.y,x2:to.x,y2:to.y,class:'sim-turn-ray'}));
+        const b=geometry().bounds,x=Math.max(b.x0+2*r,Math.min(b.x1-2*r,pose.x)),y=pose.y+(pose.y>b.y1-12*r?-2.6:2.6)*r;
+        const badge=svg('g',{transform:`translate(${x} ${y}) scale(${r} ${-r})`});
+        badge.append(svg('rect',{x:-2.1,y:-.96,width:4.2,height:1.92,rx:.5,fill:'var(--bg)',stroke:'var(--accent)','stroke-width':.09}),
+          svg('text',{'text-anchor':'middle',y:.36,fill:'var(--text)','font-size':1.14,'font-weight':700},Math.round(pose.heading)+'°'));
+        guide.append(badge);
+      }
+      guide.append(svg('line',{x1:pose.x,y1:pose.y,x2:handle.x,y2:handle.y,stroke:'var(--accent)','stroke-width':.65}),
+        svg('circle',{id:'sim-turn-grip',cx:handle.x,cy:handle.y,r,fill:'var(--accent)',stroke:'var(--on-accent)','stroke-width':.4,'pointer-events':'all'}));
+      guide.append(svg('text',{transform:`translate(${handle.x} ${handle.y}) scale(1 -1)`,y:r*.55,'text-anchor':'middle',fill:'var(--on-accent)','font-size':r*1.65},'↻'));
+    }
+    $('#sim-overlay').append(guide);
+  }
   function draw(){
     logRefresh?.();
-    const pose=editing()?editPose():robotPose(),handle=grip(pose);
-    $('#sim-pose-guide')?.remove();$('#sim-start-ghost')?.remove();
-    if(editing()&&project.view!=='3d'){
-      const guide=svg('g',{id:'sim-pose-guide','pointer-events':'none'});
-      if(gesture?.mode==='move'&&gesture.index>=0){
-        const pin=gesture.index,leg=[L().pins[pin-1]||start,pose,L().pins[pin+1]].filter(Boolean);
-        guide.append(svg('polyline',{points:pts(leg),class:'sim-draw-stroke','stroke-dasharray':'2 1'}));
-      }
-      if(handle){
-        const r=3.2*marker();
-        guide.append(svg('line',{x1:pose.x,y1:pose.y,x2:handle.x,y2:handle.y,stroke:'var(--accent)','stroke-width':.65}),
-          svg('circle',{id:'sim-turn-grip',cx:handle.x,cy:handle.y,r,fill:'var(--accent)',stroke:'var(--on-accent)','stroke-width':.4}));
-        const arrow=svg('text',{transform:`translate(${handle.x} ${handle.y}) scale(1 -1)`,y:r*.55,'text-anchor':'middle',fill:'var(--on-accent)','font-size':r*1.65});arrow.textContent='↻';guide.append(arrow);
-      }
-      $('#sim-overlay').append(guide);
-    }
+    const pose=editing()?editPose():robotPose();
+    drawPoseGuide(pose);
     const g=geometry(),fp=g.footprint,l=L(),b=g.bounds;
     fieldDrawing();
     graph.dataset.field=l.field;graph.dataset.placing=String(tool==='start'&&active);graph.dataset.mode=tool;
@@ -827,8 +842,10 @@ public class MyAuto implements DeckAutonomous {
     for(const [k,v] of Object.entries({x:b.x0,y:b.y0,width:b.x1-b.x0,height:b.y1-b.y0}))$('#sim-walls').setAttribute(k,v);
     const sel=selected?.kind==='zone'&&zoneById(selected.id);
     $('#sim-zones').replaceChildren(...l.zones.map(z=>zoneShape(z,sel===z?' selected':'')),...(sel?handles(sel).map(h=>svg('circle',{class:'sim-handle',cx:h.x,cy:h.y,r:1.4*marker()})):[]));paint.hit=null;
-    $('#sim-route').replaceChildren(...onionShapes(),...(l.route?routeShapes(l.route):draftPaths(l)),...controlShapes());$('#sim-preview-row').hidden=!l.route;drawPreview();
-    const hard=hardIssues();$('#sim-pins').replaceChildren(...l.pins.map((p,i)=>{if(gesture?.mode==='move'&&gesture.index===i)p=pose;const n=svg('g',{class:'sim-pin'+(selected?.kind==='pin'&&selected.index===i?' selected':'')+(p.wait>0||p.action?' stop':'')+(hard.some(q=>q.pin===i)?' blocked':diagnostics.some(q=>q.pin===i)?' unclear':'')+(reviewing(i)?' reviewing':''),transform:`translate(${p.x} ${p.y}) scale(${marker()})`,'data-pin':i});
+    const focus=curveFocus();
+    $('#sim-route').replaceChildren(...focus<0?onionShapes():[],...(l.route?routeShapes(l.route):draftPaths(l)));
+    drawControls();$('#sim-preview-row').hidden=!l.route;drawPreview();
+    const hard=hardIssues();$('#sim-pins').replaceChildren(...l.pins.map((p,i)=>{if(gesture?.mode==='move'&&gesture.index===i)p=pose;const n=svg('g',{class:'sim-pin'+(focus>=0&&i!==focus&&i!==focus-1?' sim-muted-leg':'')+(selected?.kind==='pin'&&selected.index===i?' selected':'')+(p.wait>0||p.action?' stop':'')+(hard.some(q=>q.pin===i)?' blocked':diagnostics.some(q=>q.pin===i)?' unclear':'')+(reviewing(i)?' reviewing':''),transform:`translate(${p.x} ${p.y}) scale(${marker()})`,'data-pin':i});
       // A pin that turns the robot shows the heading it turns to.
     if(finite(p.turn)){const h=l.route?.stops[i]?.turn??p.turn;n.append(svg('path',{class:'sim-pin-turn',d:`M0 0L${(5.2*Math.cos(h*Math.PI/180)).toFixed(2)} ${(5.2*Math.sin(h*Math.PI/180)).toFixed(2)}`}));}
       n.append(svg('circle',{r:2.8}),svg('text',{y:1.1,transform:'scale(1 -1)','text-anchor':'middle'},i+1));return n;}));
@@ -841,7 +858,8 @@ public class MyAuto implements DeckAutonomous {
     const drawing=tool==='draw',button=$('[data-tool=draw]');
     if(button)button.textContent=drawing?'Finish drawing':'Draw path';
     root.toggleAttribute('data-drawing',drawing&&tab==='plan');
-    const hint=openPath()>=0?'Drag a pin to move it or the round handle to turn. Double-click to add another pin.':'Double-click or double-tap the field to add a pin. Drag a pin to move it.';
+    const hint=curveFocus()>=0?'Drag a lettered handle to shape the curve. Hold Shift to snap to half inches.':
+      openPath()>=0?'Drag the round handle in any direction to turn. Hold Shift for 15° steps.':'Double-click or double-tap the field to add a pin. Drag a pin to move it.';
     $('#field-help').textContent=tab!=='plan'?'':pathLocked()?'This route cannot be changed. Press New route to make your own.':targetPick?'Click the spot on the field to aim at, or press Escape to cancel.':{start:'Drag the robot to set Start. Use the arrow keys to nudge it. Press Enter to finish.',select:planningStep==='pins'?hint:'Drag an obstacle to move it.',rect:'Drag on the field to draw a box the robot must avoid.',circle:'Press at the centre, then drag outwards to set the circle radius.',triangle:'Press where the base goes and drag: the tip follows your cursor.',draw:'Drag to sketch from the last pin. Release to add pins. Esc cancels the stroke.',shape:'Tap to add corners; the outline closes back to the first corner as you go. Two corners make a wall. Press Enter or Finish shape to confirm.',pin:hint}[tool]||'';
   }
   // What a new frame changes on the 2D field: the trail, the starting outline and the robot. Everything else changes
@@ -1093,7 +1111,7 @@ public class MyAuto implements DeckAutonomous {
     stageMarks();runReadiness();
     for(const id of ['#sim-plan-diagnostics','#sim-run-diagnostics']){const box=$(id);if(!box)continue;const key=JSON.stringify([diagnostics,hard.length,warnings,driveIssue,analysisPending,L().pins.length,!!L().route,diagnosticPages[id]||0]);if(box.dataset.content===key)continue;box.dataset.content=key;const head=document.createElement('h3');head.textContent=analysisPending&&!diagnostics.length?'Analyzing route…':hard.length?`${hard.length} route issue${hard.length>1?"s":""}`:soft.length?softTitle:'Route checks';
       // Run & review's copy scrolls, so it lists everything, under its card's own title.
-      const runBox=id==='#sim-run-diagnostics',list=document.createElement('ul'),size=runBox||!matchMedia('(max-width:700px)').matches?1e6:innerHeight<650?1:2,entries=[...diagnostics,...warnings.map(message=>({pin:null,code:'warning',message})),...(runBox&&driveIssue?[{pin:null,code:'warning',message:driveIssue}]:[])],pages=Math.ceil(entries.length/size),page=Math.max(0,Math.min(pages-1,diagnosticPages[id]||0));for(const issue of entries.slice(page*size,(page+1)*size)){const item=document.createElement('li');item.className=issue.code==='warning'?'hint warn':hard.includes(issue)?'sim-issue':'sim-issue unclear';item.textContent=plainWords(issue.message);if(issue.pin!==null){const jump=document.createElement('button');jump.type='button';jump.className='text-button';jump.textContent=`Edit path ${issue.pin+1}`;jump.onclick=()=>editPath(issue.pin);item.append(jump);}list.append(item);}
+      const runBox=id==='#sim-run-diagnostics',list=document.createElement('ul'),size=runBox||!matchMedia('(max-width:700px)').matches?1e6:innerHeight<650?1:2,entries=[...diagnostics,...warnings.map(message=>({pin:null,code:'warning',message})),...(runBox&&driveIssue?[{pin:null,code:'warning',message:driveIssue}]:[])],pages=Math.ceil(entries.length/size),page=Math.max(0,Math.min(pages-1,diagnosticPages[id]||0));for(const issue of entries.slice(page*size,(page+1)*size)){const item=document.createElement('li');item.className=issue.code==='warning'?'hint warn':hard.includes(issue)?'sim-issue':'sim-issue unclear';item.textContent=plainWords(issue.message);if(issue.pin!==null){const jump=document.createElement('button');jump.type='button';jump.className='secondary sim-edit-issue';jump.textContent=`Edit path ${issue.pin+1}`;jump.onclick=()=>editPath(issue.pin);item.append(jump);}list.append(item);}
       box.replaceChildren(...runBox?[list]:[head,list]);box.hidden=!entries.length;if(pages>1){const nav=document.createElement('div');nav.className='sim-pin-pages';const prev=document.createElement('button'),next=document.createElement('button'),label=document.createElement('span');prev.textContent='Previous';next.textContent='Next';prev.disabled=page===0;next.disabled=page===pages-1;prev.type=next.type='button';prev.className=next.className='secondary';label.textContent=`${page*size+1}–${Math.min(entries.length,(page+1)*size)} of ${entries.length}`;prev.onclick=()=>{diagnosticPages[id]=page-1;refreshDiagnostics();};next.onclick=()=>{diagnosticPages[id]=page+1;refreshDiagnostics();};nav.append(prev,label,next);box.append(nav);}
     }
   }
@@ -1272,17 +1290,21 @@ public class MyAuto implements DeckAutonomous {
   function reviewing(k){return tab==='run'&&!!lastReport&&reviewLeg?.pin===k&&!$('#sim-run-analysis').hidden;}
   function routeShapes(route){
     const l=L(),to=exporter.pathIndex(route),out=[],marks=new Map(),unclear=new Set((route.unclear||[]).map(u=>u.pin));
+    const focus=curveFocus();
     route.segments.forEach((s,i)=>{const k=to[i],path=pathOf(l,k),points=segmentPoints(s),bad=unclear.has(k);
+      if(k===focus)return; // drawControls supplies the exact editable Bézier.
       // A path the planner could not keep clear glows yellow: Run drives it as drawn and the robot hits what is in the way.
       const appearance=planner.pathAppearance(path,project.tuning.maxPathSpeed),line=svg('polyline',{class:'sim-path'+(path.kind==='action'?' action':'')+(bad?' unclear':'')+(['path','pin'].includes(selected?.kind)&&selected.index===k?' selected':'')+(reviewing(k)?' reviewing':''),points:pts(points),'data-path':k,role:'button','aria-label':`Path ${k+1}:${bad?' runs into something (yellow);':''}${planner.pathDescription(path,project.tuning.maxPathSpeed).join('; ')}`});
-      if(!bad)line.style.stroke=appearance.color;out.push(line);
+      if(!bad)line.style.stroke=appearance.color;
+      if(focus>=0)line.classList.add('sim-muted-leg');
+      out.push(line);if(focus>=0)return;
       if(path.rotate!=='keep'&&!route.nonholonomic){for(const t of [.25,.75]){const p=bez(s.points,t),h=planner.headingAt(s,t)*Math.PI/180,dx=Math.cos(h),dy=Math.sin(h),end={x:p.x+4*dx,y:p.y+4*dy};out.push(svg('path',{class:'sim-heading-arrow',stroke:appearance.color,d:`M${p.x} ${p.y}L${end.x} ${end.y}m${-1.5*dx+dy} ${-1.5*dy-dx}L${end.x} ${end.y}l${-1.5*dx-dy} ${-1.5*dy+dx}`}));}}
       if(!marks.has(k))marks.set(k,[]);marks.get(k).push(...points);});
     if(!route.nonholonomic)for(const [k,points] of marks){const path=pathOf(l,k);if(path.rotate==='keep')continue;const mid=points[Math.floor(points.length/2)];
       const label=path.rotate==='tangent'?'Along path':path.rotate==='reverse'?'Backwards':path.rotate==='spin'?`${path.spins>0?'↺':'↻'}${Math.abs(path.spins)}`:path.rotate==='relative'?`${path.angle>=0?'+':''}${path.angle}°`:path.rotate==='track'?'Track':path.rotate==='start'?'Start heading':`${Math.round(path.heading)}°`;
       out.push(svg('text',{class:'sim-path-mark',x:mid.x.toFixed(2),y:(-mid.y-2).toFixed(2),transform:'scale(1 -1)','text-anchor':'middle'},label));
       if(path.rotate==='track'&&path.target){const t=path.target;out.push(svg('circle',{class:'sim-aim-target',cx:t.x,cy:t.y,r:2}),svg('path',{class:'sim-aim-target',d:`M${t.x-3} ${t.y}h6M${t.x} ${t.y-3}v6`}));}}
-    out.push(...turnGhosts(route));return out;
+    if(focus<0)out.push(...turnGhosts(route));return out;
   }
   // Custom curves (Pedro Pathing style): the open path's Bezier control points are drawn as handles with
   // guide lines from the path's ends, and can be dragged. The planner drives the curve exactly as drawn.
@@ -1339,19 +1361,61 @@ public class MyAuto implements DeckAutonomous {
   // sketch is a guide, never a trajectory for playback or code generation.
   function draftPaths(l){
     if(!editing())return [];
+    const focus=curveFocus();
     return l.pins.flatMap((pin,i)=>{
       const start=pathStart(i),controls=pin.path?.controls;
-      if(controls?.length&&i===openPath())return []; // controlShapes draws this curve.
+      if(i===focus)return [];
       const points=controls?.length?Array.from({length:33},(_,k)=>bez([start,...controls,pin],k/32)):[start,pin];
-      return [svg('polyline',{points:pts(points),class:'sim-draw-stroke','stroke-dasharray':'2 1'})];
+      return [svg('polyline',{points:pts(points),class:'sim-draw-stroke'+(focus>=0?' sim-muted-leg':''),'data-path':i,'stroke-dasharray':'2 1'})];
     });
   }
-  function controlShapes(){const i=openPath(),q=L().pins[i],c=q?.path?.controls;if(tab!=='plan'||!c?.length)return [];const a=pathStart(i),out=[];
-    out.push(svg('polyline',{class:'sim-control-guide',points:pts([a,c[0]])}),svg('polyline',{class:'sim-control-guide',points:pts([c.at(-1),q])}));if(c.length>2)out.push(svg('polyline',{class:'sim-control-guide',points:pts(c)}));
-    if(!L().route||planError)out.push(svg('polyline',{class:'sim-path draft'+(hardIssues().some(d=>d.pin===i)?' blocked':diagnostics.some(d=>d.pin===i)?' unclear':''),points:pts(Array.from({length:33},(_,j)=>bez([a,...c,q],j/32)))}));
-    c.forEach((h,j)=>out.push(svg('circle',{class:'sim-control'+(drag?.kind==='control'&&drag.control===j?' active':''),cx:h.x,cy:h.y,r:1.8*marker(),'data-control':j,role:'button','aria-label':`Path ${i+1} curve handle ${j+1}: drag to shape the curve`})));return out;}
-  function controlHit(p){const i=openPath(),c=L().pins[i]?.path?.controls;if(tab!=='plan'||!c)return null;const m=graph.getScreenCTM(),reach=Math.max(2.4,9/(m?Math.hypot(m.a,m.b):1));
-    for(let j=c.length-1;j>=0;j--)if(Math.hypot(c[j].x-p.x,c[j].y-p.y)<=reach)return {kind:'control',index:i,control:j};return null;}
+  // A curve is edited on its own layer. Only the final release changes the
+  // saved control points, so a drag makes one undo step and Escape is safe.
+  function curveFocus(){
+    const i=openPath();
+    return editing()&&i>=0&&pathEditor.index===i&&pathEditor.view==='path'&&L().pins[i].path?.controls?.length?i:-1;
+  }
+  function editControls(){
+    const i=curveFocus();
+    return i<0?null:gesture?.mode==='control'?gesture.controls:L().pins[i].path.controls;
+  }
+  const controlName=j=>String.fromCharCode(65+j);
+  function drawControls(){
+    $('#sim-curve-tools')?.remove();
+    const c=editControls();if(!c||project.view==='3d')return;
+    const i=openPath(),q=L().pins[i],a=pathStart(i);
+    const group=svg('g',{id:'sim-curve-tools'}),bad=diagnostics.some(d=>d.pin===i)||L().route?.unclear?.some(d=>d.pin===i);
+    const policy=planner.pathAppearance(q.path,project.tuning.maxPathSpeed);
+    const curve=svg('polyline',{class:'sim-path selected'+(bad?' unclear':'')+(policy.action?' action':''),'data-path':i,
+      points:pts(Array.from({length:49},(_,j)=>bez([a,...c,q],j/48)))});
+    if(!bad)curve.style.stroke=policy.color;
+    group.append(curve);
+    for(const ends of [[a,c[0]],[c.at(-1),q],...(c.length>2?[c]:[])])
+      group.append(svg('polyline',{class:'sim-control-guide',points:pts(ends)}));
+    const scale=graph.getScreenCTM()?.a||1,r=Math.max(10/scale,2.5*marker());
+    c.forEach((h,j)=>{
+      const active=gesture?.mode==='control'&&gesture.control===j;
+      group.append(svg('circle',{class:'sim-control'+(active?' active':''),cx:h.x,cy:h.y,r,'data-control':j,role:'button',
+        'aria-label':`Path ${i+1} handle ${controlName(j)}. Drag to shape the curve.`}),
+        svg('text',{class:'sim-control-letter',x:h.x,y:-h.y+r*.4,transform:'scale(1 -1)','font-size':r*1.18,'text-anchor':'middle'},controlName(j)));
+    });
+    $('#sim-overlay').insertBefore(group,$('#sim-pins'));
+  }
+  function controlHit(p,e){
+    const c=editControls();if(!c)return null;
+    const reach=e?.pointerType==='touch'?20:14;
+    let nearest=Infinity,control=-1;
+    c.forEach((q,j)=>{
+      let distance;
+      if(project.view==='3d'){
+        if(!e)return;
+        const at=view3d?.screenPoint(q);if(!at)return;
+        distance=Math.hypot(at.x-e.clientX,at.y-e.clientY);
+      }else distance=dist2(q,p)*(graph.getScreenCTM()?.a||1);
+      if(distance<=reach&&distance<nearest){nearest=distance;control=j;}
+    });
+    return control<0?null:{kind:'control',index:openPath(),control};
+  }
   // Handles for a new custom curve keep the shape the robot drives now: the planned curve's own control
   // points when the path is one cubic, otherwise points a third and two thirds along the straight line.
   function startControls(i){const l=L(),a=pathStart(i),b=l.pins[i],route=l.route;
@@ -1502,7 +1566,7 @@ public class MyAuto implements DeckAutonomous {
     return editing()&&i>=0?endpointPose(i):preview;
   }
   function grip(p){
-    if(!editing()||tool==='draw'||!startMode()&&openPath()<0)return null;
+    if(!editing()||tool==='draw'||curveFocus()>=0||!startMode()&&openPath()<0)return null;
     const fp=geometry().footprint,r=Math.max(fp.front,fp.half)+5;
     const a=p.heading*Math.PI/180;
     return {x:p.x+r*Math.cos(a),y:p.y+r*Math.sin(a)};
@@ -1518,10 +1582,12 @@ public class MyAuto implements DeckAutonomous {
   function onGrip(e,p,pose){
     const h=grip(pose);if(!h)return false;
     if(project.view==='3d'){
-      const s=view3d?.screenPoint(h);
+      const center=$('.sim-plan-3d .sim-turn-handle')?.getScreenCTM();
+      const s=center?{x:center.e,y:center.f}:view3d?.screenPoint(h);
       return s&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<=16;
     }
-    return dist2(p,h)<=Math.max(3*marker(),14/Math.abs(graph.getScreenCTM().a));
+    const reach=e.pointerType==='touch'?21:16;
+    return e.target.id==='sim-turn-grip'||dist2(p,h)<=Math.max(3.5*marker(),reach/Math.abs(graph.getScreenCTM().a));
   }
   // Resolve two deliberate taps on the same blank spot in field space.
   // Pointer events work for a mouse, touch, and the orbit camera's canvas.
@@ -1554,22 +1620,24 @@ public class MyAuto implements DeckAutonomous {
     const p=editPoint(e);if(!p)return;
     const pose=editPose(),l=L(),b=geometry().bounds;
     const inside=p.x>=b.x0&&p.x<=b.x1&&p.y>=b.y0&&p.y<=b.y1;
-    let index=openPath(),mode='move';
+    let index=openPath(),mode='move',control=null;
     if(tool==='draw'){
       if(!inside)return;
       mode='draw';stroke=[p];
+    }else if(onGrip(e,p,pose)){
+      // The visible handle wins even when it lands over another numbered pin.
+      mode='turn';
     }else if(startMode()){
-      if(onGrip(e,p,pose))mode='turn';
-      else if(!planner.contains(p,planner.body(pose,geometry().footprint))&&!(three&&view3d.robotHit(e)))return;
+      if(!planner.contains(p,planner.body(pose,geometry().footprint))&&!(three&&view3d.robotHit(e)))return;
+    }else if((control=controlHit(p,e))){
+      mode='control';
     }else{
       const h=three?null:hit(p);
-      if(h?.kind==='control')return;
       const pin=three?l.pins.findLastIndex(q=>{
         const screen=view3d.screenPoint(q);
         return screen&&Math.hypot(e.clientX-screen.x,e.clientY-screen.y)<(e.pointerType==='touch'?18:12);
       }):h?.kind==='pin'?h.index:-1;
       if(pin>=0)index=pin;
-      else if(onGrip(e,p,pose))mode='turn';
       else{
         // Let the camera orbit or the SVG pan. Only a stationary tap counts.
         if(!three)return;
@@ -1581,12 +1649,16 @@ public class MyAuto implements DeckAutonomous {
     e.preventDefault();e.stopImmediatePropagation();host.setPointerCapture(e.pointerId);
     if(index!==openPath())choosePath(index);
     const initial=editPose();
-    gesture={mode,id:e.pointerId,from:p,x:e.clientX,y:e.clientY,index,pose:{...initial},initial,layout:l};
-    host.style.cursor=mode==='move'?'grabbing':'crosshair';fieldFocus();draw();
+    gesture={mode,id:e.pointerId,from:p,x:e.clientX,y:e.clientY,index,pose:{...initial},initial,layout:l,host};
+    if(control){
+      gesture.control=control.control;
+      gesture.controls=l.pins[index].path.controls.slice();
+    }
+    host.style.cursor=mode==='move'||mode==='control'?'grabbing':'crosshair';fieldFocus();draw();
   }
   function dragMove(e){
     const g=gesture;if(!g||e.pointerId!==g.id)return;
-    if(Math.hypot(e.clientX-g.x,e.clientY-g.y)>(e.pointerType==='touch'?7:3)){g.moved=true;lastFloorTap=null;}
+    if(Math.hypot(e.clientX-g.x,e.clientY-g.y)>(g.mode==='turn'||g.mode==='control'?1:e.pointerType==='touch'?7:3)){g.moved=true;lastFloorTap=null;}
     if(g.mode==='tap')return;
     e.stopImmediatePropagation();
     const p=editPoint(e);if(!p||!g.moved)return;
@@ -1598,9 +1670,28 @@ public class MyAuto implements DeckAutonomous {
       return;
     }
     const a=g.initial;
+    if(g.mode==='control'){
+      const b=geometry().bounds,base=L().pins[g.index].path.controls[g.control];
+      const snap=(v,lo,hi)=>field.round(Math.max(lo,Math.min(hi,e.shiftKey?Math.round(v*2)/2:v)));
+      const next={x:snap(base.x+p.x-g.from.x,b.x0,b.x1),y:snap(base.y+p.y-g.from.y,b.y0,b.y1)};
+      g.controls[g.control]=next;
+      for(const axis of ['x','y']){
+        const input=$(`#path-c${g.control}${axis}-${g.index}`);
+        if(input)input.value=next[axis];
+      }
+      if(project.view==='3d')view3d?.update(frame,state3d());else drawControls();
+      $('#field-coordinates').textContent=`Handle ${controlName(g.control)} · X ${next.x} in · Y ${next.y} in`;
+      return;
+    }
     if(g.mode==='turn'){
-      const angle=Math.atan2(p.y-a.y,p.x-a.x)*180/Math.PI,step=e.shiftKey?15:Math.abs(angle-Math.round(angle/90)*90)<=3?90:1;
-      g.pose=field.turn(a,field.heading(Math.round(angle/step)*step),geometry());
+      if(dist2(a,p)<.05)return; // No direction at the exact centre. Retain the last angle.
+      const angle=Math.atan2(p.y-a.y,p.x-a.x)*180/Math.PI,step=e.shiftKey?15:1;
+      const heading=field.heading(Math.round(angle/step)*step);
+      g.cursor=p;g.pose=g.index<0?field.turn(a,heading,geometry()):{...a,heading};
+      if(project.view==='3d')view3d?.update(frame,state3d());
+      else{drawPoseGuide(g.pose);if(g.index<0)paint();}
+      $('#field-coordinates').textContent=`Heading ${heading}° · Release to save`;
+      return;
     }else{
       const goal=field.constrain({...a,x:a.x+p.x-g.from.x,y:a.y+p.y-g.from.y},geometry());
       g.pose=g.mode==='move'&&g.index<0?planner.slidePose(g.pose,goal,[...(info?.fieldZones||[]),...L().zones],geometry().footprint,geometry().bounds):goal;
@@ -1609,13 +1700,16 @@ public class MyAuto implements DeckAutonomous {
   }
   function cancelGesture(){
     if(!gesture)return;
+    const {host,id}=gesture;
     gesture=null;stroke=null;graph.style.cursor=stage3.style.cursor='';
+    if(host?.hasPointerCapture(id))host.releasePointerCapture(id);
+    syncPaths();
     $('#sim-draft').replaceChildren();draw();
   }
-  function dragEnd(e){
-    const g=gesture;if(!g||e.pointerId!==g.id)return;
-    const cancel=e.type!=='pointerup'||!editing()||L()!==g.layout;
-    if(!cancel&&g.mode!=='tap')dragMove(e);
+  function dragEnd(e,finishLast=false){
+    const g=gesture;if(!g||(e&&e.pointerId!==g.id))return;
+    const cancel=(!finishLast&&e.type!=='pointerup')||!editing()||L()!==g.layout;
+    if(!cancel&&!finishLast&&g.mode!=='tap')dragMove(e);
     gesture=null;
     if(g.mode==='tap'){
       if(cancel||g.moved||Math.hypot(e.clientX-g.x,e.clientY-g.y)>4)return;
@@ -1623,30 +1717,39 @@ public class MyAuto implements DeckAutonomous {
       floorTap(e,g.from);
       return;
     }
-    e.stopImmediatePropagation();graph.style.cursor=stage3.style.cursor='';
+    e?.stopImmediatePropagation();graph.style.cursor=stage3.style.cursor='';
     if(g.mode==='draw'){
       const points=stroke;stroke=null;$('#sim-draft').replaceChildren();
       if(!cancel&&g.moved&&points?.length)drawnPath(points);
       else if(!cancel)floorTap(e,g.from);
       draw();return;
     }
-    if(cancel||!g.moved){draw();return;}
+    if(cancel||!g.moved){syncPaths();draw();return;}
     const pose=g.pose;
     if(g.index<0){
       const clear=nearestPin(pose,72,pose.heading);
       try{commit({...pose,...clear});}catch(err){status('#sim-plan-status',err.message);draw();}
     }else{
       const pin=L().pins[g.index];if(!pin)return;
-      pin.x=field.round(pose.x);pin.y=field.round(pose.y);
       if(g.mode==='turn')turnEndpoint(pin,field.heading(pose.heading));
+      else if(g.mode==='control')pin.path.controls=g.controls;
+      else{pin.x=field.round(pose.x);pin.y=field.round(pose.y);}
       changed('pins');
     }
   }
-  for(const host of [graph,stage3]){
-    host.addEventListener('pointerdown',dragBegin,true);
-    host.addEventListener('pointermove',dragMove,true);
-    for(const name of ['pointerup','pointercancel','lostpointercapture'])host.addEventListener(name,dragEnd,true);
-  }
+  for(const host of [graph,stage3])host.addEventListener('pointerdown',dragBegin,true);
+  // Continue tracking the initiating pointer if capture is lost. A release
+  // over a sidebar, another pin or outside the SVG still commits its angle.
+  window.addEventListener('pointermove',e=>{
+    if(!gesture||e.pointerId!==gesture.id)return;
+    if(e.pointerType==='mouse'&&!(e.buttons&1)&&gesture.mode!=='tap')dragEnd(e,true);
+    else dragMove(e);
+  },true);
+  for(const name of ['pointerup','pointercancel'])window.addEventListener(name,dragEnd,true);
+  window.addEventListener('blur',()=>{
+    if(gesture?.mode==='turn'&&gesture.moved)dragEnd(null,true);
+    else cancelGesture();
+  });
   graph.addEventListener('contextmenu',event=>{if(!active||tab!=='plan'||effects.session||pathLocked())return;const p=toField(event);const h=p&&(hit(p)||pathHit(p));if(!h)return;event.preventDefault();if(h.kind==='control')return;
     if(hold?.fired)return;clearTimeout(hold?.timer);hold=null;
     if(h.kind==='pin'||h.kind==='path'){drag=null;pendingPin=null;openEffects(h,event);return;}if(h.kind!=='handle')selected=h;removeSelected();});
@@ -1659,10 +1762,6 @@ public class MyAuto implements DeckAutonomous {
     if(drag?.kind==='zone'){const z=zoneById(drag.id);if(z){const dx=p.x-drag.from.x,dy=p.y-drag.from.y;if(!drag.moved&&Math.hypot(event.clientX-drag.clientX,event.clientY-drag.clientY)<4)return;z.x=drag.zone.x+dx;z.y=drag.zone.y+dy;if(z.type==='polygon')z.points=drag.zone.points.map(q=>({x:q.x+dx,y:q.y+dy}));drag.moved=true;liveEdit();}return;}
     if(drag?.kind==='handle'){const z=zoneById(drag.id);if(z){try{Object.assign(z,planner.validateZone({...drag.zone,...handles(drag.zone)[drag.index].set(p)}));drag.moved=true;liveEdit();zonePanel();}catch{}}return;}
     if(tool==='shape'&&sketch){cursor=p;showDraft(null);}
-    if(drag?.kind==='control'){const q=L().pins[drag.index],b=geometry().bounds;if(!q?.path?.controls?.[drag.control])return;if(!drag.moved&&Math.hypot(event.clientX-drag.clientX,event.clientY-drag.clientY)<3)return;
-      // Shift snaps the handle to a 0.5 in grid.
-      const snap=v=>event.shiftKey?Math.round(v*2)/2:v;
-      q.path.controls[drag.control]={x:field.round(Math.max(b.x0,Math.min(b.x1,snap(p.x)))),y:field.round(Math.max(b.y0,Math.min(b.y1,snap(p.y))))};drag.moved=true;liveEdit();syncPaths();return;}
     if(drag?.kind==='pin'){const q=L().pins[drag.index];if(!drag.moved&&Math.hypot(event.clientX-drag.clientX,event.clientY-drag.clientY)<4)return;clearTimeout(hold?.timer);hold=null;const at=drag.from?{x:drag.pin.x+p.x-drag.from.x,y:drag.pin.y+p.y-drag.from.y}:p;Object.assign(q,placePin(at));drag.moved=true;liveEdit();return;}
     $('#field-coordinates').textContent=`X ${field.round(p.x)} in · Y ${field.round(p.y)} in`;
   });
@@ -1672,7 +1771,7 @@ public class MyAuto implements DeckAutonomous {
     if(effects.session)return;
     graph.focus({preventScroll:true});pointer=event.pointerId;graph.setPointerCapture(event.pointerId);
     const existing=hit(p);
-    if(existing?.kind==='control'&&!sketch){drag={...existing,clientX:event.clientX,clientY:event.clientY};return;}
+    if(existing?.kind==='control')return;
     if(existing&&(!sketch||tool!=='shape')){if(existing.kind!=='handle')selected=existing;if(existing.kind==='handle')drag={...existing,zone:JSON.parse(JSON.stringify(zoneById(existing.id)))};else if(existing.kind==='zone')drag={...existing,downTime:performance.now(),clientX:event.clientX,clientY:event.clientY,from:p,zone:JSON.parse(JSON.stringify(zoneById(existing.id)))};else{drag={...existing,downTime:performance.now(),clientX:event.clientX,clientY:event.clientY,from:p,pin:{...L().pins[existing.index]}};holdStart(existing,event);}draw();zonePanel();pinPanel();return;}
     if(!editing()&&!sketch&&planner.contains(p,planner.body(preview,geometry().footprint))){startGrab={dx:preview.x-p.x,dy:preview.y-p.y};graph.dataset.dragging='true';
       draw();return;}
@@ -1901,11 +2000,11 @@ public class MyAuto implements DeckAutonomous {
     const switcher=(key,labels,label)=>`<div class="path-switch" role="group" aria-label="${label}">${labels.map(([value,text])=>`<button type="button" class="secondary" data-${key}="${value}">${text}</button>`).join('')}</div>`;
     body.innerHTML=`${switcher('viewpath',[['path','Path'],['heading','Heading'],['actions','Actions']],'Path settings')}
       <div data-editor-view="path">
-        <div class="sim-grid3">${numeric('path-x','End X · in')}${numeric('path-y','End Y · in')}
-          ${numeric('path-power','Power · 0–1',`min="0" max="1" placeholder="${project.tuning.maxPathSpeed??.8}" title="Leave blank to use the default power from Setup"`)}</div>
         <span class="path-label">Path shape</span>
         ${choiceChips('path-shape','Path shape',[['sharp','Straight','Straight to the next pin'],['spline','Curve','Smooth the path through this pin',!holonomic],['custom','Custom','Set Bézier handles',!holonomic]],path.controls?'custom':holonomic?path.style||l.style||'sharp':'sharp')}
-        ${path.controls?'<p class="hint">Drag the handles in 2D or enter their positions here.</p>'+path.controls.map((_,j)=>axes('path-c'+j,'Handle '+(j+1))).join(''):''}
+        ${path.controls?'<p class="hint">Drag the lettered handles on the field or enter coordinates in inches.</p>'+
+          path.controls.map((_,j)=>`<div class="curve-handle-row"><span aria-hidden="true">${controlName(j)}</span>${axes('path-c'+j,'Handle '+controlName(j))}</div>`).join(''):''}
+        ${numeric('path-power','Power · 0–1',`min="0" max="1" placeholder="${project.tuning.maxPathSpeed??.8}" title="Leave blank to use the default power from Setup"`)}
         <label for="path-note">Path note</label><input id="path-note" type="text" maxlength="160" placeholder="Optional">
         <button type="button" class="text-button" data-reset title="Reset power, heading, shape and actions while driving">Reset path</button>
       </div>
@@ -1937,7 +2036,7 @@ public class MyAuto implements DeckAutonomous {
     const switchPane=(buttons,panes,choice)=>{
       for(const b of body.querySelectorAll(`[data-${buttons}]`)){
         b.setAttribute('aria-pressed',String(b.dataset[buttons]===pathEditor[choice]));
-        b.onclick=()=>{pathEditor[choice]=b.dataset[buttons];switchPane(buttons,panes,choice);revealStop(li);};
+        b.onclick=()=>{pathEditor[choice]=b.dataset[buttons];switchPane(buttons,panes,choice);draw();revealStop(li);};
       }
       for(const panel of body.querySelectorAll(`[data-${panes}]`))panel.hidden=panel.getAttribute('data-'+panes)!==pathEditor[choice];
     };
@@ -1948,10 +2047,6 @@ public class MyAuto implements DeckAutonomous {
       if(optional&&raw===''){e.target.setCustomValidity('');assign(null);return changed('plan');}
       if(!finite(v)||v<min||v>max){e.target.setCustomValidity(`Enter a number${finite(min)?' from '+min:''}${finite(max)?' to '+max:''}.`);e.target.reportValidity();return;}
       e.target.setCustomValidity('');assign(v);Object.assign(path,planner.pathEffects(path));changed('plan');};};
-    const move=()=>{const want={x:q('#path-x').valueAsNumber,y:q('#path-y').valueAsNumber};if(!finite(want.x)||!finite(want.y))return syncPaths();
-      const c=placePin(want);
-      p.x=c.x;p.y=c.y;if(Math.hypot(c.x-want.x,c.y-want.y)>.75)status('#sim-plan-status',`${name} now ends where the whole robot stays on the field.`);changed('pins');};
-    q('#path-x').onchange=q('#path-y').onchange=move;
     q('#path-heading').onchange=e=>{path.rotate=e.target.value;if(path.rotate==='track'&&!path.target){const b=geometry().bounds;path.target={x:field.round((b.x0+b.x1)/2),y:field.round(b.y1-8)};}Object.assign(path,planner.pathEffects(path));changed('plan');};
     if(q('#path-heading-value')){const [key]=HEADING_VALUE[path.rotate];number(q('#path-heading-value'),v=>path[key]=key==='heading'?field.heading(v):key==='spins'?Math.round(v)||1:v);}
     if(q('#path-target-x'))for(const axis of ['x','y'])number(q('#path-target-'+axis),v=>path.target={...path.target,[axis]:v});
@@ -1985,7 +2080,7 @@ public class MyAuto implements DeckAutonomous {
       if(!row.classList.contains('selected'))continue;const path=planner.pathEffects(p.path),q=s=>row.querySelector(`${s}-${i}`);
       set(q('#pin-wait'),p.wait||0);set(q('#pin-turn-value'),finite(p.turn)?p.turn:'');set(q('#pin-note'),p.note||'');
       if(p.target){set(q('#pin-target-x'),p.target.x);set(q('#pin-target-y'),p.target.y);}
-      set(q('#path-x'),field.round(p.x));set(q('#path-y'),field.round(p.y));set(q('#path-power'),path.power??'');set(q('#path-note'),path.note||'');
+      set(q('#path-power'),path.power??'');set(q('#path-note'),path.note||'');
       (path.controls||[]).forEach((c,j)=>{set(q(`#path-c${j}x`),field.round(c.x));set(q(`#path-c${j}y`),field.round(c.y));});
       if(HEADING_VALUE[path.rotate])set(q('#path-heading-value'),path[HEADING_VALUE[path.rotate][0]]);if(path.target){set(q('#path-target-x'),path.target.x);set(q('#path-target-y'),path.target.y);}}
   }
@@ -2014,7 +2109,7 @@ public class MyAuto implements DeckAutonomous {
       // Paths it could not keep clear stay listed, as warnings: the route runs and those paths are yellow.
       const unclear=Array.isArray(route.unclear)?route.unclear:[];diagnostics=unclear.map(u=>({pin:u.pin,code:u.code,message:unclearText(u)}));analysisPending=false;refreshDiagnostics();save();draw();
       const stops=route.stops.filter(s=>s.wait>0).length;
-      status('#sim-plan-status',unclear.length?`Route ready to run. ${unclearPaths()} ${unclear.length>1?'run':'runs'} into something. Move the yellow endpoints to avoid collisions.`:`Route ready: ${route.length.toFixed(0)} in${stops?`, ${stops} pause${stops>1?'s':''}`:''} · ${(route.clearance/2).toFixed(1)} in clearance`);
+      status('#sim-plan-status',unclear.length?`Route ready to run. Move yellow pins to avoid collisions.`:`Route ready: ${route.length.toFixed(0)} in${stops?`, ${stops} pause${stops>1?'s':''}`:''}`);
       tested();programPanel();if(!unclear.length)void autoExport();scheduleEstimate();exportRender();return route;
     }catch(e){if(seq===planSeq){l.route=null;planError=e.message;analysisPending=false;diagnostics=e.issues?.length?e.issues:planner.analyze(planRequest(l.style).project,geometry().footprint,info?.fieldZones||[],geometry().bounds);const m=/pin (\d+)/i.exec(e.message);blockedPin=m?Number(m[1])-1:-1;if(!diagnostics.length)diagnostics=[{pin:blockedPin>=0?blockedPin:null,code:'path',message:e.message}];refreshDiagnostics();draw();status('#sim-plan-status',`${diagnostics.length} issue${diagnostics.length===1?'':'s'} found. The route checks above the paths list every path that needs changing.`);exportRender();}return null;}
   }
@@ -2064,7 +2159,7 @@ public class MyAuto implements DeckAutonomous {
   // ------------------------------------------------------------------ export
   // Why there is nothing to export: no paths yet, still planning, or a route issue to fix first.
   // A route with yellow paths runs in the simulator only: a real robot would drive into what is in the way.
-  const noRoute=()=>!L().pins.length?'Add a path first by clicking the field in Path planning.':L().route?.unclear?.length?`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something (yellow in Path planning). Run drives it in the simulator, but move ${L().route.unclear.length>1?'those end points':'that end point'} clear before exporting the route or sending it to a robot.`:diagnostics.length?`Fix the route issue first (${diagnostics[0].message}). The route checks in Path planning show it.`:planError?`Fix the route first: ${planError}`:'The route is still being planned. Try again in a moment.';
+  const noRoute=()=>!L().pins.length?'Double-click or double-tap the field in Path planning to add a pin.':L().route?.unclear?.length?`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something (yellow in Path planning). Run drives it in the simulator, but move ${L().route.unclear.length>1?'those end points':'that end point'} clear before exporting the route or sending it to a robot.`:diagnostics.length?`Fix the route issue first (${diagnostics[0].message}). The route checks in Path planning show it.`:planError?`Fix the route first: ${planError}`:'The route is still being planned. Try again in a moment.';
   function exportText(format){
     if(format==='config')return window.DeckSimFtc.robotConfiguration({robot:info?.robot||project.robot,localization:project.sensors.localization,mechanisms:info?.mechanisms||project.mechanisms,kinematics:project.kinematics}).xml;
     const l=L(),route=l.route;if(!route||route.unclear?.length)throw Error(noRoute());
@@ -2082,22 +2177,22 @@ public class MyAuto implements DeckAutonomous {
     try{if(format==='onbot'||format==='motionmodule'||format==='timed')await ready();
       const text=exportText(format),name=exportName(format);
       const left=format==='onbot'?teamCode(L().route,true).omittedActions:'';
-      const r=await api.simFile('export-save',{key:L().id,format,text,name,keep:project.export.keep,companion:companion(format),beside:beside(format)});
+      const r=await api.simFile('export-save',{setupId:project.setupId,key:L().id,format,text,name,keep:project.export.keep,companion:companion(format),beside:beside(format)});
       if(r)status('#sim-export-status',((r.keep??project.export.keep)?`Exported ${r.name}. It updates whenever this route changes.`:`Exported ${r.name}.`)+(r.beside?.length?` It comes with ${r.beside.join(', ')}, a TeleOp that tests each device on the robot. Upload both to OnBot Java.`:'')+(r.created?` Created ${r.created} for your action code.`:'')+(left?` Torque left these actions for you to write: ${left}`:''));}
     catch(e){status('#sim-export-status',e.message);}
   }
   // The robot configuration as a file, for Export → TeleOp → Save to a file: its name once saved, or null when the save was cancelled.
-  async function exportConfig(){const r=await api.simFile('export-save',{key:L().id,format:'config',text:exportText('config'),name:exportName('config'),keep:false});return r?.name||null;}
+  async function exportConfig(){const r=await api.simFile('export-save',{setupId:project.setupId,key:L().id,format:'config',text:exportText('config'),name:exportName('config'),keep:false});return r?.name||null;}
   function exportName(format){return format==='config'?`${(project.setupName||'Torque').replace(/[^\w -]/g,'')||'Torque'} configuration.xml`:format==='onbot'?exportClass()+'Auto.java':format==='java'?exportClass()+'.java':format==='motionmodule'?'autonomous.py':(L().name.replace(/[^\w -]/g,'')||'route')+(format==='timed'?'.json':'.pp');}
   async function autoExport(){
     if(!native||!project.export.keep||!L().route)return;
-    for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{key:L().id,format,name:exportName(format),text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
+    for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{setupId:project.setupId,key:L().id,format,name:exportName(format),text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
   }
   async function exportPanel(){
     exportChecklist();
     delete $('#sim-export-ready').dataset.pedro;
-    $('#sim-export-keep').disabled=!!api.web&&!window.showSaveFilePicker;$('#sim-export-keep').checked=project.export.keep&&!$('#sim-export-keep').disabled;$('#sim-export-package').value=project.export.packageName;$('#sim-export-class').value=exportClass();status('#sim-export-status','');
-    if(native&&project.export.keep){try{const t=await api.simFile('export-status',{key:L().id});status('#sim-export-status',t?.incomplete?`The export of ${t.name} did not finish. Export again to start automatic updates.`:t?`Keeping ${t.name} updated.`:'');}catch{}}
+    $('#sim-export-keep').disabled=!!window.TorqueTemporary||!!api.web&&!window.TorqueWorkspace&&!window.showSaveFilePicker;$('#sim-export-keep').checked=project.export.keep&&!$('#sim-export-keep').disabled;$('#sim-export-package').value=project.export.packageName;$('#sim-export-class').value=exportClass();status('#sim-export-status','');
+    if(native&&project.export.keep){try{const t=await api.simFile('export-status',{setupId:project.setupId,key:L().id});status('#sim-export-status',t?.incomplete?`The export of ${t.name} did not finish. Export again to start automatic updates.`:t?`Keeping ${t.name} updated.`:'');}catch{}}
   }
   // Everything a Control Hub needs for this route: OpMode, Deck controller configuration, route (and a drive-encoder
   // localizer when used), written under a TeamCode java folder the team picks.
@@ -2182,14 +2277,14 @@ public class MyAuto implements DeckAutonomous {
       if(/^[ABXY]$/.test(key))out.push({button:key.toLowerCase(),text:`${key} · ${label}`});
       else{const pad=/^D-pad ((?:up|down|left|right)(?:\/(?:up|down|left|right))*)$/.exec(key);if(pad)for(const dir of pad[1].split('/'))out.push({button:'dpad_'+dir,text:`${ARROWS[dir]} ${label}`});}}
     return out;}
-  $('#sim-export-teamcode').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.${out.omittedActions?` Torque left these actions for you to write: ${out.omittedActions}`:''}`);}catch(e){status('#sim-export-status',e.message);}};
+  $('#sim-export-teamcode').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.${out.omittedActions?` Torque left these actions for you to write: ${out.omittedActions}`:''}`);}catch(e){status('#sim-export-status',e.message);}};
   // Pedro Pathing 3: the route, its OpMode and action slots for a TeamCode built from the Pedro Quickstart.
   function pedroCode(route){const l=L(),lay={name:l.name,field:l.field,fieldName:GAMES[l.field],width:l.width,height:l.height,start,zones:l.zones};if(!info)throw Error('Wait for the simulation to load.');
     const calibration=window.DeckAutoCalibration,measuredTuning=window.DeckPedroCalibration?.measured(project.calibration?.chassis,calibration?.dependency(project,'foresight'));
     const measuredHardware=window.DeckPedroHardwareCalibration?.measured(project),ftc=window.DeckSimFtc;
     const hardware=ftc.hardwareIfSupported(project.robot,project.sensors.localization)?ftc.autonomousHardware(project):null;
     return window.DeckSimPedro.files({route,layout:lay,mechanisms:robotMechanisms(),kinematics:project.kinematics,localization:project.sensors.localization,target:info.target,robot:info.robot,setupName:project.setupName,packageName:project.export.packageName,className:exportClass(),defaultPower:project.tuning.maxPathSpeed??.8,hardware,tuning:info.tuning,measuredTuning,driveCalibration:hardware?.drive.reference,measuredHardware});}
-  $('#sim-export-pedro').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);const ready=$('#sim-export-ready');ready.dataset.pedro='1';checklist(out.checklist);ready.open=true;}}catch(e){status('#sim-export-status',e.message);}};
+  $('#sim-export-pedro').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);const ready=$('#sim-export-ready');ready.dataset.pedro='1';checklist(out.checklist);ready.open=true;}}catch(e){status('#sim-export-status',e.message);}};
   // What an export proves and what the team still has to do, shown under the export buttons.
   // The Control Hub checklist for the current route; re-read when opened, since the route may have been re-planned.
   function exportChecklist(){try{const route=L().route;checklist(project.controller==='motionmodule'?[]:window.DeckSimFtc.checklist({mechanisms:null,actions:route?exporter.actions(route):[]}));}catch{checklist([]);}}
@@ -2197,7 +2292,7 @@ public class MyAuto implements DeckAutonomous {
   function checklist(items){const list=$('#sim-export-checklist');list.replaceChildren(...items.map(c=>{const li=document.createElement('li');li.dataset.status=c.status;const b=document.createElement('strong');b.textContent=c.label+(c.status==='verified'?' · checked by Torque':c.status==='physical'?' · needs your robot':c.status==='calibration'?' · tune on your robot':' · your setup');li.append(b,document.createTextNode(' '+c.detail));return li;}));$('#sim-export-ready').hidden=!items.length;}
   $('#sim-export-motionmodule').onclick=()=>void exportRoute('motionmodule');
   $('#sim-export-java').onclick=()=>void exportRoute('java');$('#sim-export-pp').onclick=()=>void exportRoute('pp');$('#sim-export-timed').onclick=()=>void exportRoute('timed');
-  $('#sim-export-keep').onchange=e=>{project.export.keep=e.target.checked;save();if(!project.export.keep&&native)void api.simFile('export-forget',{key:L().id}).catch(()=>{});status('#sim-export-status',project.export.keep?'Export once; the file then follows every route change.':'');};
+  $('#sim-export-keep').onchange=e=>{project.export.keep=e.target.checked;save();if(!project.export.keep&&native)void api.simFile('export-forget',{setupId:project.setupId,key:L().id}).catch(()=>{});status('#sim-export-status',project.export.keep?'Export once; the file then follows every route change.':'');};
   $('#sim-export-package').onchange=e=>{try{exporter.validName(exportClass(),e.target.value.trim());project.export.packageName=e.target.value.trim();save();exportRender();status('#sim-export-status','');}catch(err){status('#sim-export-status',err.message);}};
   $('#sim-export-class').onchange=e=>{try{const v=e.target.value.trim();exporter.validName(v,project.export.packageName);if(v.length>60)throw Error('Use a class name of 60 characters or fewer.');if(project.layouts.some(l=>l!==L()&&(l.className||project.export.className)===v))throw Error(`Another route of this robot already exports as ${v}. Give this one its own name.`);L().className=e.target.value.trim();L().classAuto=false;save();exportRender();status('#sim-export-status','');}catch(err){status('#sim-export-status',err.message);}};
 
@@ -2269,7 +2364,7 @@ public class MyAuto implements DeckAutonomous {
     if(bgRunShown&&same(bgRunCache))return;
     const show=frames=>{replayStop();trail=[];lastReport=null;reportKey='';reviewLeg=null;bgRunShown=true;watchedRun=false;runPins=structuredClone(L().pins);runData.load(frames);liveFrame=frames.at(-1);runData.seek(0);telemetry();transport();};
     if(same(bgRunCache))return show(bgRunCache.frames);
-    if(bgRunShown){bgRunShown=false;runData.reset();liveFrame=null;frame=null;transport();}
+    if(bgRunShown){bgRunShown=false;runData.reset();liveFrame=null;frame=null;transport();videoTab();}
     if(bgRunBusy!==route){bgRunBusy=route;bgRunWait=(async()=>{
       try{const payload={kind:'route',preview:true,turn,route:{heading:route.heading,segments:route.segments,stops:route.stops,turns:!!route.turns,nonholonomic:!!route.nonholonomic,effects:!!route.effects}};
         const r=await call('preview',{mode:'autonomous',timing:project.practice,program:payload});
@@ -3170,7 +3265,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function virtualSave(name,xml){if(editorRobot!==project.setupId)throw Error('This configuration belongs to another robot. Open this robot’s own configuration from Setup → Hubs.');if(setupLocked())throw Error(LOCKED_SAY());const said=configToSetup(RobotConfig.parse(xml));cablesSaved(name);save();editorXml=virtualConfig()?.xml||editorXml;setupNote(`Saved into this robot’s Setup. ${said}`);setupRender();}
   function virtualOpen({go=false}={}){const v=virtualConfig();if(!v||!configEditor)return;if(editorVirtual&&editorRobot===project.setupId&&configEditor.current()===v.name){editorHold=setupConn?.id||null;if(go){flowChosen=true;flowStep='configure';flowMarks();}return setupRender();}if(configEditor.edited()&&!confirm(`Your changes to “${configEditor.current()}” in Configure are not saved. Discard them?`))return;
     configEditor.open(v.name,v.xml,[virtualPortal()]);editorVirtual=true;editorXml=v.xml;editorRobot=project.setupId;editorHold=setupConn?.id||null;if(go){flowChosen=true;flowStep='configure';flowMarks();}setupRender();}
-  async function configFileOut(name,xml){if(!xml)return setupFail(`Could not read “${name}”.`);try{const r=await api.simFile('config-save',{name,xml});if(r)setupNote(`Saved “${name}” as ${r.name}.${setupRobot||api.web?'':' Put it on your robot here, in Hubs, once the Control Hub is plugged in.'}`);}catch(e){setupFail(e.message);}}
+  async function configFileOut(name,xml){if(!xml)return setupFail(`Could not read “${name}”.`);try{const r=await api.simFile('config-save',{setupId:project.setupId,name,xml});if(r)setupNote(`Saved “${name}” as ${r.name}.${setupRobot||api.web?'':' Put it on your robot here, in Hubs, once the Control Hub is plugged in.'}`);}catch(e){setupFail(e.message);}}
   // A configuration file: with no robot, its names, ports and hubs fill in this robot's Setup; with one, it goes on the robot
   // (asking first, and before replacing one of the same name; the robot restarts to use it).
   async function configFileIn(){let file;try{file=await api.simFile('config-open');}catch(e){return setupFail(e.message);}if(!file)return;
@@ -4276,7 +4371,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(project.setupId===id){const note=$('#sim-saved');note.textContent=message;note.classList.toggle('failed',failed);}
   }
   async function writeCheckpointFile(p){
-    if(!native)return;
+    if(!native||window.TorqueTemporary)return;
+    if(window.TorqueWorkspace){save();return window.TorqueWorkspace.flush().then(()=>true,()=>false);}
     const id=p.setupId,request=Symbol();
     fileWriteRequests.set(id,request);
     const {name,text}=fileSaveNotes.get(id)||{},{calibration,robot}=JSON.parse(JSON.stringify({calibration:p.calibration,robot:p.robot}));
@@ -4295,11 +4391,24 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       fileSaveNote(id,message,true);
     }finally{if(fileWriteRequests.get(id)===request)fileWriteRequests.delete(id);}
   }
+  if(window.TorqueTemporary){
+    $('#sim-save').disabled=true;
+    $('#sim-save').title='Choose storage to save files.';
+  }else if(window.TorqueWorkspace)$('#sim-save').title='Save a dated copy in this robot’s Setup folder.';
   $('#sim-save').onclick=async()=>{
-    try{save();const selected=project,data=snapshot(),text=fileKey(data),before=JSON.stringify(data.calibration?.tuningProgress),cad=await packCad(data);data.deviceSettings=packDevices();
+    const id=project.setupId;
+    try{
+      save();
+      const selected=project,data=snapshot(),text=fileKey(data),before=JSON.stringify(data.calibration?.tuningProgress);
+      data.deviceSettings=packDevices();
+      const cad=await packCad(data);
       const r=await api.simFile('project-save',{setupId:data.setupId,name:data.setupName,text:JSON.stringify({deckSimulation:2,...data})});
       if(r){fileSaveNote(data.setupId,'Saved to '+r.name,false,r.name,text);if(project.setupId===data.setupId)save();if(before!==JSON.stringify(selected.calibration?.tuningProgress))await writeCheckpointFile(selected);}
-      if(r)status('#start-status',`Saved ${r.name}${cad?` with the robot’s CAD (${(cad/1048576).toFixed(1)} MB)`:''}, setup, calibration and every path.`);}catch(e){status('#start-status',e.message);}
+      if(r)status('#start-status',`Saved ${r.name}${cad?` with the robot’s CAD (${(cad/1048576).toFixed(1)} MB)`:''}, setup, calibration and every path.`);
+    }catch(e){
+      if(window.TorqueWorkspace)fileSaveNote(id,'Could not save a copy. '+e.message,true);
+      status('#start-status',e.message);
+    }
   };
   async function openSetupFile(file){
     try{file??=await api.simFile('project-open');if(file)await openProject(file);}
@@ -4545,7 +4654,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(e.key==='Escape')finish(false);
     };}
   async function deletePath(){const l=L();if(project.layouts.length<2||pathIsDemo(l.id))return;if(!confirm(`Delete the route “${l.name}”? Its pins and paths go with it, and this cannot be undone.`))return;
-    project.layouts=project.layouts.filter(x=>x!==l);if(native)void api.simFile('export-forget',{key:l.id}).catch(()=>{});await switchPath(project.layouts[0].id);}
+    project.layouts=project.layouts.filter(x=>x!==l);if(native)void api.simFile('export-forget',{setupId:project.setupId,key:l.id}).catch(()=>{});await switchPath(project.layouts[0].id);}
   // It is the same saved-setup picker as Setup's: pick another setup here and stay on this tab, unless it isn't finished.
   // Autosave: handlers save as they change things, and any edit, click or drag in the simulator saves again
   // a moment later, so no change in Setup, Path planning or Run & review waits for a Save button.
@@ -4566,8 +4675,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function state3d(){
     const pose=editing()?editPose():null;
     const moving=gesture?.mode==='move'&&gesture.index>=0;
-    const guide=moving?[L().pins[gesture.index-1]||start,pose,L().pins[gesture.index+1]].filter(Boolean):sketchLine();
-    return {planning:tab==='plan'&&planningStep==='pins',pinIndex:openPath(),editPose:pose&&robotPose(),handleOrigin:pose,handle:pose&&grip(pose),stroke:guide,layout:L(),start,info,trail,frame,hitboxes:project.hitboxes,preview:tab==='plan'&&previewAt>0&&previewPose()||null};}
+    const planning=tab==='plan'&&planningStep==='pins',pinIndex=openPath();
+    return {planning,pinIndex,editPose:pose&&robotPose(),handleOrigin:pose,handle:pose&&grip(pose),
+      stroke:sketchLine(),movingPin:moving?gesture.index:null,
+      bez,issues:planning?L().pins.flatMap((_,i)=>pathNeedsChange(i)?[i]:[]):[],
+      curveFocus:planning?curveFocus():-1,controls:planning?editControls():null,
+      controlIndex:gesture?.mode==='control'?gesture.control:-1,
+      layout:L(),start,info,trail,frame,hitboxes:project.hitboxes,preview:tab==='plan'&&previewAt>0&&previewPose()||null};}
   // Run & review's 2D is the 3D scene seen straight down, under the 2D field's labels, route, pins and trail (which
   // keep its zoom, pan and readout). Path planning's 2D stays the drawn field; so does Run & review's without WebGL.
   function topDown(){return tab==='run'&&project.view!=='3d'&&!topFailed;}
@@ -4601,8 +4715,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   for(const b of $$('[data-view]'))b.onclick=()=>void setView(b.dataset.view);
   $('#sim-hitboxes').onclick=()=>showHitboxes(!project.hitboxes);
   $('#sim-game-elements').onchange=e=>{L().elements=e.target.checked;save();reload();};
-  function selectTab(name){if(tab!==name){view3d?.closeIsland();pointer=null;drag=null;pendingPin=null;lastFloorTap=null;cancelGesture();}tab=name;if(name==='run')setTimeout(()=>void previewRun(),0);if(active&&!project.setupDone){project.setupDone=true;save();}root.dataset.tab=name;const placed=name==='plan'&&tool==='start'&&!!L().start&&!startMode();if(placed)tool=planningStep==='pins'?'pin':'select';if(name==='plan'&&startMode())tool='start';for(const b of $$('[data-tab]')){b.setAttribute('aria-selected',String(b.dataset.tab===name));b.tabIndex=b.dataset.tab===name?0:-1;}railFit();for(const p of root.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;$('.simulation-layout').hidden=name==='video';studio?.show(name==='video');$('#sim-telemetry').hidden=name!=='run';$('#sim-run-timing').hidden=name!=='run';$('.sim-planning-steps').hidden=name!=='plan'||!hasObstacleStep();
-    document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed)draw();fieldHelp();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');if(project.view!=='3d'&&root.hasAttribute('data-top-down')!==topDown())void setView('2d');view3d?.resize();modelPreview?.resize?.();}
+  function selectTab(name){const changed=tab!==name;if(changed){view3d?.closeIsland();pointer=null;drag=null;pendingPin=null;lastFloorTap=null;cancelGesture();}tab=name;if(name==='run')setTimeout(()=>void previewRun(),0);if(active&&!project.setupDone){project.setupDone=true;save();}root.dataset.tab=name;const placed=name==='plan'&&tool==='start'&&!!L().start&&!startMode();if(placed)tool=planningStep==='pins'?'pin':'select';if(name==='plan'&&startMode())tool='start';for(const b of $$('[data-tab]')){b.setAttribute('aria-selected',String(b.dataset.tab===name));b.tabIndex=b.dataset.tab===name?0:-1;}railFit();for(const p of root.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;$('.simulation-layout').hidden=name==='video';studio?.show(active&&name==='video');$('#sim-telemetry').hidden=name!=='run';$('#sim-run-timing').hidden=name!=='run';$('.sim-planning-steps').hidden=name!=='plan'||!hasObstacleStep();
+    document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed||changed&&name!=='video')draw();fieldHelp();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');if(project.view!=='3d'&&root.hasAttribute('data-top-down')!==topDown())void setView('2d');view3d?.resize();modelPreview?.resize?.();}
   // Field obstacles are a step only on the empty field; game fields go from the start straight to paths.
   const hasObstacleStep=()=>L().field==='empty';
   function planningPanel(){if(planningStep==='zones'&&!hasObstacleStep())planningStep='pins';const zones=hasObstacleStep();$('#sim-step-zones').hidden=!zones;
@@ -6389,7 +6503,7 @@ r.sensorPlace=sp;
   const routeStep=$('#sim-route-step'),routeChildren=[...routeStep.children],routeSettings=routeChildren.indexOf($('[data-style]').parentElement.previousElementSibling);
   const routeHelp=n=>n.matches('.sim-legend,.sim-edit-guide,.sim-shortcuts');
   // One view: the paths themselves (the editing help opens over the list from the ? beside Import). Of the options
-  // for the whole route only Space around obstacles is left, with Optimize and the route's status line: they sit on the
+  // for the whole route only Obstacle spacing target is left, with Optimize and the route's status line: they sit on the
   // right, above the route checks. Shape and turning are set on each path, so the route-wide switches are put away.
   const routeSpace=Object.assign(document.createElement('section'),{id:'sim-route-space',className:'sim-route-space'}),routeLegacy=Object.assign(document.createElement('div'),{id:'sim-route-legacy',hidden:true});
   routeSpace.setAttribute('aria-label','Route settings');
@@ -6444,7 +6558,7 @@ r.sensorPlace=sp;
   // The recorded run as a WPILOG file, for sharing or comparing with logs from the real robot.
   const logButton=document.createElement('button'),logStatus=document.createElement('p');logButton.type='button';logButton.className='secondary';logButton.textContent='Save run log (.wpilog)…';logStatus.className='hint';logStatus.setAttribute('role','status');
   logButton.onclick=async()=>{const frames=runData.frames();if(!frames.length){logStatus.textContent='Run the route first; the run is recorded while it plays.';return;}if(!native){logStatus.textContent='Saving run logs needs the installed app.';return;}
-    try{const bytes=window.DeckWpilog.fromFrames(frames,{alliance:L().alliance,mechanisms:project.mechanisms,robot:project.robot,name:L().name});logStatus.textContent=(await api.simFile('log-save',{name:L().name,bytes}))?.message||'';}catch(e){logStatus.textContent=e.message;}};
+    try{const bytes=window.DeckWpilog.fromFrames(frames,{alliance:L().alliance,mechanisms:project.mechanisms,robot:project.robot,name:L().name});logStatus.textContent=(await api.simFile('log-save',{setupId:project.setupId,name:L().name,bytes}))?.message||'';}catch(e){logStatus.textContent=e.message;}};
   // A real robot's log on the field beside the plan: where it actually drove and how far it strayed.
   // It folds away under Results until it is wanted; it works before any simulated run.
   const robotLog={data:null,name:''},compareBox=document.createElement('details');compareBox.className='sim-log-compare sim-fold';compareBox.id='sim-log-compare';
@@ -6498,12 +6612,15 @@ r.sensorPlace=sp;
   recordStatus.setAttribute('role','status');recordStatus.hidden=true;recordButton.parentElement.after(recordStatus);runDetails.prepend(takeBox);
   videoSection.id='sim-video-section';videoSection.innerHTML=options(Video.SECTIONS,'auto');videoButton.type='button';videoButton.className='secondary';videoButton.id='sim-video-save';videoStatus.className='hint';videoStatus.setAttribute('role','status');
   const videoSay=text=>{videoStatus.textContent=recordStatus.textContent=text;recordStatus.hidden=!text;};
+  const temporaryVideo=!!window.TorqueTemporary;
+  const videoSaveNote='Choose a robot folder to save videos outside a temporary session.';
   // The button says what it will do: which camera it films with, that it is waiting for Run, or how long it has filmed.
   const videoButtons=()=>{const v=video.live?videoShow?.view||viewNow():viewNow(),name=v.toUpperCase();
     recordButton.setAttribute('aria-pressed',String(video.armed||video.live));recordButton.classList.toggle('recording',video.live);recordButton.classList.toggle('armed',video.armed&&!video.live);
     recordButton.textContent=video.ending?'Finishing the video…':video.live?`Stop recording · ${elapsedText((performance.now()-video.began)/1000)}`:video.armed?`Ready to film ${name} · press Run`:video.preparing?'Getting the camera ready…':`Record ${name} video`;
     recordButton.title=video.live?'Stop filming now. The video is ready to save under Run.':video.armed?'The next run will be filmed. Click to cancel.':`Film the next run ${v==='2d'?'top-down (2D)':'following the robot (3D)'}. To change the camera, switch between 2D and 3D above the field.`;
     recordButton.disabled=!native||!!videoReplay||video.ending||video.preparing;
+    videoButton.disabled=temporaryVideo;if(temporaryVideo)videoButton.title=videoSaveNote;
     pressedIn(videoView,'videoview',video.exportView);videoButton.textContent=videoReplay?'Cancel video':'Save video of the last run…';};
   videoRefresh=videoButtons;
   // The Video editor tab is there after any run that ended, problems and all (a run that touched something replays
@@ -6513,7 +6630,10 @@ r.sensorPlace=sp;
   let studioRun=null;
   let openAfterRun=false;
   const runEnded=()=>{const F=runData.frames();return F.length>1&&F.at(-1).time-F[0].time>.05&&(runState==='idle'||project.practice.mode==='autonomous'&&!!lastReport);};
-  const runReady=()=>!!take||runEnded();
+  // Loading another screen can replace the automatic preview frames. An
+  // edit still belongs to its recorded run until the student starts a new one.
+  const editingRun=()=>!!studioRun&&studioRun.attempt===runAttempt&&studio?.has();
+  const runReady=()=>!!take||editingRun()||runEnded();
   // Where the run touched a wall, a field structure or a no-go zone, for the video's contact replays: the run report's
   // contacts (seconds from the first frame), each at the point of the robot's outline that is in or against what it
   // touched. A second touch of the same thing within 2 s is the same contact.
@@ -6540,12 +6660,15 @@ r.sensorPlace=sp;
   async function editRun(){
     if(!runReady()&&runState!=='idle'){openAfterRun=true;videoSay('The Video editor opens when this run ends.');return;}
     if(!runReady()){const d=$('#sim-video-run'),what={autonomous:'the autonomous',teleop:'TeleOp',match:'the full match'}[project.practice.mode];$('#sim-video-run-title').textContent=`Run ${what} first`;d.querySelector('p').textContent=`The video editor needs a run to film. Run ${what} now, and the editor opens when it ends.`;d.returnValue='';d.addEventListener('close',()=>{if(d.returnValue!=='run')return;if(setupGate())return showSetupStep(setupGate());selectTab('run');$('#sim-run').click();openAfterRun=runState!=='idle';},{once:true});d.showModal();$('#sim-video-run-yes').focus();return;}
-    const first=runData.frames()[0];if(take||studioRun===first&&studio)return selectTab('video');try{await openStudio(runData.frames(),viewNow());studioRun=first;}catch(e){status('#sim-run-status',e.message);}}
+    const first=runData.frames()[0],attempt=runAttempt;
+    if(take||editingRun()||studioRun?.first===first&&studio?.has())return selectTab('video');
+    try{await openStudio(runData.frames(),viewNow());studioRun={first,attempt};}
+    catch(e){status('#sim-run-status',e.message);}}
   function dropTake(){take=null;takeBox.hidden=true;studio?.clear();studioRun=null;videoTab();}
   // A finished take opens in the Video editor, with the run it filmed, so it can be cut between cameras and exported.
-  function showTake(blob,view,section,seconds,frames){
+  function showTake(blob,view,section,seconds,frames,owner){
     dropTake();if(!blob?.size){videoSay('Nothing was filmed.');return;}
-    take={blob,view,section,seconds};
+    take={blob,view,section,seconds,owner};
     takeBox.querySelector('#sim-record-meta').textContent=`${view.toUpperCase()} · ${elapsedText(seconds)} · ${(blob.size/1048576).toFixed(1)} MB`;takeBox.hidden=false;videoSay('');
     void openStudio(frames,view).catch(e=>videoSay(e.message||'The Video editor could not open.'));
   }
@@ -6553,28 +6676,32 @@ r.sensorPlace=sp;
   takeBox.querySelector('#sim-record-discard').onclick=()=>{dropTake();videoSay('Recording discarded.');};
   async function openStudio(frames,view){
     if(!frames?.length)throw Error('The run was not recorded, so it cannot be edited.');
+    const owner=take?.owner||videoOwner();
     frames=Video.editable(frames);await script('sim-edit.js');await script('sim-encode.js');await script('sim-studio.js');
     studio=studio||window.DeckStudio.create({host:$('#sim-panel-video'),camera:videoCamera,
-      save:async(bytes,ext,name)=>{if(!native)return 'Saving videos needs the installed app.';const r=await api.simFile('video-save',{name:`${String(name||'').replace(/[^\w -]+/g,'').replace(/\s+/g,' ').trim().slice(0,60)||'Torque run'} - edited`,ext,bytes});return r?.message||'The video was not saved.';},
-      saveOriginal:async()=>{if(!take)return 'The recording is gone.';await saveVideo(take.blob,take.section,take.view);return videoStatus.textContent;},
-      discard:()=>{dropTake();videoSay('Recording discarded.');}});
+      saveBlocked:temporaryVideo?videoSaveNote:'',
+      save:async(bytes,ext,name,setupId)=>{if(!native)return 'Saving videos needs the installed app.';const r=await api.simFile('video-save',{setupId,name:`${String(name||'').replace(/[^\w -]+/g,'').replace(/\s+/g,' ').trim().slice(0,60)||'Torque run'} - edited`,ext,bytes});return r?.message||'The video was not saved.';},
+      saveOriginal:async()=>{if(!take)return 'The recording is gone.';await saveVideo(take.blob,take.section,take.view,take.owner);return videoStatus.textContent;},
+      discard:()=>{dropTake();if(tab==='video')selectTab('run');videoSay('Recording discarded.');}});
     $('#sim-tab-video').hidden=false;selectTab('video');const aim=videoAim();
-    await studio.load({frames,view,name:L().name,ctx:cameraBase(aim),crashes:videoCrashes(frames),
+    await studio.load({frames,view,...owner,ctx:cameraBase(aim),crashes:videoCrashes(frames),hasOriginal:!!take?.blob,
       state:{layout:L(),start,info,hitboxes:false,preview:null,aim}});
   }
   const videoFrames=()=>Video.editable(runData.frames());
   // The parts this run has; a part it does not have (the autonomous of a teleop run) gives way to one it does.
   const videoSections=()=>{const s=Video.sections(videoFrames());for(const o of videoSection.options)o.disabled=!s[o.value];if(s.all&&!s[videoSection.value])videoSection.value=s.auto?'auto':s.teleop?'teleop':'all';return s;};
-  async function saveVideo(blob,section,view){
+  const videoOwner=()=>({setupId:project.setupId,name:L().name});
+  async function saveVideo(blob,section,view,owner){
+    if(temporaryVideo)return videoSay(videoSaveNote);
     if(!blob?.size){videoSay('Nothing was filmed.');return;}
-    videoSay('Choose where to save the video…');
-    try{const r=await api.simFile('video-save',{name:Video.title(L().name,section,view),ext:videoRec.ext(),bytes:new Uint8Array(await blob.arrayBuffer())});videoSay(r?.message||'The video was not saved.');}catch(e){videoSay(e.message);}
+    videoSay(window.TorqueWorkspace?'Saving to Videos…':'Choose where to save the video…');
+    try{const r=await api.simFile('video-save',{setupId:owner.setupId,name:Video.title(owner.name,section,view),ext:videoRec.ext(),bytes:new Uint8Array(await blob.arrayBuffer())});videoSay(r?.message||'The video was not saved.');}catch(e){videoSay(e.message);}
   }
   async function endLive(wait){
-    clearInterval(liveTimer);video.ending=true;openAfterRun=false;videoButtons();const all=runData.frames();/* the next run starts a new list */if(wait)await new Promise(r=>setTimeout(r,wait));
+    clearInterval(liveTimer);video.ending=true;openAfterRun=false;videoButtons();const owner=videoShow?.owner||videoOwner(),all=runData.frames();/* the next run starts a new list */if(wait)await new Promise(r=>setTimeout(r,wait));
     const blob=await videoRec.stop(),view=videoShow?.view||viewNow(),seconds=(performance.now()-video.began)/1000,from=videoShow?.from,filmed=all.filter(f=>!(from>f.time+1e-6));
     videoRec.close();videoShow=null;Object.assign(video,{armed:false,live:false,ending:false});videoButtons();
-    showTake(blob,view,{autonomous:'auto',teleop:'teleop'}[project.practice.mode]||'all',seconds,(filmed.length>1?filmed:all).slice());
+    showTake(blob,view,{autonomous:'auto',teleop:'teleop'}[project.practice.mode]||'all',seconds,(filmed.length>1?filmed:all).slice(),owner);
   }
   // Called with every transport update: filming starts when the run does and ends shortly after it stops.
   // The camera is the view on screen when filming starts. Autonomous practice stops a second after the robot's
@@ -6583,7 +6710,7 @@ r.sensorPlace=sp;
     if(openAfterRun&&runState==='idle'&&!runReady())openAfterRun=false;/* that run never started */
     if(video.armed&&!video.live&&!video.ending&&runState==='running'){
       // The camera films the picture on screen: the glide's while the robot moves, so the video moves as smoothly.
-      const view=viewNow();videoShow={view,aim:videoAim(),start:null,from:frame?.time,frame:()=>glide.shown||frame,trail:()=>trail};
+      const view=viewNow();videoShow={view,owner:videoOwner(),aim:videoAim(),start:null,from:frame?.time,frame:()=>glide.shown||frame,trail:()=>trail};
       try{videoRec.begin();Object.assign(video,{live:true,began:performance.now()});liveTimer=setInterval(videoButtons,250);
         videoSay(`Recording in ${view.toUpperCase()}. It stops when ${project.practice.mode==='autonomous'?'the autonomous finishes':project.practice.mode==='teleop'?'the TeleOp period ends':'the match ends'}, or press Stop recording.`);}
       catch(e){videoRec.close();videoShow=null;video.armed=false;videoSay(e.message);}videoButtons();}
@@ -6603,7 +6730,7 @@ r.sensorPlace=sp;
   videoSection.onfocus=videoSections;
   videoButton.onclick=async()=>{
     if(videoReplay){videoReplay.cancel=true;return;}
-    const frames=videoFrames().slice(),parts=videoSections(),section=videoSection.value,range=parts[section],view=video.exportView;
+    const owner=videoOwner(),frames=videoFrames().slice(),parts=videoSections(),section=videoSection.value,range=parts[section],view=video.exportView;
     if(!frames.length)return videoSay('Run the robot first; every run is recorded while it plays.');
     if(!range)return videoSay(`The last run has no ${Video.SECTIONS[section].toLowerCase()} period. Choose another part.`);
     if(!native)return videoSay('Saving videos needs the installed app.');
@@ -6625,7 +6752,7 @@ r.sensorPlace=sp;
         if(t>=span+.6){finished=true;clearInterval(timer);resolve();}},100);});
     }catch(e){if(e){failed=true;videoSay(e.message);}}
     const blob=await videoRec.stop();videoRec.close();videoShow=null;videoReplay=null;videoButtons();
-    if(finished)await saveVideo(blob,section,view);else if(!failed)videoSay('Video cancelled.');
+    if(finished)await saveVideo(blob,section,view,owner);else if(!failed)videoSay('Video cancelled.');
   };
   const videoNodes=[Object.assign(document.createElement('h3'),{textContent:'Run video'}),Object.assign(document.createElement('p'),{className:'hint',textContent:'Replays the last run at real speed with the clock and points on it. 2D shows the whole field; 3D follows the robot. To film while you drive, press Record beside Run.'}),
     Object.assign(document.createElement('label'),{textContent:'Camera'}),videoView,Object.assign(document.createElement('label'),{htmlFor:'sim-video-section',textContent:'Part of the run'}),videoSection,videoButton,videoStatus];
@@ -6961,8 +7088,13 @@ r.sensorPlace=sp;
   // leaving Export, and the arrow keys move between them.
   function exportSubSelect(tab,key){if(!exportSub[tab])return;if(tab==='auto')autoExportPicked=true;exportSub[tab]=key;for(const b of $$(`[data-export-sub^="${tab}:"]`)){const on=b.dataset.exportSub===`${tab}:${key}`;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}
     for(const p of $$(`[data-export-pane^="${tab}:"]`))p.hidden=p.dataset.exportPane!==`${tab}:${key}`;exportRender();}
-  for(const b of $$('[data-export-sub]')){const [tab,key]=b.dataset.exportSub.split(':');b.onclick=()=>exportSubSelect(tab,key);
-    b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.parentElement.querySelectorAll('[data-export-sub]')],other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];other.click();other.focus();};}
+  for(const b of $$('[data-export-sub]')){const [tab,key]=b.dataset.exportSub.split(':');b.onclick=()=>{
+      exportSubSelect(tab,key);
+      // Only an explicit save click creates a dated copy. Entering Export,
+      // restoring the previous tab and moving focus must never write a file.
+      if(key==='files'&&window.TorqueWorkspace)void (tab==='auto'?autoTab:teleopTab)?.saveCurrent();
+    };
+    b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.parentElement.querySelectorAll('[data-export-sub]')],other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];exportSubSelect(tab,other.dataset.exportSub.split(':')[1]);other.focus();};}
   for(const b of $$('[data-export-tab]')){b.onclick=()=>exportSelect(b.dataset.exportTab);b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.closest('.flow-steps').querySelectorAll('[role=tab]')].filter(x=>!x.hidden),other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];exportSelect(other.dataset.exportTab);other.focus();};}
   // Both tabs follow the setup (another one picked, a device changed in Simulate), only while Calibrate shows.
   let calLayout='';
@@ -7089,7 +7221,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     steerEncoders:()=>{const st=window.DeckWiring.state(project);return st.rows.filter(r=>r.role==='steer').map(r=>{const e=st.rows.find(x=>x.role==='sensor'&&x.for===r.key&&x.family==='analog');return e?{key:r.key,label:r.label,servo:r.name,name:e.name,volts:window.DeckHardware.SENSOR_MODELS[e.model]?.voltage||3.3}:null;}).filter(Boolean);},
     // A drive motor that rolled its wheel backwards: reversed in Simulate, where the simulation and every export read it.
     // The chassis TeleOp goes to the robot the way Send to robot's code does: saved in OnBot Java and built there.
-    sendTeleop:async t=>{await putTeleopJava(t.file,t.source,teleopTarget());return `It is on the robot. Open Drive and pick “${t.opMode}” under TeleOp.`;},moreCode:()=>calMoreCode(),sendCode:async t=>{await putTeleopJava('TorqueCalibration.java',t,teleopTarget());return CODE_SENT;},saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),
+    sendTeleop:async t=>{await putTeleopJava(t.file,t.source,teleopTarget(),false,'TeleOp',()=>window.DeckChassisTeleop.teleopOf(chassisCal.teleopInput()).source);return `It is on the robot. Open Drive and pick “${t.opMode}” under TeleOp.`;},moreCode:()=>calMoreCode(),sendCode:async t=>{await putTeleopJava('TorqueCalibration.java',t,teleopTarget(),false,'Calibrate');return CODE_SENT;},saveFile:(name,text)=>saveGenerated('Calibrate',name,text),
     // IMU tuning runs in Torque Debug (the live readings); it asks only whether a robot is connected.
     connected:()=>!!setupConn,
     // The turn test runs here for Calibrate → Mechanisms → IMU turn test, which draws it.
@@ -7161,16 +7293,31 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const exportBusy=()=>calLease||swerveRun?.running()?'A calibration test is running.':robotSending?'Torque is sending something else to the robot.':checking?.running||hubTest||setupBusy||autoBusy?'Torque is busy with the robot.':chassisCal?.busy?.()?'A check or a tune is running in Mechanisms.':'';
   const competition=()=>window.DeckWiring.competitionHtml(project,hubUsb());
   const teleopTarget=()=>project.controller==='ftc'&&setupConn&&!setupConn.mm?calTargetKey():null;
-  async function putTeleopJava(file,source,target,auto){
+  function saveGenerated(category,name,text,sources){
+    if(!native)return Promise.reject(Error('Saving needs the desktop app.'));
+    if(!window.TorqueWorkspace)return api.simFile('code-save',{name,text});
+    if(!save())return Promise.reject(Error('Resolve the robot save error first.'));
+    const files=Object.entries(sources||{}).map(([path,bytes])=>({name:path.split('/').pop(),bytes})).filter(f=>f.name!==name);
+    return api.simFile('code-save',{setupId:project.setupId,category,name,text,files});
+  }
+  async function putTeleopJava(file,source,target,auto,category='TeleOp',currentSource){
+    const robot=project.setupId;
     if(!target)throw Error('Connect the Control Hub first.');
     if(teleopTarget()!==target)throw Error('Check the connected Control Hub and send again.');
     const busy=exportBusy();if(busy)throw Error(busy);
     if(liveDebug?.running())await liveDebug.stop();
+    if(window.TorqueWorkspace){
+      if(robot!==project.setupId)throw Error('The robot changed. Check Setup and send again.');
+      await saveGenerated(category,file,source);
+      const latest=currentSource||(()=>category==='TeleOp'?teleopTab?.build().tele.source:chassisCal?.code());
+      if(robot!==project.setupId||latest()!==source)
+        throw Error('The robot or controls changed. Check the code and send again.');
+    }
     if(teleopTarget()!==target||exportBusy())throw Error('The robot connection changed or is busy. Check the Control Hub and send again.');
     robotSending++;
     try{await sendJava(file,source,auto);}finally{robotSending--;}
   }
-  teleopTab=window.DeckTeleopTab&&window.DeckChassisTeleop&&$('#export-teleop')?window.DeckTeleopTab.create({get web(){return webSaveOnly();},box:$('#export-teleop'),filesBox:$('#export-teleop-files'),codeBox:$('#export-teleop-code'),T:window.DeckChassisTeleop,art:window.DeckControllerArt,
+  teleopTab=window.DeckTeleopTab&&window.DeckChassisTeleop&&$('#export-teleop')?window.DeckTeleopTab.create({get web(){return webSaveOnly();},folder:!!window.TorqueWorkspace,temporary:!!window.TorqueTemporary,setupId:()=>project.setupId,box:$('#export-teleop'),filesBox:$('#export-teleop-files'),codeBox:$('#export-teleop-code'),T:window.DeckChassisTeleop,art:window.DeckControllerArt,
     chassis:()=>chassisCal?.teleopInput()||null,map:()=>chassisCal?.map()||window.DeckChassisTeleop.mapOf({}),setMap:(k,v)=>chassisCal?.setMap(k,v),swerve:()=>!!chassisCal?.swerve(),
     mechs:()=>{try{return calMechList().map(m=>{const kind=m.row.family==='motor'?'motor':m.row.kind==='crservo'?'crservo':'servo',sv=kind==='servo'&&/^kin:/.test(m.id)?window.DeckActuators?.servo?.((project.kinematics.actuators||[]).find(a=>'kin:'+a.id===m.id)):null;
       // Its named positions (open and closed, down and up, front, left and right) label its controls; what only spins has none.
@@ -7184,10 +7331,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     visible:()=>exporting&&exportTab==='teleop'&&exportSub.teleop==='controls',
     // The controller as the app has it (the keyboard can be Controller 1): its sticks and buttons, live.
     onInput:fn=>api.onControllerState?.(fn),inputNow:()=>api.controllerInfo?api.controllerInfo():Promise.resolve(null),openController:()=>$('#controller-1')?.click(),
-    saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),copy:t=>navigator.clipboard.writeText(t),
+    saveFile:(name,text)=>saveGenerated(name==='TorqueCalibration.java'||name.endsWith('.json')?'Calibrate':'TeleOp',name,text),copy:t=>navigator.clipboard.writeText(t),
     values:()=>{const java=chassisCal?.code();if(!java)return null;const name=(project.setups||[]).find(x=>x.id===project.setupId)?.name||'robot';
       return {java,jsonName:`torque-calibration-${name.replace(/[^\w-]+/g,'-').toLowerCase()||'robot'}.json`,json:JSON.stringify({torque:'calibration',setup:name,saved:new Date().toISOString(),drivetrain:project.robot?.drivetrain||'',chassis:chassisCal.values(),mechanisms:project.calibration?.mechs||{},cameras:project.calibration?.lens||{}},null,2)};},
-    sendValues:async(java,target)=>{await putTeleopJava('TorqueCalibration.java',java,target);return CODE_SENT;},
+    sendValues:async(java,target)=>{await putTeleopJava('TorqueCalibration.java',java,target,false,'Calibrate');return CODE_SENT;},
     toSetup:()=>{toSetupParts();if(!stepHidden('mechanisms'))nudgeMechAdd();},taken:name=>opModeTaken(name,null),
     toFiles:()=>{const b=$('#export-teleop-tab-files');b.click();b.focus();},
     // Robot configuration (.xml), the same file as Export → Autonomous → Save to a file's. A MotionModule robot has none.
@@ -7200,7 +7347,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // Replanning after a load can replace the route with an identical copy during an upload.
   const routeStamps=new WeakMap();
   const routeStamp=r=>{if(!r)return 0;if(!routeStamps.has(r))routeStamps.set(r,TU.hash(r));return routeStamps.get(r);};
-  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},competition,box:$('#export-auto'),filesBox:$('#export-auto-files'),guidanceBox:$('#export-auto-guidance'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
+  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},folder:!!window.TorqueWorkspace,temporary:!!window.TorqueTemporary,competition,box:$('#export-auto'),filesBox:$('#export-auto-files'),fileStatus:$('#export-auto-receipt'),guidanceBox:$('#export-auto-guidance'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
     calibrationKey:()=>{const c=project.calibration;return TU.hash([project.setupId,project.setupName,L().id,exportClass(),project.export.packageName,start,project.robot,
       project.sensors.localization,project.timing,project.tuning,project.kinematics,project.mechanisms,c?.mechs,c?.hub?.readout,c?.hub?.hash,c?.hub?.source,c?.hub?.guessed,c?.chassis,c?.electronics?.left,c?.fieldCamera?.setup,info?.tuning,info?.target]);},
     // This robot's routes, and the one in use: picking one here also picks it in Simulate and clears the previous run.
@@ -7221,7 +7368,16 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const out=teamCode(L().route,true),named=(src,kind)=>(new RegExp(`@${kind}\\(name = "((?:\\\\.|[^"\\\\])*)"`).exec(src||'')||[])[1]?.replace(/\\(.)/g,'$1')||'';
       return {files:out.files,name:out.name,source:out.source,pendingActions:out.pendingActions,armActions:out.armActions,omittedActions:out.omittedActions,feedback:out.hardware.localization,opMode:named(out.source,'Autonomous'),checkOpMode:named(out.check?.source,'TeleOp')};},
     // Live readings use the robot's one program slot: they are stopped first.
-    send:async(out,target)=>{if(liveDebug?.running())await liveDebug.stop();
+    send:async(out,target)=>{
+      const robot=project.setupId,layout=L().id;
+      if(liveDebug?.running())await liveDebug.stop();
+      if(window.TorqueWorkspace){
+        if(robot!==project.setupId||layout!==L().id)throw Error('The robot or route changed. Check the code and send again.');
+        await saveGenerated('Autonomous',out.name,out.source,out.files);
+        if(robot!==project.setupId||layout!==L().id||!L().route||L().route.unclear?.length||
+            (project.controller==='motionmodule'?exportText('motionmodule'):teamCode(L().route,true).source)!==out.source)
+          throw Error('The robot or route changed. Check the code and send again.');
+      }
       if(!setupConn||calTargetKey()!==target||exportBusy()||!!setupConn.mm!==(project.controller==='motionmodule'))throw Error('The robot connection changed. Check the connected robot and send again.');
       const host=setupConn.host;robotSending++;
       // MotionModule: the folder goes on and its service restarts with it selected. Starting it stays on MotionModule's own Driver Station, which asks first.
@@ -7249,7 +7405,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     toRun:async()=>{await api.page?.('simulation');selectTab('run');},
     toPlan:async()=>{await api.page?.('simulation');selectTab('plan');setStep('pins');$('#sim-tab-plan').focus();},
     toFiles:()=>{const b=$('#export-auto-tab-files');b.click();b.focus();},
-    saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),copy:t=>navigator.clipboard.writeText(t)}):null;
+    saveFile:(name,text,files)=>saveGenerated('Autonomous',name,text,files),copy:t=>navigator.clipboard.writeText(t)}):null;
   // Calibrate → Field camera (ui/sim-field-camera.js): a camera over the field tracks the robot from AprilTags. Its plan is the
   // route ticked in Export → Autonomous (Make this a Field camera run), or the active one; the run Simulate keeps for it is
   // the active route's last run or background run (runData, bgRunCache), so a route that is not active has none here.
@@ -7264,7 +7420,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const meta={id:l.id,name:l.name,ticked:!!l.fieldCamera,active,version:routeVersion(l.route)};
     const simAt=window.DeckFieldAuto?.simPose?.();if(simAt)return {...meta,start:simAt,samples:null};
     return {...meta,start:l.start||null,samples:samples&&samples.length>2&&samples.at(-1).t-samples[0].t>.5?samples:null};};
-  const saveCameraVideo=native?async({blob,ext,runId,startedAt})=>api.simFile('video-save',{
+  const saveCameraVideo=native&&!temporaryVideo?async({blob,ext,runId,startedAt})=>api.simFile('video-save',{setupId:project.setupId,
     name:'Field camera '+startedAt.slice(0,19).replace(/[^0-9T-]/g,'-')+' '+runId,ext,bytes:new Uint8Array(await blob.arrayBuffer())}):null;
   fieldCam=window.DeckFieldCamera&&$('#cal-fieldcam')?window.DeckFieldCamera.create({box:$('#cal-fieldcam'),saveCameraVideo,native:native?api.fieldCamera||null:null,
     store:{key:()=>JSON.stringify([project.setupId,project.controller,calDemo()]),get:()=>(calDemo()?sampleProject():project).calibration?.fieldCamera||null,
@@ -8198,7 +8354,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(value)reliableNote();
     if(value){if(setupBar&&setupHome)setupHome.before(setupBar);}
     if(active&&!value){glideStop();pointer=null;drag=null;cancelGesture();status('#sim-run-status',runState==='running'?'Simulation closed. The running program was stopped.':'');if(tool==='start')preview={...start};frame=null;info=null;runState='idle';trail=[];draw();}
-    const was=active;active=value;document.body.classList.toggle('sim-workspace',active);if(value&&!project.setupDone){project.setupDone=true;save();}
+    const was=active;active=value;studio?.show(active&&tab==='video');document.body.classList.toggle('sim-workspace',active);if(value&&!project.setupDone){project.setupDone=true;save();}
     if(value&&!was){if(!L().start)tool='start';draw();void load().then(()=>{if(project.view==='3d')void setView('3d');void placeModel();});}
     // Simulate watches the Control Hub too, so Torque Debug runs there by itself (debugAutoTick).
     hubWatch();

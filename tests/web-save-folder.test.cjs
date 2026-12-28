@@ -196,3 +196,49 @@ test('a browser error reaches the student as a plain sentence, never Chrome’s 
   assert.equal(plainError(Error('Torque.json changed outside this tab.'),'x'),'Torque.json changed outside this tab.');
   assert.equal(plainError(Object.assign(Error('Another tab.'),{name:'TorqueFolderChanged'}),'x'),'Another tab.');
 });
+
+test('a folder owns its settings, controller data and appearance files before the UI starts',async()=>{
+  const {preferences,preferenceSeed}=await import('../web/preferences.js');
+  const {appearanceItem}=await import('../web/appearance.js');
+  const {openFolder}=await import('../web/folder.js');
+  const browser=store({'torque-app-colour':'purple','deck-theme':'light','torque-web:keyboard':'2'});
+  const session=store({'torque-app-colour':'orange','deck-theme':'dark','torque-web:keyboard':'1','torque-sim-scene':'forest'});
+  const dir=disk('Team');
+  const font={name:'Trial',data:Uint8Array.of(7,6,5),variable:false};
+  global.window={TorqueTemporary:{storage:session},localStorage:browser};
+  const mount=async folder=>{
+    global.window={TorqueWorkspace:folder,localStorage:browser};
+    await preferences(()=>assert.fail('A folder cannot link a separate preferences file'));
+    return window.TorquePreferenceStorage;
+  };
+  try{
+    await preferences(()=>assert.fail('A temporary session cannot link a preferences file'));
+    assert.equal(window.TorquePreferenceStorage,session);
+    const imported=await appearanceItem('fonts','save',font);
+    session.setItem('torque-font',imported.id);
+    const a=await openFolder(dir,{create:true,seed:preferenceSeed(session)});
+    const prefs=await mount(a);
+    assert.equal(prefs.getItem('torque-app-colour'),'orange');
+    assert.equal(prefs.getItem('torque-font'),imported.id);
+    assert.equal(a.storage.getItem('torque-web:keyboard'),'1');
+    assert.deepEqual(await appearanceItem('fonts','list'),[imported]);
+    prefs.setItem('torque-sim-scene','space');
+    a.storage.setItem('torque-web:keyboard','3');
+    await a.flush();
+    assert.equal(JSON.parse(a.snapshot()).settings['torque-web:preferences']['torque-sim-scene'],'space');
+    assert.equal(browser.getItem('torque-web:keyboard'),'2');
+    assert.equal(browser.getItem('torque-sim-scene'),null);
+    assert.equal(session.getItem('torque-sim-scene'),'forest');
+    const blank=await openFolder(disk('Other'),{create:true});
+    assert.equal((await mount(blank)).getItem('torque-app-colour'),null);
+    assert.equal(blank.storage.getItem('torque-web:keyboard'),null);
+    assert.deepEqual(await appearanceItem('fonts','list'),[]);
+    const reopened=await openFolder(dir,{create:true,seed:{getItem:()=>assert.fail(),prepareAppearance:()=>assert.fail()}});
+    assert.equal((await mount(reopened)).getItem('torque-sim-scene'),'space');
+    assert.equal(reopened.storage.getItem('torque-web:keyboard'),'3');
+    assert.deepEqual(await appearanceItem('fonts','list'),[imported]);
+    await appearanceItem('fonts','remove',imported.id);
+    await reopened.flush();
+    assert.deepEqual(await appearanceItem('fonts','list'),[]);
+  }finally{delete global.window;}
+});

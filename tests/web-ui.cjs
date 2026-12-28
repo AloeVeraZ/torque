@@ -2,6 +2,7 @@
 // Real Chrome, isolated profile, no access to robot devices or hosts. Build before running.
 const {env}=require('./no-robot.cjs');
 const {isolate}=require('./fixtures/web-browser.cjs');
+const {chooseCalibrationDemo}=require('./fixtures/calibration-navigation.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
 const {serve}=require('../tools/web.cjs');
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
@@ -111,11 +112,12 @@ fs.mkdirSync(results,{recursive:true});
     await click('#drive-tab');await click('#manage-robots');await until('#robot-list','Practice robot');
     // The hub opened over USB is saved too, so only the practice robot's row is deleted.
     await page.locator('#robot-list li,#robot-list>*').filter({hasText:'Practice robot'}).locator('.delete').last().click();await click('#robot-setup-tab');
-    // Drive → Connect a MotionModule: the website can't join Wi-Fi, so Automatic says where it looks; Manual asks for an address.
-    await click('#drive-tab');await click('#robot-setup-tab');await click('#sim-setup-step-connect');await click('.setup-connect [data-device=mm]');await click('#rs-conn-mm');await page.locator('#mm-connect').waitFor({state:'visible'});
-    assert.equal(await page.getAttribute('[data-mm-mode=auto]','aria-pressed'),'true');await until('#mm-auto','then on its own hotspot at 10.42.0.1.');
-    await click('[data-mm-mode=manual]');await click('#mm-submit');await until('#mm-error','Enter the controller’s IP address.');
-    await click('#mm-cancel');await page.locator('#mm-connect').waitFor({state:'hidden'});
+    // Setup → Other now uses the inline IP form. Automatic discovery is desktop only.
+    await click('#drive-tab');await click('#robot-setup-tab');await click('#sim-setup-step-connect');await click('.setup-connect [data-device=mm]');
+    assert.equal(await page.isVisible('#rs-conn-mm'),false);
+    await click('#setup-other-connect');await until('#setup-other-error','Enter an IP address');
+    assert.equal(await page.getAttribute('#setup-other-ip','aria-invalid'),'true');
+    await page.fill('#setup-other-ip','127.0.0.1');assert.ok(await page.isHidden('#setup-other-error'));
     await click('#drive-tab');await click('#open-wifi');
     // Connect over Wi-Fi never opens a browser tab: with no robot reachable, Drive stays on its own page and says why.
     await until('#page-status-title','Robot page unavailable');await until('#page-status-message','could not reach the robot at 192.168.43.1');
@@ -124,10 +126,10 @@ fs.mkdirSync(results,{recursive:true});
     await page.locator('#sim-save').waitFor();await shot('setup');
     // Setup → Connect is step 1 of five, with a separate choice of controller that survives switching tabs.
     assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure']);
-    await click('#sim-setup-step-connect');await until('#rs-conn-status','Not connected. Torque works without a robot');
-    assert.equal(await page.isVisible('#rs-conn-mm'),true);
+    await click('#sim-setup-step-connect');await until('#rs-conn-status','Not connected. Connect by USB-C');
+    assert.equal(await page.isVisible('#setup-other-ip'),true);
     await click('.setup-connect [data-device=hub]');
-    assert.equal(await page.isVisible('#rs-conn-usb'),true);await shot('setup-connect');await click('.setup-connect [data-device=mm]');assert.equal(await page.isVisible('#rs-conn-mm'),true);
+    assert.equal(await page.isVisible('#rs-conn-usb'),true);await shot('setup-connect');await click('.setup-connect [data-device=mm]');assert.equal(await page.isVisible('#setup-other-ip'),true);
     await click('#sim-setup-step-robot');
     assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-here]')?.dataset.flow),'robot');
     const file=page.waitForEvent('download');await click('#sim-save');
@@ -153,14 +155,14 @@ fs.mkdirSync(results,{recursive:true});
     }
     await click('#calibrate-tab');await page.locator('#cal-gate').waitFor();
     assert.equal(await page.locator('#cal-imucal [data-fca-problem]').filter({hasText:'Connect the selected robot'}).count(),0);
-    await click('#cal-gate-sim');await page.locator('[data-sample-banner]:visible').first().waitFor();await shot('calibrate');
+    await chooseCalibrationDemo(page);await page.locator('#calibrate-view [data-sample-banner]').waitFor();await shot('calibrate');
     await click('#simulate-tab');
     await until('#sim-plan-status','Route ready');
     await click('[data-tab=run]');await page.selectOption('#sim-speed','4');await click('#sim-run');
     await until('#sim-run-status','Finished in|Practice is over');
     await shot('run');
     await click('#sim-tab-video');await until('#studio-meta','long');await shot('video');
-    await click('#export-tab');await click('#sim-export-formats > summary');await page.locator('#sim-export-pp').waitFor();
+    await click('#export-tab');await click('#export-auto-tab-files');await click('#sim-export-formats > summary');await page.locator('#sim-export-pp').waitFor();
     const route=page.waitForEvent('download');await click('#sim-export-pp');
     const download=await route;assert.match(download.suggestedFilename(),/\.pp$/);assert.ok(fs.statSync(await download.path()).size>50);
     const code=page.waitForEvent('download');await click('#sim-export-onbot');

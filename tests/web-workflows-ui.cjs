@@ -32,6 +32,10 @@ fs.mkdirSync(results,{recursive:true});
     const at=(x,y)=>page.evaluate(([x,y])=>{const g=document.querySelector('#simulation-field'),h=+document.querySelector('.field-floor').getAttribute('height');
       const q=new DOMPoint(x,h-y).matrixTransform(g.getScreenCTM());return [q.x,q.y];},[x,y]);
     const addPin=async(x,y)=>page.mouse.dblclick(...await at(x,y));
+    const dragPin=async(from,to)=>{
+      await page.mouse.move(...await at(...from));await page.mouse.down();
+      await page.mouse.move(...await at(...to),{steps:6});await page.mouse.up();
+    };
     // Simulate's undo, field, routes and runs, in a browser that has never opened Torque.
     async function simulate(ctx){
       await isolate(ctx,url);page=await ctx.newPage();page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
@@ -74,8 +78,8 @@ fs.mkdirSync(results,{recursive:true});
       assert.match(await page.locator('#rt-name-input').evaluate(i=>i.validationMessage),/“Left side” already has this name/);await page.fill('#rt-name-input','Our drive');await click('[data-rt-go]');await until('TeleOp not named',async()=>(await read()).calibration.teleop?.name==='Our drive');
       // Optimize pressed right after an edit it cannot improve leaves the route planned.
       await click('#simulate-tab');await click('#sim-tab-plan');await page.locator('#sim-optimize').evaluate(b=>{const d=b.closest('details');if(d)d.open=true;});
-      const box=axis=>page.locator(`input[id^=path-${axis}-]:not([type=range])`).last();await addPin(30,56);await click('.pose-options');await page.waitForTimeout(2500);await says('#sim-plan-status',/^Route ready/);
-      await box('y').fill('60');await box('y').press('Tab');await box('x').fill('91');await click('#sim-optimize');await says('#sim-plan-status',/whatever its shape/);await planned();assert.match(await page.textContent('#sim-plan-status'),/whatever its shape/);
+      await addPin(30,56);await until('second pin',async()=>(await route()).pins.length===2);await planned();
+      await dragPin([30,56],[91,60]);await click('#sim-optimize');await says('#sim-plan-status',/whatever its shape/);await planned();assert.match(await page.textContent('#sim-plan-status'),/whatever its shape/);
       // The field changes under a route that keeps its name; its obstacles go only after a yes.
       await click('#sim-tab-field');await page.selectOption('#sim-field','empty');await until('empty',async()=>(await route()).field==='empty');assert.equal((await route()).name,'Left side copy');
       await click('#sim-tab-plan');await click('#sim-step-zones');await click('[data-tool=rect]');
@@ -120,14 +124,18 @@ fs.mkdirSync(results,{recursive:true});
       const card=async()=>{await click('#sim-pin-list [data-path="0"] > .sim-path-head .sim-path-pick');await click('.pose-options');},fill=async(s,v)=>{await page.fill(s,v);await page.locator(s).press('Tab');};
       const checks={
         'an open card goes on working after Undo':async()=>{
-          await open({pins:[{x:50,y:72}]});await card();await fill('#path-x-0','70');await until('x',async()=>(await pin()).x===70);await planned();
+          await open({pins:[{x:50,y:72}]});await card();await dragPin([50,72],[70,72]);
+          await until('move pin',async()=>Math.abs((await pin()).x-70)<1);await planned();
           await leave();await page.keyboard.press('Control+z');await until('undo',async()=>(await pin()).x===50);
-          await fill('#path-y-0','60');await until('the end point typed after Undo was lost',async()=>(await pin()).y===60);
+          await fill('#path-note-0','pickup');await until('the note typed after Undo was lost',async()=>(await pin()).path.note==='pickup');
           await fill('#path-power-0','0.3');await until('the power typed after Undo was lost',async()=>(await pin()).path.power===.3);
           assert.equal(await page.inputValue('#path-power-0'),'0.3');
-          // Tab from one box still lands on the next.
-          await page.fill('#path-x-0','80');await page.locator('#path-x-0').press('Tab');assert.match(await page.evaluate(()=>document.activeElement.id),/^path-x-0-slider$|^path-y-0$/);
-          await leave();await page.keyboard.press('Control+z');await until('undo x',async()=>(await pin()).x===50);
+          // The endpoint moves on the field. Custom curve handles still accept exact coordinates.
+          await click('#sim-pin-list [data-value=custom]');
+          await page.fill('#path-c0x-0','34');await page.locator('#path-c0x-0').press('Tab');
+          assert.match(await page.evaluate(()=>document.activeElement.id),/^path-c0x-0-slider$|^path-c0y-0$/);
+          await until('curve handle',async()=>(await pin()).path.controls?.[0].x===34);
+          await leave();await page.keyboard.press('Control+z');await until('undo handle',async()=>(await pin()).path.controls?.[0].x!==34);
           await addPin(95,72);await until('no second pin',async()=>(await route()).pins.length===2);
           await click('#sim-pin-list [data-path="1"] [data-move="-1"]');await until('move earlier',async()=>(await pin(1)).x===50);
           await click('#sim-pin-list [data-path="0"] [data-move="1"]');await until('move later',async()=>(await pin()).x===50);
@@ -221,7 +229,7 @@ fs.mkdirSync(results,{recursive:true});
     }
     await setup('servotest');await click('[data-st=port][data-v="2"]');await click('#st-preset-high');
     assert.match(await page.innerText('#rs-step-servotest'),/port 2/i);await shot('servo');
-    await click('#calibrate-tab');await click('#cal-gate-sim');await click('#cal-robot-chassis');
+    await click('#calibrate-tab');await click('#sim-setup');await click('#sim-setup-list [data-setup-id="preset:startermecanum"]');await click('#cal-robot-chassis');
     await click('[data-fca-rerun=checks]');await visible('[data-fca-detail=checks]');await shot('imu');
     await click('#cal-robot-measurements');await visible('#cal-hardware-tests');await shot('manual');
     await click('#cal-robot-mechanisms');await visible('#cal-mech-pane');await shot('cal-mechanisms');

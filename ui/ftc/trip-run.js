@@ -10,8 +10,8 @@ const SPEED0=125,SPEED_MAX=300,ACCEL=2.2;
 const FLOOR=3,CEIL=-4.2,WALL=6.6,FAR=50,XMAX=4.6,YMIN=-2.6,YMAX=2.3;
 // RACK is junk on the floor (a firewall pillar in the trip), BLOCK a corrupted data block, RING a data ring.
 const RACK=0,DRONE=1,VIRUS=2,BLOCK=3,RING=4;
-const load=k=>{try{return localStorage.getItem(k);}catch{return null;}};
-const save=(k,v)=>{try{localStorage.setItem(k,String(v));}catch{}};
+const load=k=>{try{return (window.TorquePreferenceStorage||localStorage).getItem(k);}catch{return null;}};
+const save=(k,v)=>{try{(window.TorquePreferenceStorage||localStorage).setItem(k,String(v));}catch{}};
 const clamp=(v,a,b)=>v<a?a:v>b?b:v,rnd=(a,b)=>a+Math.random()*(b-a);
 
 // ---- Pixel art: each letter is a colour from COL, '.' shows what is behind. Original designs, one sprite

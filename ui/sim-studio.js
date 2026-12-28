@@ -9,9 +9,11 @@
   // or, after an autonomous on its own, as the transition starts, and stays for the whole transition.
   const BRAND='Torque',END_CARD=2.5;
   const CAMS=[...K.CAMERAS,{id:'top',name:'Top-down',label:'Top-down · whole field',key:'6',color:'#8a94a3',hint:'Looks straight down at the whole field, the way 2D recordings film it.'},{id:'side',name:'Field side',label:'Field side · one steady shot',key:'7',color:'#7fd18b',hint:'A camera on a tripod beside the field, the way teams film a real autonomous. It stays put and turns slowly to keep the robot in the picture.'},{id:'auto',name:'Follow the action',label:'Follow the action · one moving shot',key:'8',color:'#f08fb5',hint:'One camera that moves around the robot without cutting: behind it while it scores, in front while it takes pieces in, and further back while it drives.'},{id:'orbit',name:'Orbit',label:'Orbit · round the field',key:'9',color:'#f0884d',hint:'Sweeps slowly half way round the outside of the field for the whole run, always looking at the robot.'}],CAM=Object.fromEntries(CAMS.map(c=>[c.id,c]));
-  const OVERLAYS={match:'Period, clock & points',velocity:'Speed & what the robot is doing',path:'Field map in the corner',camera:'Camera name',position:'Position & heading',timestamp:'Run time',guides:'Planned path, pins, aim lines and outlines'};
+  const OVERLAYS={match:'Score and match clock',timestamp:'Elapsed run time',camera:'Camera name',velocity:'Speed and activity',position:'Position and heading',path:'Corner map in 3D',guides:'Route, pins and aim lines'};
+  const LOOKS={Clean:[],Match:['match','velocity','path'],Analysis:['match','velocity','path','guides','timestamp','position']};
   const SPEEDS={0.25:'¼× (slow motion)',0.5:'½×',1:'1× (real speed)',1.5:'1.5×',2:'2×',4:'4×'};
-  const SIZES={'1280x720':'1280 × 720 (720p)','1920x1080':'1920 × 1080 (1080p)'},HEAD=96,FONT='Inter, system-ui, "Segoe UI", sans-serif';
+  const SIZES={'1280x720':'720p','1920x1080':'1080p'},HEAD=96,FONT='Inter, system-ui, "Segoe UI", sans-serif';
+  const icon=name=>`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${name}"/></svg>`;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const options=(list,value)=>Object.entries(list).map(([k,v])=>`<option value="${k}"${String(k)===String(value)?' selected':''}>${esc(v)}</option>`).join('');
   const editing=el=>el?.closest?.('input,textarea,select,[contenteditable=true]');
@@ -21,45 +23,56 @@
   const wrapAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 
   // opts: host (the tab panel), camera() resolves with a run-video camera (sim-3d.js, video: true),
-  // save(bytes, ext, name) and saveOriginal() resolve with what happened, discard() drops the recording.
+  // save(bytes, ext, name, setupId) and saveOriginal() resolve with what happened, discard() drops the recording.
   function create(opts){
     const host=opts.host;
     host.innerHTML=`<div class="studio-head">
-        <div class="studio-name"><input id="studio-name" maxlength="80" aria-label="Video name" spellcheck="false"><label class="studio-part" id="studio-part-box" title="Edit the whole match, or only its autonomous or teleop. Each part keeps its own edits." hidden>Part<select id="studio-part"></select></label><span id="studio-meta" class="hint"></span></div>
+        <div class="studio-name"><label for="studio-name">Video name</label><input id="studio-name" maxlength="80" spellcheck="false"><label class="studio-part" id="studio-part-box" title="Edit the whole match or one period. Each keeps its own edits." hidden>Part<select id="studio-part"></select></label><span id="studio-meta" class="hint"></span></div>
         <div class="studio-head-actions">
-          <button type="button" class="secondary" id="studio-undo" title="Undo (Ctrl+Z)">Undo</button><button type="button" class="secondary" id="studio-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
-          <button type="button" class="secondary" id="studio-discard" title="Throw away this recording">Discard</button>
-          <progress id="studio-progress" max="1" value="0" hidden></progress><button type="button" class="primary" id="studio-save" title="Save the video as a file, with any changes made here">Save video…</button></div></div>
+          <button type="button" class="secondary" id="studio-discard" title="Discard the video and its edits">Discard</button>
+          <span class="studio-spacer"></span><span id="studio-output" class="hint" role="status"></span>
+          <progress id="studio-progress" aria-label="Export progress" max="1" value="0" hidden></progress><button type="button" class="primary" id="studio-save" title="Save the video with your edits" disabled>${icon('download-simple')}Save video</button></div></div>
       <div class="studio-body">
         <div class="studio-viewer"><div class="studio-screen" id="studio-screen"><canvas id="studio-canvas" width="960" height="540" aria-label="Video preview"></canvas><p class="studio-loading busy-line" id="studio-loading" aria-busy="true">Getting the cameras ready…</p></div>
           <div class="studio-transport">
             <button type="button" class="secondary" id="studio-start" title="Go to the start (Home)" aria-label="Go to the start"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-skip-back"/></svg></button><button type="button" class="secondary" id="studio-back" title="Back one frame (←, Shift+← one second)" aria-label="Back one frame"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-left"/></svg></button>
             <button type="button" class="secondary" id="studio-play" title="Play or pause (Space)">Play</button>
             <button type="button" class="secondary" id="studio-fwd" title="Forward one frame (→, Shift+→ one second)" aria-label="Forward one frame"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-right"/></svg></button><button type="button" class="secondary" id="studio-end" title="Go to the end (End)" aria-label="Go to the end"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-skip-forward"/></svg></button>
-            <output id="studio-time" class="studio-time"></output><p id="studio-status" class="studio-status hint" role="status"></p></div></div>
+            <output id="studio-time" class="studio-time" title="Minutes, seconds and frames at 30 fps"></output><p id="studio-status" class="studio-status hint" role="status"></p></div></div>
         <aside class="studio-side" aria-label="Video settings">
           <div class="studio-side-tabs" role="tablist" aria-label="Video settings"><button type="button" role="tab" data-sidetab="clip" hidden>Clip</button><button type="button" role="tab" data-sidetab="cameras">Cameras</button><button type="button" role="tab" data-sidetab="look">Overlays</button><button type="button" role="tab" data-sidetab="export">Export</button></div>
+          <div class="studio-pages" id="studio-pages" role="tabpanel">
           <section class="studio-pane studio-clip-pane" data-side="clip" hidden></section>
           <section class="studio-pane" data-side="cameras"></section>
           <section class="studio-pane" data-side="tune" hidden><div id="studio-tune-body"></div></section>
-          <section class="studio-pane" data-side="moments" hidden></section>
           <section class="studio-pane" data-side="look" hidden></section>
-          <section class="studio-pane" data-side="export" hidden></section></aside></div>
+          <section class="studio-pane" data-side="export" hidden></section></div></aside></div>
       <div class="studio-timeline">
         <div class="studio-tools" role="toolbar" aria-label="Edit">
-          <button type="button" class="secondary" data-act="split" title="Cut the clip under the red line in two (S)">Split</button><button type="button" class="secondary" data-act="remove" title="Delete the chosen clip (Delete)">Delete</button>
-          <button type="button" class="secondary" data-act="title" title="Put words on the video at the red line (T)">+ Text</button>
-          <button type="button" class="secondary" id="studio-more" aria-expanded="false" title="Freeze frame, picture in picture and more">More tools</button>
-          <span class="studio-more" id="studio-more-tools" hidden><button type="button" class="secondary" data-act="duplicate" title="Copy the chosen clip (Ctrl+D)">Copy</button><button type="button" class="secondary" data-act="freeze" title="Hold the picture at the red line for 2 seconds (F)">Freeze</button>
-            <button type="button" class="secondary" data-act="pip" title="Show a second camera small in a corner (P)">+ Corner camera</button><span class="studio-sep" aria-hidden="true"></span>
-            <button type="button" class="secondary" data-act="in" title="Save only from the red line (I)">Start here</button><button type="button" class="secondary" data-act="out" title="Save only up to the red line (O)">End here</button><button type="button" class="secondary" data-act="clear-range" title="Save the whole video">Whole video</button></span>
-          <span class="studio-spacer" aria-hidden="true"></span>
+          <div class="studio-tool-group" role="group" aria-label="History">
+            <button type="button" class="secondary" id="studio-undo" title="Undo (Ctrl+Z)">Undo</button><button type="button" class="secondary" id="studio-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+          </div>
+          <div class="studio-tool-group" role="group" aria-label="Edit clips">
+            <button type="button" class="secondary" data-act="split" title="Split at the red line (S)">Split</button>
+            <button type="button" class="secondary" data-act="freeze" title="Hold the frame for 2 seconds (F)">Freeze</button>
+            <button type="button" class="secondary" data-act="duplicate" aria-label="Copy clip" title="Copy the selected clips (Ctrl+D)">${icon('copy')}</button>
+            <button type="button" class="secondary" data-act="remove" aria-label="Delete clip" title="Delete the selected clips (Shift+Delete closes the gap)">${icon('trash')}</button>
+          </div>
+          <div class="studio-tool-group" role="group" aria-label="Add at the red line">
+            <button type="button" class="secondary" data-act="title" title="Add text at the red line (T)">${icon('plus')}Text</button>
+            <button type="button" class="secondary" data-act="pip" title="Add a second camera in the corner (P)">${icon('plus')}Corner camera</button>
+          </div>
+          <select id="studio-moment" aria-label="Jump to a moment"></select>
           <span class="studio-zoom"><button type="button" class="secondary" data-act="zoom-out" title="Zoom out (Ctrl+wheel)" aria-label="Zoom out"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-minus"/></svg></button><button type="button" class="secondary" data-act="fit" title="Fit the whole video">Fit</button><button type="button" class="secondary" data-act="zoom-in" title="Zoom in (Ctrl+wheel)" aria-label="Zoom in"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-plus"/></svg></button></span></div>
         <div class="studio-scroll" id="studio-scroll"><div class="studio-tracks" id="studio-tracks"></div></div></div>`;
     const $=s=>host.querySelector(s),$$=s=>[...host.querySelectorAll(s)];
     const canvas=$('#studio-canvas'),pctx=canvas.getContext('2d'),scroll=$('#studio-scroll'),tracks=$('#studio-tracks'),screen=$('#studio-screen');
-    const pane=k=>$(`[data-side="${k}"]`);for(const b of $$('[data-sidetab]'))b.onclick=()=>showSide(b.dataset.sidetab);
-    let take=null,editor=null,paths={},pathKeys={},trail=null,events=[],selected=new Set(),t=0,playing=false,pps=40,cam=null,shown=false,exporting=null,side='cameras',lastTick=0,lastPaint=0,raf=0,drawQueued=false,formats=null,formatKey='',discardArmed=0,focusSnap=null;
+    const pane=k=>$(`[data-side="${k}"]`);
+    for(const b of $$('[data-sidetab]')){
+      b.id='studio-tab-'+b.dataset.sidetab;b.setAttribute('aria-controls','studio-pages');
+      b.onclick=()=>showSide(b.dataset.sidetab);
+    }
+    let take=null,editor=null,paths={},pathKeys={},trail=null,events=[],moments=[],selected=new Set(),t=0,playing=false,pps=40,cam=null,shown=false,exporting=null,lastTick=0,lastPaint=0,raf=0,drawQueued=false,discardArmed=0,focusSnap=null;
     const lanes=E.TRACKS.filter(x=>x.kind!=='audio'),NAMES={T1:'Text',V2:'Corner',V1:'Camera'};
     const say=text=>{$('#studio-status').textContent=text||'';};
     const duration=()=>editor?Math.max(E.MIN,E.duration(editor.doc)):0;
@@ -158,7 +171,7 @@
     // The edit's picture at edit time `time`, drawn into ctx (W×H): the video tracks bottom to top, the overlays,
     // fades and dips to black, then the titles.
     function paint(ctx,W,H,time,steady=false){
-      const doc=editor.doc,r=E.resolve(doc,time);ctx.save();ctx.globalAlpha=1;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+      const doc=editor.doc,r=E.resolve(doc,Math.min(time,duration()-1e-4));ctx.save();ctx.globalAlpha=1;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
       let lead=null;if(cam)cam.size(W,H);
       let crash=null;
       for(const l of r.layers){if(!cam)break;const {f,i}=frameAt(l.source),shot={rect:[0,0,W,H]},focus=!l.pip&&l.clip.focus,k=focus?(steady?1:E.crashZoom(l.clip,time)):0;
@@ -172,7 +185,12 @@
       if(r.black>0){ctx.fillStyle=`rgb(0 0 0 / ${clamp(r.black,0,1)})`;ctx.fillRect(0,0,W,H);}
       for(const ti of r.titles)drawTitle(ctx,W,H,ti.clip,ti.alpha);
       // The end card: over the last END_CARD seconds, and for the whole transition that follows an autonomous on its own.
-      const left=E.exportRange(doc).out-time,pr=lead?.f?.practice,hold=pr?.mode==='autonomous'&&(pr.phase==='transition'||pr.phase==='finished')?(pr.phase==='finished'?1:clamp(pr.elapsed/.6,0,1)):0,card=Math.max(hold,left<END_CARD?clamp((END_CARD-left)/.6,0,1):0);if(doc.endCard!==false&&card>0)drawEndCard(ctx,W,H,card);
+      const range=E.exportRange(doc),left=range.out-time,pr=lead?.f?.practice;
+      // Keep a short highlight visible. A custom out point also ends the card,
+      // so scrubbing beyond the marked section still shows the rest of the run.
+      const span=Math.min(END_CARD,(range.out-range.in)/4);
+      const hold=!doc.range&&pr?.mode==='autonomous'&&(pr.phase==='transition'||pr.phase==='finished')?(pr.phase==='finished'?1:clamp(pr.elapsed/.6,0,1)):0;
+      const card=Math.max(hold,left>=0&&left<span?clamp((span-left)/.6,0,1):0);if(doc.endCard!==false&&card>0)drawEndCard(ctx,W,H,card);
       ctx.restore();
     }
     // The end card: "Edited with", the app's icon beside its name (the icon in its light form, on the dark card), and
@@ -193,13 +211,14 @@
     const body=$('.studio-body'),transportBar=$('.studio-transport');
     // Changing the grid also resizes the preview. Apply both together after the
     // observer finishes so rotating a tablet doesn't start a resize loop.
-    let sizing=false;
+    let sizing=false,fitted=true;
     const previewSize=new ResizeObserver(()=>{
       if(sizing)return;
       sizing=true;
       requestAnimationFrame(()=>{
         sizing=false;
-        if(!body.clientWidth)return;
+        if(!screen.clientWidth)return;
+        if(fitted&&scroll.clientWidth!==lastFitWidth)fitZoom();
         const h=body.clientHeight-transportBar.offsetHeight-6;
         const width=Math.max(320,Math.min(body.clientWidth-312,h*16/9));
         const columns=innerWidth<=900?'':`${Math.floor(width)}px minmax(300px,1fr)`;
@@ -210,17 +229,23 @@
     });
     previewSize.observe(body);
     previewSize.observe(screen);
+    previewSize.observe(scroll);
 
     // ------------------------------------------------------------ playing
-    function setTime(next,{follow=true}={}){t=clamp(next,0,duration());clock();playhead(follow);requestDraw();if(side==='cameras')cameraMarks();}
+    function setTime(next,{follow=true}={}){t=clamp(next,0,duration());clock();playhead(follow);requestDraw();if(sideTab==='cameras')cameraMarks();}
     function clock(){$('#studio-time').textContent=`${E.timecode(t)} / ${E.timecode(duration())}`;}
-    function play(){if(playing||!take)return;const end=editor.doc.range?E.exportRange(editor.doc).out:duration();if(t>=end-1e-3)t=editor.doc.range?E.exportRange(editor.doc).in:0;playing=true;lastTick=performance.now();transport();raf=requestAnimationFrame(tick);}
-    function pause(){if(!playing)return;playing=false;cancelAnimationFrame(raf);transport();requestDraw();if(side==='cameras')cameraMarks();}
+    function play(){if(playing||!take)return;const r=E.exportRange(editor.doc);if(t<r.in||t>=r.out-1e-3)t=r.in;playing=true;lastTick=performance.now();transport();raf=requestAnimationFrame(tick);}
+    function pause(){if(!playing)return;playing=false;cancelAnimationFrame(raf);transport();requestDraw();if(sideTab==='cameras')cameraMarks();}
     // Playing draws at most 30 pictures a second: the same rate as the export, and half the work of every frame.
     function tick(now){
       if(!playing)return;t+=(now-lastTick)/1000;lastTick=now;const end=editor.doc.range?E.exportRange(editor.doc).out:duration();
       if(t>=end){t=end;playing=false;transport();}
-      clock();playhead(true);if(now-lastPaint>=31||!playing)drawNow();if(playing)raf=requestAnimationFrame(tick);
+      clock();playhead(true);
+      if(now-lastPaint>=31||!playing){
+        drawNow();
+        if(sideTab==='cameras'&&(E.at(editor.doc,'V1',t)?.camera||'')!==$('#studio-tune-body').dataset.cam)cameraMarks();
+      }
+      if(playing)raf=requestAnimationFrame(tick);
     }
     function transport(){$('#studio-play').textContent=playing?'Pause':'Play';$('#studio-play').setAttribute('aria-pressed',String(playing));}
 
@@ -234,35 +259,42 @@
       return c.freeze?`${cam}, freeze`:`${cam}${c.speed!==1?`, ${c.speed}×`:''}${c.pip?', corner':''}`;
     }
     function timeline(){
-      if(!editor)return;const doc=editor.doc,D=Math.max(duration(),take.duration)+3,width=Math.ceil(D*pps),step=rulerStep();
+      if(!editor)return;const doc=editor.doc,D=duration(),width=Math.ceil(D*pps)+16,step=rulerStep();
       tracks.style.width=`${HEAD+width}px`;tracks.style.setProperty('--pps',pps);
       const ticks=[];for(let s=0;s<=D;s+=step)ticks.push(`<span class="studio-tick${Math.abs(s/(step*2)-Math.round(s/(step*2)))<1e-6?' major':''}" data-css="left:${(s*pps).toFixed(1)}px">${Math.abs(s/(step*2)-Math.round(s/(step*2)))<1e-6?E.timecode(s).replace(/\.\d+$/,''):''}</span>`);
-      const range=doc.range?`<span class="studio-range" data-css="left:${(doc.range.in*pps).toFixed(1)}px;width:${((doc.range.out-doc.range.in)*pps).toFixed(1)}px" title="Exported part"></span>`:'';
+      const r=E.exportRange(doc);
+      const range=doc.range?`<span class="studio-range" data-css="left:${(r.in*pps).toFixed(1)}px;width:${((r.out-r.in)*pps).toFixed(1)}px" title="Export from ${E.timecode(r.in)} to ${E.timecode(r.out)}"></span>`:'';
       const rows=lanes.filter(track=>track.id!=='V2'||E.onTrack(doc,'V2').length).map(track=>{const tr=doc.tracks.find(x=>x.id===track.id),clips=E.onTrack(doc,track.id).map(c=>{const x=c.start*pps,w=Math.max(3,E.len(c)*pps);
           const color=c.kind==='text'?'#d9cfb8':c.focus?E.CRASH_COLOR:CAM[c.camera]?.color||'#888',fx=c.kind==='video'&&c.transition!=='cut'?`<span class="studio-fx" title="${esc(E.TRANSITIONS[c.transition])}"></span>`:'';
           return `<div class="studio-clip${selected.has(c.id)?' selected':''}${c.kind==='text'?' text':''}" data-id="${c.id}" data-css="left:${x.toFixed(1)}px;width:${w.toFixed(1)}px;--c:${color}" title="${esc(clipLabel(c))} · ${E.timecode(c.start)} to ${E.timecode(E.end(c))}">${fx}<span class="studio-trim l" aria-hidden="true"></span><span class="studio-clip-name">${esc(clipLabel(c))}</span><span class="studio-trim r" aria-hidden="true"></span></div>`;}).join('');
         return `<div class="studio-row${tr.hidden?' off':''}" data-track="${track.id}"><div class="studio-headcell"><span>${NAMES[track.id]}</span></div><div class="studio-lane" data-lane="${track.id}">${clips}</div></div>`;}).join('');
       const marks=doc.markers.map(m=>`<span class="studio-mark" data-css="left:${(m.t*pps).toFixed(1)}px;--c:${m.color}" title="${esc(m.label)} · ${E.timecode(m.t)}"></span>`).join('');
-      tracks.innerHTML=`<div class="studio-row studio-ruler-row"><div class="studio-headcell studio-corner">${E.timecode(duration())}</div><div class="studio-ruler" title="Click or drag to move the red line">${range}${ticks.join('')}${marks}</div></div>${rows}<div class="studio-playhead" id="studio-playhead" aria-hidden="true"></div>`;css(tracks);
+      tracks.innerHTML=`<div class="studio-row studio-ruler-row"><div class="studio-headcell studio-corner">Timeline</div><div class="studio-ruler" title="Click or drag to move the red line">${range}${ticks.join('')}${marks}</div></div>${rows}<div class="studio-playhead" id="studio-playhead" aria-hidden="true"></div>`;css(tracks);
       playhead(false);
     }
     function playhead(follow){
       const p=$('#studio-playhead');if(!p)return;const x=HEAD+t*pps;p.style.transform=`translateX(${x.toFixed(1)}px)`;
       if(follow){const view=scroll.scrollLeft,w=scroll.clientWidth;if(x<view+HEAD||x>view+w-24)scroll.scrollLeft=Math.max(0,x-HEAD-w*.2);}
     }
-    function fitZoom(){if(!take)return;pps=clamp((scroll.clientWidth-HEAD-24)/Math.max(1,duration()+.5),4,400);timeline();}
-    function zoom(k,anchor){const at=anchor??t,x=HEAD+at*pps-scroll.scrollLeft;pps=clamp(pps*k,4,400);timeline();scroll.scrollLeft=Math.max(0,HEAD+at*pps-x);}
+    let lastFitWidth=0;
+    function fitZoom(){
+      if(!take||!scroll.clientWidth)return;
+      fitted=true;lastFitWidth=scroll.clientWidth;
+      pps=clamp((lastFitWidth-HEAD-24)/Math.max(1,duration()+.5),.1,400);timeline();scroll.scrollLeft=0;
+    }
+    function zoom(k,anchor){fitted=false;const at=anchor??t,x=HEAD+at*pps-scroll.scrollLeft;pps=clamp(pps*k,.1,400);timeline();scroll.scrollLeft=Math.max(0,HEAD+at*pps-x);}
     // Snapping: clip edges, the playhead and the run's moments pull a dragged time to them within 8 pixels.
     function snap(time,skip){
-      const near=[0,t,...events.map(e=>e.t)];for(const c of editor.doc.clips)if(!skip.includes(c.id))near.push(c.start,E.end(c));
+      const near=[0,t,...moments.map(e=>e.t)];for(const c of editor.doc.clips)if(!skip.includes(c.id))near.push(c.start,E.end(c));
       let best=time,d=8/pps;for(const s of near)if(Math.abs(s-time)<d){d=Math.abs(s-time);best=s;}return best;
     }
     function laneAt(y){for(const lane of $$('.studio-lane')){const r=lane.getBoundingClientRect();if(y>=r.top&&y<=r.bottom)return lane.dataset.lane;}return null;}
     tracks.addEventListener('pointerdown',e=>{
       if(!editor||e.button!==0||exporting)return;
+      pause();
       const clipEl=e.target.closest('.studio-clip'),onRuler=!!e.target.closest('.studio-ruler'),lane=e.target.closest('.studio-lane');
       if(!clipEl){if(!onRuler&&!lane)return;if(lane&&!onRuler&&selected.size){selected.clear();refresh();}
-        pause();tracks.setPointerCapture?.(e.pointerId);const go=ev=>setTime(xTime(ev.clientX),{follow:false});go(e);
+        tracks.setPointerCapture?.(e.pointerId);const go=ev=>setTime(xTime(ev.clientX),{follow:false});go(e);
         const up=()=>{tracks.removeEventListener('pointermove',go);tracks.removeEventListener('pointerup',up);tracks.removeEventListener('pointercancel',up);};
         tracks.addEventListener('pointermove',go);tracks.addEventListener('pointerup',up);tracks.addEventListener('pointercancel',up);return;}
       e.preventDefault();const id=clipEl.dataset.id,edge=e.target.classList.contains('l')?'start':e.target.classList.contains('r')?'end':null;
@@ -293,8 +325,16 @@
       else if(name==='title'){const id=editor.change('Add title',d=>E.ops.add(d,E.textClip({track:'T1',start:t,dur:3,text:editor.doc.name||'Title',sub:'',style:'title'})));selected=new Set([id]);showSide('clip');refresh();$('[data-field=text]')?.focus();}
       else if(name==='pip'){const len=Math.min(4,Math.max(E.MIN,take.duration-t)),camera=E.at(doc,'V1',t)?.camera==='turret'?'intake':'turret',src=clamp(E.at(doc,'V1',t)?E.sourceAt(E.at(doc,'V1',t),t):t,0,take.duration-len);
         const id=editor.change('Add picture in picture',d=>E.ops.add(d,E.videoClip({track:'V2',start:t,in:src,out:src+len,camera,pip:true})));selected=new Set([id]);showSide('clip');refresh();}
-      else if(name==='in'||name==='out'){editor.change(name==='in'?'Set In':'Set Out',d=>{const r=d.range||{in:0,out:duration()};if(name==='in')r.in=Math.min(t,r.out-E.MIN);else r.out=Math.max(t,r.in+E.MIN);d.range=r.out-r.in>=E.MIN?r:null;});}
-      else if(name==='clear-range')editor.change('Clear in/out',d=>{d.range=null;});
+      else if(name==='in'||name==='out'){
+        pause();
+        editor.change(name==='in'?'Set export start':'Set export end',d=>{
+          const r=E.exportRange(d);
+          if(name==='in')r.in=Math.max(0,Math.min(t,r.out-E.MIN));
+          else r.out=Math.min(duration(),Math.max(t,r.in+E.MIN));
+          d.range=r;
+        });
+        showSide('export');
+      }
       else if(name==='zoom-in')zoom(1.4);else if(name==='zoom-out')zoom(1/1.4);else if(name==='fit')fitZoom();
     }
     for(const b of $$('[data-act]'))b.onclick=e=>act(b.dataset.act,e.shiftKey);
@@ -306,34 +346,49 @@
       selected=new Set([...selected].filter(id=>editor.doc.clips.some(c=>c.id===id)));
       if(t>duration())t=duration();refresh();requestDraw();
     }
-    function refresh(){timeline();clock();buttons();clipPane();cameraMarks();lookPane();void exportPane();sideTabs();}
+    function refresh(){
+      if(document.activeElement!==$('#studio-name'))$('#studio-name').value=editor.doc.name;
+      timeline();clock();buttons();clipPane();cameraMarks();lookPane();exportPane();updateMoments();sideTabs();
+    }
     function buttons(){
       const u=$('#studio-undo'),r=$('#studio-redo');u.disabled=!editor?.canUndo||!!exporting;r.disabled=!editor?.canRedo||!!exporting;
       u.title=editor?.canUndo?`Undo ${editor.nextUndo()} (Ctrl+Z)`:'Nothing to undo';r.title=editor?.canRedo?`Redo ${editor.nextRedo()} (Ctrl+Shift+Z)`:'Nothing to redo';
-      for(const b of $$('[data-act=remove],[data-act=duplicate]'))b.disabled=!selected.size||!!exporting;$('[data-act=clear-range]').disabled=!editor?.doc.range||!!exporting;
-      for(const b of $$('.studio-tools button,.studio-transport button,.studio-head-actions button'))if(!['studio-undo','studio-redo','studio-save'].includes(b.id)&&!['remove','duplicate','clear-range'].includes(b.dataset.act))b.disabled=!!exporting;
+      for(const b of $$('[data-act=remove],[data-act=duplicate]'))b.disabled=!selected.size||!!exporting;
+      for(const area of $$('.studio-tools,.studio-transport,.studio-pages,.studio-name,.studio-scroll'))area.inert=!!exporting;
+      $('#studio-discard').disabled=!!exporting;
     }
     $('#studio-undo').onclick=()=>{const l=editor?.undo();if(l)say(`Undid ${l.toLowerCase()}.`);};
     $('#studio-redo').onclick=()=>{const l=editor?.redo();if(l)say(`Redid ${l.toLowerCase()}.`);};
     $('#studio-play').onclick=()=>playing?pause():play();
     $('#studio-start').onclick=()=>{pause();setTime(0);};$('#studio-end').onclick=()=>{pause();setTime(duration());};
     $('#studio-back').onclick=e=>{pause();setTime(t-(e.shiftKey?1:1/30));};$('#studio-fwd').onclick=e=>{pause();setTime(t+(e.shiftKey?1:1/30));};
-    $('#studio-name').onchange=e=>{const v=e.target.value.trim().slice(0,80)||'Run video';editor?.change('Rename',d=>{d.name=v;});};
+    $('#studio-name').onchange=e=>{const v=e.target.value.trim().slice(0,80)||'Run video';e.target.value=v;editor?.change('Rename',d=>{d.name=v;});};
     $('#studio-save').onclick=()=>exporting?exporting.abort():void exportVideo();
-    $('#studio-more').onclick=()=>{const box=$('#studio-more-tools'),open=box.hidden;box.hidden=!open;$('#studio-more').setAttribute('aria-expanded',String(open));$('#studio-more').textContent=open?'Fewer tools':'More tools';};
     $('#studio-discard').onclick=()=>{const b=$('#studio-discard');if(Date.now()-discardArmed>4000){discardArmed=Date.now();b.textContent='Click again to discard';b.classList.add('danger');setTimeout(()=>{b.textContent='Discard';b.classList.remove('danger');},4000);return;}
       discardArmed=0;b.textContent='Discard';b.classList.remove('danger');clear();opts.discard();};
 
     // ------------------------------------------------------------ side panes
-    // Brings one part of the side column into view (opening its fold).
-    // The side panel's tab: Clip while a clip is selected (it opens when one is picked), else what the team chose.
+    // Keep event jumps on the same clock as the edited clips, even after
+    // inserting a freeze, changing speed, or deleting a section of the run.
+    const moment=$('#studio-moment');
+    function updateMoments(){
+      const doc=editor.doc;
+      moments=events.map(e=>({label:e.label,t:e.kind==='end'?duration():E.editTimeOf(doc,e.t)})).filter(e=>e.t!==null);
+      for(const c of doc.clips)if(c.focus)moments.push({t:c.start,label:`Contact with ${c.focus.label}`});
+      moments.sort((a,b)=>a.t-b.t);
+      moment.innerHTML=`<option value="">Jump to moment</option>${moments.map(e=>`<option value="${e.t}">${E.timecode(e.t)} · ${esc(e.label)}</option>`).join('')}`;
+    }
+    moment.onchange=()=>{if(moment.value==='')return;pause();setTime(+moment.value);moment.value='';};
+
+    // Tabs stay put when the contents scroll. Clip opens on a fresh selection.
     let sideTab='cameras',sideSel='';
     function sideTabs(){const sel=editor&&one()?[...selected].join():'';if(sel&&sel!==sideSel)sideTab='clip';sideSel=sel;if(sideTab==='clip'&&!sel)sideTab='cameras';
-      for(const b of $$('[data-sidetab]')){const k=b.dataset.sidetab;if(k==='clip')b.hidden=!sel;b.setAttribute('aria-selected',String(k===sideTab));}
-      // Three tabs (and Clip while one is chosen): Cameras also holds each camera's adjustments, Overlays the moments.
-      const HOLDS={clip:['clip'],cameras:['cameras','tune'],look:['look','moments'],export:['export']};
-      for(const k of ['clip','cameras','tune','moments','look','export'])pane(k).hidden=!HOLDS[sideTab]?.includes(k);}
-    function showSide(k){if(k==='clip')clipPane();sideTab=k==='tune'?'cameras':k==='moments'?'look':k;sideTabs();}
+      for(const b of $$('[data-sidetab]')){const k=b.dataset.sidetab;if(k==='clip')b.hidden=!sel;b.setAttribute('aria-selected',String(k===sideTab));b.tabIndex=k===sideTab?0:-1;}
+      const pages=$('.studio-pages');
+      if(pages.dataset.tab!==sideTab){pages.dataset.tab=sideTab;pages.setAttribute('aria-labelledby','studio-tab-'+sideTab);pages.scrollTop=0;}
+      for(const k of ['clip','cameras','tune','look','export'])pane(k).hidden=k!==sideTab&&(k!=='tune'||sideTab!=='cameras'||!$('#studio-tune-body [data-tune]'));
+    }
+    function showSide(k){if(k==='clip')clipPane();if(k==='cameras')cameraMarks();sideTab=k;sideTabs();}
     // Replacing the Camera row puts the contact replays back where the run touched something.
     function recrash(d){d.markers=d.markers.filter(m=>m.color!==E.CRASH_COLOR);E.addCrashes(d,take.crashes);}
     function camerasPane(){
@@ -343,13 +398,9 @@
         <p class="hint studio-cam-hint" id="studio-cam-hint"></p>
         <div class="studio-row-buttons"><button type="button" class="secondary" id="studio-autocut" title="Cuts between the robot's cameras by what it is doing: the turret while it shoots, the intake while it collects, the chase camera while it drives">Pick cameras for me</button><button type="button" class="secondary" id="studio-onecam" title="Go back to one camera for the whole video">Start over</button></div>
         <div class="studio-motion"><label class="studio-check"><input type="checkbox" id="studio-reduce-motion"> Reduce motion</label>
-        <p class="hint">The preview holds each moving camera still and cuts to a new spot when the robot moves on, and contact replays cut in instead of zooming. The saved video keeps every camera move. The same setting is in the three-dot menu.</p></div>
+        <p class="hint">Use steady shots in the preview. Saved videos keep the camera moves.</p></div>
 `;
-      // What happened in the run, as one list to pick from: the video jumps there.
-      const moments=[...editor.doc.clips.filter(c=>c.focus).map(c=>({t:c.start,label:`Contact with ${c.focus.label} (replay)`})),...events].sort((a,b)=>a.t-b.t);
-      pane('moments').innerHTML=moments.length?`<label>Jump to a moment<select id="studio-moment"><option value="">Choose what happened…</option>${moments.map(e=>`<option value="${e.t}">${E.timecode(e.t)} · ${esc(e.label)}</option>`).join('')}</select></label>`:'<p class="hint">Nothing stood out in this run.</p>';css(pane('moments'));
       css(p);for(const b of p.querySelectorAll('[data-cam]'))b.onclick=()=>cutTo(b.dataset.cam);
-      const moment=pane('moments').querySelector('#studio-moment');if(moment)moment.onchange=()=>{if(moment.value==='')return;pause();setTime(+moment.value);};
       p.querySelector('#studio-autocut').onclick=()=>{const clips=E.autoCut(take.frames,{duration:take.duration,cuts:true});if(!clips.length)return say('This run is too short to cut.');editor.change('Pick cameras',d=>{E.ops.replaceTrack(d,'V1',clips);recrash(d);});selected.clear();refresh();{const used=[...new Set(clips.map(c=>CAM[c.camera]?.name||c.camera))];say(clips.length>1?`${clips.length} shots across ${used.length} cameras (${used.join(', ')}), switching with what the robot does. Press Play to watch, or Undo to go back.`:'Nothing in this run needed a second camera, so it stays one shot. Press Undo to go back.');}};
       p.querySelector('#studio-onecam').onclick=()=>{const camera=take.view==='2d'?'top':'side';editor.change('Start over',d=>{E.ops.replaceTrack(d,'V1',[E.videoClip({start:0,in:0,out:take.duration,camera})]);recrash(d);});selected.clear();refresh();say('Back to one camera for the whole video.');};
       const motion=p.querySelector('#studio-reduce-motion');motion.checked=steadyOn();motion.onchange=()=>window.DeckMotion?.set(motion.checked);
@@ -363,7 +414,9 @@
       for(const b of p.querySelectorAll('[data-cam]'))b.setAttribute('aria-pressed',String(b.dataset.cam===id));
       const hint=p.querySelector('#studio-cam-hint');if(hint)hint.textContent=id?`Showing now: ${CAM[id].label}. ${CAM[id].hint}`:'Nothing on the Camera row at the red line.';
       const body=$('#studio-tune-body');if(!body)return;const key=id||'';if(body.dataset.cam===key&&!body.dataset.stale)return;body.dataset.cam=key;delete body.dataset.stale;
-      if(!id||id==='main'||id==='top'||id==='side'||id==='auto'||id==='orbit'){body.innerHTML=`<p class="hint">${id?`${CAM[id].name} has no settings to change.`:'Move the red line over a clip.'}</p>`;return;}
+      const tunable=K.CAMERAS.some(c=>c.id===id&&c.modes);
+      pane('tune').hidden=!tunable||sideTab!=='cameras';
+      if(!tunable){body.replaceChildren();return;}
       const s=K.settings(editor.doc.cameras)[id],modes=K.CAMERAS.find(x=>x.id===id).modes||{};
       const slider=(k,label,min,max,step,unit='')=>`<label>${label} <output>${s[k]}${unit}</output><input type="range" data-tune="${k}" min="${min}" max="${max}" step="${step}" value="${s[k]}"></label>`;
       body.innerHTML=`<label>Mode<select data-tune="mode">${options(modes,s.mode)}</select></label>${slider('distance','Distance',.5,2.5,.05,'×')}${slider('height','Height',.3,3,.05,'×')}${slider('swing','Swing round',-90,90,1,'°')}${slider('fov','Field of view',25,90,1,'°')}<button type="button" class="text-button" data-tune-reset>Reset to the default</button>`;
@@ -397,50 +450,157 @@
         else input.onchange=()=>{editor.change('Change clip',apply);};}
     }
     function lookPane(){
-      const p=pane('look');if(!editor){p.innerHTML='';return;}const o=editor.doc.overlays;
-      p.innerHTML=`<p class="hint">Pick what to show on top of the picture. To add your own words, use + Text.</p>${Object.entries(OVERLAYS).map(([k,v])=>`<label class="studio-check"><input type="checkbox" data-overlay="${k}"${o[k]?' checked':''}> ${esc(v)}</label>`).join('')}<div class="button-row"><button type="button" class="secondary" id="studio-end-card">${editor.doc.endCard===false?'Add “Edited with Torque” at the end':'Remove “Edited with Torque” at the end'}</button></div>`;
-      p.querySelector('#studio-end-card').onclick=()=>{const on=editor.doc.endCard===false;editor.change(on?'Add end card':'Remove end card',d=>{d.endCard=on;});lookPane();requestDraw();};
-      for(const input of p.querySelectorAll('[data-overlay]'))input.onchange=()=>editor.change(input.checked?'Show overlay':'Hide overlay',d=>{d.overlays[input.dataset.overlay]=input.checked;});
+      const p=pane('look'),o=editor.doc.overlays;
+      if(!p.firstElementChild){
+        const group=(title,keys)=>`<section class="studio-options"><h4 class="studio-sub">${title}</h4>
+          ${keys.map(k=>`<label class="studio-check"><input type="checkbox" data-overlay="${k}">${OVERLAYS[k]}</label>`).join('')}</section>`;
+        p.innerHTML=`<div class="segmented studio-looks" role="group" aria-label="Overlay presets">
+            ${Object.keys(LOOKS).map(name=>`<button type="button" data-look="${name}">${name}</button>`).join('')}
+          </div>
+          <div class="studio-option-groups">
+            ${group('Match details',['match','timestamp','camera'])}
+            ${group('Robot and field',['velocity','position','path','guides'])}
+          </div>
+          <label class="studio-check studio-credit"><input type="checkbox" id="studio-end-card">End with “Edited with Torque”</label>`;
+        for(const b of p.querySelectorAll('[data-look]'))b.onclick=()=>editor.change('Apply overlay preset',d=>{
+          for(const k of Object.keys(OVERLAYS))d.overlays[k]=LOOKS[b.dataset.look].includes(k);
+        });
+        for(const input of p.querySelectorAll('[data-overlay]'))input.onchange=()=>editor.change(input.checked?'Show overlay':'Hide overlay',d=>{d.overlays[input.dataset.overlay]=input.checked;});
+        $('#studio-end-card').onchange=e=>editor.change(e.target.checked?'Add end card':'Remove end card',d=>{d.endCard=e.target.checked;});
+      }
+      for(const b of p.querySelectorAll('[data-look]')){
+        const match=Object.keys(OVERLAYS).every(k=>!!o[k]===LOOKS[b.dataset.look].includes(k));
+        b.setAttribute('aria-pressed',String(match));
+      }
+      for(const input of p.querySelectorAll('[data-overlay]'))input.checked=!!o[input.dataset.overlay];
+      $('#studio-end-card').checked=editor.doc.endCard!==false;
     }
 
     // ------------------------------------------------------------ export
-    const exportSettings={size:'1280x720',fps:30,part:'all',format:0};
-    async function probe(){const [w,h]=exportSettings.size.split('x').map(Number),key=`${w}x${h}@${exportSettings.fps}`;if(formatKey===key&&formats)return formats;formatKey=key;formats=null;
-      try{formats=await N.probe({width:w,height:h,fps:exportSettings.fps});}catch{formats={video:[],webcodecs:false};}return formats;}
-    const formatName=f=>f.container==='mp4'?'MP4 (H.264): plays everywhere':f.codec==='vp9'?'WebM (VP9)':'WebM (VP8)';
-    async function exportPane(){
-      const p=pane('export');if(!editor){p.innerHTML='';return;}if(exporting)return;const r=E.exportRange(editor.doc),hasRange=!!editor.doc.range;if(!hasRange)exportSettings.part='all';
-      const span=exportSettings.part==='range'?r.out-r.in:duration();
-      p.innerHTML=`<p class="hint">A ${span.toFixed(1)} s video takes a few seconds to save.</p>
-        <label>Size<select data-exp="size">${options(SIZES,exportSettings.size)}</select></label><label>Frame rate<select data-exp="fps">${options({30:'30 per second',60:'60 per second (smoother, twice as long to export)'},exportSettings.fps)}</select></label>
-        <label>Format<select data-exp="format" id="studio-format"><option>Checking what this computer can encode…</option></select></label>
-        <label>Part<select data-exp="part">${options({all:'The whole video',...(hasRange?{range:`Only ${E.timecode(r.in)} to ${E.timecode(r.out)}`}:{})},exportSettings.part)}</select></label>
-        <p class="hint" id="studio-export-note" role="status"></p><button type="button" class="secondary studio-export-go" id="studio-original" title="The video exactly as it was recorded, without the changes made here">Save the recording as filmed…</button>`;
-      for(const s of p.querySelectorAll('[data-exp]'))s.onchange=()=>{const k=s.dataset.exp;exportSettings[k]=k==='fps'||k==='format'?+s.value:s.value;exportPane();};
-      p.querySelector('#studio-original').onclick=async e=>{const b=e.currentTarget;b.disabled=true;say('Choose where to save the recording…');try{say(await opts.saveOriginal());}catch(err){say(err.message);}b.disabled=false;};
-      const f=await probe();if(exporting||!p.isConnected)return;const sel=p.querySelector('#studio-format');if(!sel)return;$('#studio-save').disabled=!f?.video?.length;
-      if(!f?.video?.length){sel.innerHTML='<option>None available</option>';sel.disabled=true;p.querySelector('#studio-export-note').textContent=f?.webcodecs===false?'This computer cannot save edited videos. Use Save the recording as filmed to keep the original.':'This computer cannot save this size and rate. Try 720p or 30 per second.';return;}
-      exportSettings.format=Math.min(exportSettings.format,f.video.length-1);sel.innerHTML=f.video.map((v,i)=>`<option value="${i}"${i===exportSettings.format?' selected':''}>${formatName(v)}</option>`).join('');
+    // The marked section lives on the edit, so preview, ruler, undo, part
+    // changes and the encoder always use the same in and out points.
+    const exportSettings={size:'1280x720',fps:30,codec:'avc'};
+    const probes=new Map(),go=$('#studio-save'),bar=$('#studio-progress'),output=$('#studio-output');
+    const formatName=f=>f.container==='mp4'?'MP4 (H.264)':f.codec==='vp9'?'WebM (VP9)':'WebM (VP8)';
+    let format=null;
+    function exportPane(){
+      const p=pane('export');
+      if(!editor||exporting)return;
+      if(!p.firstElementChild){
+        p.innerHTML=`<div class="studio-clip-head"><h4 class="studio-sub">Video file</h4><span id="studio-estimate"></span></div>
+          <div class="studio-file-settings">
+            <label>Resolution<select data-exp="size">${options(SIZES,exportSettings.size)}</select></label>
+            <label>Frame rate<select data-exp="fps">${options({30:'30 fps',60:'60 fps'},exportSettings.fps)}</select></label>
+            <label>Format<select data-exp="format" id="studio-format"></select></label>
+          </div>
+          <div class="studio-range-settings">
+            <label>Export range<select data-exp="part">${options({all:'Whole video',range:'Marked section'})}</select></label>
+            <div class="studio-pair">
+              <button type="button" class="secondary" data-act="in" title="Start at the red line (I)">Start here</button>
+              <button type="button" class="secondary" data-act="out" title="End at the red line (O)">End here</button>
+              <span id="studio-in"></span><span id="studio-out"></span>
+            </div>
+          </div>
+          <p class="hint" id="studio-export-note" role="status"></p>
+          <button type="button" class="secondary" id="studio-original">Save original recording</button>`;
+        p.querySelector('[data-exp=part]').onchange=e=>editor.change('Change export range',d=>{
+          d.range=e.target.value==='range'?{in:0,out:duration()}:null;
+        });
+        for(const b of p.querySelectorAll('[data-act]'))b.onclick=()=>act(b.dataset.act);
+        for(const s of p.querySelectorAll('[data-exp=size],[data-exp=fps]'))s.onchange=()=>{
+          exportSettings[s.dataset.exp]=s.dataset.exp==='fps'?+s.value:s.value;
+          void checkFormats();
+        };
+        $('#studio-format').onchange=e=>{exportSettings.codec=e.target.value;void checkFormats();};
+        $('#studio-original').onclick=async e=>{
+          const b=e.currentTarget;b.disabled=true;
+          try{output.textContent=await opts.saveOriginal();}catch(err){output.textContent=err.message;}
+          finally{b.disabled=false;}
+        };
+        void checkFormats();
+      }
+      const r=E.exportRange(editor.doc);
+      p.querySelector('[data-exp=part]').value=editor.doc.range?'range':'all';
+      $('#studio-in').textContent=E.timecode(r.in);
+      $('#studio-out').textContent=E.timecode(r.out);
+      $('#studio-original').hidden=!take.hasOriginal;
+      $('#studio-original').disabled=!!opts.saveBlocked;
+      updateOutput();
+    }
+    // Cache the in-flight probe as well as its result. Rapidly changing size
+    // and rate must not restore formats from an earlier selection.
+    async function checkFormats(){
+      const {size,fps}=exportSettings,[width,height]=size.split('x').map(Number);
+      const key=`${size}@${fps}`,sel=$('#studio-format');
+      if(!probes.has(key))probes.set(key,N.probe({width,height,fps}).catch(()=>({video:[],webcodecs:false})));
+      format=null;go.disabled=true;sel.disabled=true;
+      sel.innerHTML='<option>Checking formats…</option>';
+      const f=await probes.get(key);
+      if(!sel.isConnected||size!==exportSettings.size||fps!==exportSettings.fps||exporting)return;
+      format=f.video.find(v=>v.codec===exportSettings.codec)||f.video[0];
+      const note=$('#studio-export-note');
+      if(format){
+        sel.innerHTML=options(Object.fromEntries(f.video.map(v=>[v.codec,formatName(v)])),format.codec);
+        sel.disabled=false;note.textContent='';
+      }else{
+        sel.innerHTML='<option>Unavailable</option>';
+        note.textContent=f.webcodecs===false?'This browser cannot encode edited videos. Try Chrome on a computer.':'Try 720p at 30 fps on this device.';
+      }
+      updateOutput();
+    }
+    function updateOutput(){
+      const {size,fps}=exportSettings,[w,h]=size.split('x').map(Number);
+      const r=E.exportRange(editor.doc),span=r.out-r.in,mb=N.bitrate(w,h,fps)*span/8e6;
+      const length=span>=10?`${span.toFixed(1)} s`:`${+span.toFixed(2)} s`;
+      $('#studio-estimate').textContent=format?`${length} · ~${Math.max(.1,mb).toFixed(1)} MB`:length;
+      go.disabled=!!opts.saveBlocked||!format||!cam||!span;
+      if(opts.saveBlocked){output.textContent='Temporary session';go.title=opts.saveBlocked;$('#studio-export-note').textContent=opts.saveBlocked;return;}
+      output.textContent=!span?'No clips to save':!format?'Check export settings':
+        `${editor.doc.range?length+' · ':''}${format.container.toUpperCase()} · ${SIZES[size]} · ${fps} fps`;
     }
     async function exportVideo(){
-      if(exporting||!editor)return;const f=await probe(),format=f?.video?.[exportSettings.format];if(!format)return;await V.loadFonts();
-      const [W,H]=exportSettings.size.split('x').map(Number),fps=exportSettings.fps,r=exportSettings.part==='range'?E.exportRange(editor.doc):{in:0,out:duration()},count=Math.max(1,Math.round((r.out-r.in)*fps));
-      pause();exporting=new AbortController();buttons();const p=pane('export'),go=$('#studio-save'),bar=$('#studio-progress'),note={set textContent(v){say(v);}};
-      for(const s of p.querySelectorAll('select,button'))s.disabled=true;go.textContent='Cancel';go.classList.replace('primary','secondary');go.disabled=false;bar.hidden=false;bar.value=0;
-      const out=Object.assign(document.createElement('canvas'),{width:W,height:H}),octx=out.getContext('2d'),began=performance.now();let message='';
+      if(exporting||!editor||!format||!cam||opts.saveBlocked)return;
+      const setupId=take.setupId;
+      const [W,H]=exportSettings.size.split('x').map(Number),fps=exportSettings.fps,r=E.exportRange(editor.doc);
+      const count=Math.max(1,Math.round((r.out-r.in)*fps)),job=new AbortController(),original=editor;
+      pause();exporting=job;buttons();
+      go.textContent='Cancel';go.classList.replace('primary','secondary');go.title='Cancel export';
+      bar.hidden=false;bar.value=0;output.textContent='Preparing video…';
+      let message='';
       try{
-        const bytes=await N.encode({format,width:W,height:H,fps,count,signal:exporting.signal,
-          draw:async i=>{const time=r.in+i/fps;paint(octx,W,H,time);t=time;if(i%3===0){clock();playhead(true);await new Promise(res=>setTimeout(res,0));}return out;},
-          onProgress:(done,n)=>{bar.value=done/n;if(done%10===0||done===n){const left=(performance.now()-began)/done*(n-done)/1000;note.textContent=`Making the video… ${Math.round(done/n*100)}%${done<n&&done>20?` · about ${Math.ceil(left)} s left`:''}`;}}});
-        note.textContent='Choose where to save the video…';
-        message=await opts.save(bytes,format.container==='mp4'?'mp4':'webm',editor.doc.name);
+        await V.loadFonts();
+        const out=Object.assign(document.createElement('canvas'),{width:W,height:H}),octx=out.getContext('2d'),began=performance.now();
+        const bytes=await N.encode({format,width:W,height:H,fps,count,signal:job.signal,
+          draw:async i=>{
+            paint(octx,W,H,r.in+i/fps);
+            if(i%3===0)await new Promise(res=>setTimeout(res,0));
+            return out;
+          },
+          onProgress:(done,n)=>{bar.value=done/n;if(done%10===0||done===n){
+            const left=(performance.now()-began)/done*(n-done)/1000;
+            output.textContent=`Exporting ${Math.round(done/n*100)}%${done<n&&done>20?` · ~${Math.ceil(left)} s left`:''}`;
+          }}});
+        job.signal.throwIfAborted();
+        go.disabled=true;go.textContent='Saving…';output.textContent=window.TorqueWorkspace?'Saving to Videos…':'Choose where to save the video…';
+        message=await opts.save(bytes,format.container,original.doc.name,setupId);
       }catch(e){message=e?.name==='AbortError'?'Export cancelled.':e?.message||'The export failed.';}
-      exporting=null;go.textContent='Save video…';go.classList.replace('secondary','primary');bar.hidden=true;buttons();await exportPane();say(message);requestDraw();
+      finally{
+        exporting=null;go.innerHTML=`${icon('download-simple')}Save video`;go.title='Save the video with your edits';
+        go.classList.replace('secondary','primary');bar.hidden=true;buttons();
+        if(editor){exportPane();requestDraw();}
+        if(editor===original)output.textContent=message;
+      }
     }
 
     // ------------------------------------------------------------ keys
     document.addEventListener('keydown',e=>{
       if(!shown||!editor||exporting||editing(e.target)||document.querySelector('dialog[open]'))return;const k=e.key,ctrl=e.ctrlKey||e.metaKey;let done=true;
+      if(e.target.matches('[data-sidetab]')&&['ArrowLeft','ArrowRight','Home','End'].includes(k)){
+        const tabs=$$('[data-sidetab]:not([hidden])'),i=tabs.indexOf(e.target);
+        const next=tabs[k==='Home'?0:k==='End'?tabs.length-1:(i+(k==='ArrowRight'?1:-1)+tabs.length)%tabs.length];
+        e.preventDefault();next.click();next.focus();return;
+      }
+      if(k===' '&&e.target.closest('button'))return;
       if(ctrl&&(k==='z'||k==='Z')){if(e.shiftKey)$('#studio-redo').click();else $('#studio-undo').click();}
       else if(ctrl&&(k==='y'||k==='Y'))$('#studio-redo').click();
       else if(ctrl&&(k==='d'||k==='D'))act('duplicate');
@@ -480,23 +640,25 @@
     }
     $('#studio-part').onchange=e=>{if(!take||exporting){e.target.value=part;return;}void openPart(e.target.value);};
     async function open(next,kept){
-      pause();const F=next.frames;
+      pause();cam=null;const F=next.frames;
       take={...next,t0:F[0].time,duration:Math.max(E.MIN,F.at(-1).time-F[0].time),ctx:{...next.ctx,rig:K.rig(next.ctx),field:K.field(next.state?.info)}};
       const doc=kept||E.create({recording:{id:'take',duration:take.duration},name:next.name||'Run video'});
       // Where the robot touched a wall, a field structure or a no-go zone, the video stops and zooms in on it.
       take.crashes=(next.crashes||[]).filter(c=>Number.isFinite(c?.at)&&c.at<take.duration);
-      if(!kept){if(doc.clips[0])doc.clips[0].camera=next.view==='2d'?'top':'side';Object.assign(doc.overlays,{match:true,velocity:true,path:next.view!=='2d'});E.addCrashes(doc,take.crashes);}
+      if(!kept){if(doc.clips[0])doc.clips[0].camera=next.view==='2d'?'top':'side';for(const k of LOOKS.Match)doc.overlays[k]=true;E.addCrashes(doc,take.crashes);}
       editor=new E.Editor(doc,{onChange:changed});paths={};pathKeys={};warmPaths();trail=buildTrail(F);events=E.events(F);selected.clear();t=0;
       $('#studio-name').value=doc.name;$('#studio-meta').textContent=`${E.timecode(take.duration).replace(/\.\d+$/,'')} long`;
-      say(take.crashes.length?`The robot touched something ${take.crashes.length===1?'once':`${take.crashes.length} times`}. The video pauses and zooms in on each contact, marked red on the timeline. Press Play to watch.`:'Press Play to watch the run. Save video saves it as a file, and you can edit it first if you like.');
+      say(take.crashes.length?'Red marks show contact replays.':'Select a clip to edit it. Drag either edge to trim.');
       camerasPane();requestAnimationFrame(fitZoom);refresh();
       $('#studio-loading').hidden=false;$('#studio-loading').textContent='Getting the cameras ready…';window.DeckMotion?.busy($('#studio-loading'),true);
-      try{cam=await opts.camera();$('#studio-loading').hidden=true;}catch(e){window.DeckMotion?.busy($('#studio-loading'),false);$('#studio-loading').textContent=e.message||'The cameras could not load.';}
+      const active=editor;
+      try{const ready=await opts.camera();if(active!==editor)return;cam=ready;$('#studio-loading').hidden=true;if(!exporting)updateOutput();}
+      catch(e){if(active!==editor)return;window.DeckMotion?.busy($('#studio-loading'),false);$('#studio-loading').textContent=e.message||'The cameras could not load.';}
       requestDraw();
     }
     function clear(){pause();exporting?.abort();run=null;parts=null;partDocs={};$('#studio-part-box').hidden=true;take=null;editor=null;paths={};pathKeys={};trail=null;events=[];selected.clear();pctx.clearRect(0,0,canvas.width,canvas.height);tracks.innerHTML='';for(const k of ['cameras','clip','look','export'])pane(k).innerHTML='';say('');}
     // The tab is on screen (or not): playing stops when it is hidden.
-    function show(on){shown=!!on;if(!shown){pause();return;}if(take){requestAnimationFrame(()=>{if(pps===40)fitZoom();else timeline();requestDraw();});}}
+    function show(on){shown=!!on;if(!shown){pause();return;}if(take){requestAnimationFrame(()=>{if(fitted)fitZoom();else timeline();requestDraw();});}}
     return {load,show,clear,has:()=>!!take,busy:()=>!!exporting};
   }
   window.DeckStudio={create,CAMS};

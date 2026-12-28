@@ -91,12 +91,25 @@
 /* A path the planner could not keep clear (its end point inside a barrier, a field element or against the wall) still
    runs, on physics: it glows yellow, and so does its end point, so the robot hitting what is in the way is no surprise. */
 .sim-overlay,#sim-overlay{--sim-unclear:#ffd60a}
-.sim-path.unclear{stroke:var(--sim-unclear,#ffd60a);stroke-dasharray:none;filter:drop-shadow(0 0 .9px var(--sim-unclear,#ffd60a)) drop-shadow(0 0 2.2px color-mix(in srgb,var(--sim-unclear,#ffd60a) 70%,transparent));animation:sim-unclear-glow 1.6s ease-in-out infinite}
-.sim-path.draft.unclear{stroke:var(--sim-unclear,#ffd60a);opacity:.95}
-.sim-pin.unclear circle{fill:var(--sim-unclear,#ffd60a);filter:drop-shadow(0 0 1.2px var(--sim-unclear,#ffd60a))}.sim-pin.unclear text{fill:#1d1d1f}
-.sim-diagnostics li.sim-issue.unclear{border-color:var(--sim-unclear,#ffd60a)!important;box-shadow:0 0 0 1px var(--sim-unclear,#ffd60a), var(--sim-unclear,#ffd60a) 40%,transparent)}
-@keyframes sim-unclear-glow{50%{filter:drop-shadow(0 0 .4px var(--sim-unclear,#ffd60a))}}
-:where(:root[data-reduce-motion]) {.sim-path.unclear{animation:none}}
+.sim-path.unclear,.sim-pin.unclear circle{
+  filter:drop-shadow(0 0 1.5px var(--sim-unclear,#ffd60a));
+  animation:sim-unclear-glow 1.6s ease-in-out infinite;
+}
+:is(#simulation-field,#sim-3d) .sim-path.unclear{stroke:var(--sim-unclear,#ffd60a);stroke-dasharray:none}
+.sim-pin.unclear circle{fill:var(--sim-unclear,#ffd60a)}
+.sim-pin.unclear text{fill:#1d1d1f}
+@keyframes sim-unclear-glow{
+  0%,100%{filter:drop-shadow(0 0 .35px var(--sim-unclear,#ffd60a))}
+  50%{filter:drop-shadow(0 0 3px var(--sim-unclear,#ffd60a)) drop-shadow(0 0 1.2px var(--sim-unclear,#ffd60a))}
+}
+:root[data-reduce-motion] :is(.sim-path.unclear,.sim-pin.unclear circle){animation:none}
+@media(prefers-reduced-motion:reduce){
+  .sim-path.unclear,.sim-pin.unclear circle{animation:none}
+}
+.sim-muted-leg{opacity:.24}
+.sim-path.sim-muted-leg,.sim-pin.sim-muted-leg circle{animation:none;filter:none}
+#sim-turn-grip{cursor:grab}
+.sim-turn-ray{stroke:var(--accent);stroke-width:.42;stroke-dasharray:1.2 1;opacity:.72}
 .sim-list{overflow-x:hidden}.sim-list .icon-button{min-width:0}
 /* Autonomous workspace: navigation belongs to the whole view; setup gets its own page. */
 .driver-station #simulation-view{max-width:1440px}
@@ -314,7 +327,9 @@
 .sim-check-answers{display:flex;flex-wrap:wrap;gap:6px}.sim-check-answers button{flex:1 1 140px;min-height:40px}
 .sim-check-stop{min-height:44px;font-weight:600;color:var(--bg);background:var(--danger);border:1px solid var(--danger);border-radius:var(--r-box)}.sim-check-stop:hover:not(:where([data-touch] *)){filter:brightness(1.1)}
 /* Custom curve handles (Pedro Pathing style): dashed guides from the path's ends to its control points. */
-.sim-control{fill:var(--bg);stroke:var(--accent);stroke-width:.7;cursor:grab}
+.sim-control{fill:var(--accent);stroke:var(--bg);stroke-width:.55;cursor:grab}
+.sim-control-letter{fill:var(--on-accent);font-weight:700;pointer-events:none}
+.sim-control.active,.sim-control:hover{filter:drop-shadow(0 0 2px var(--accent))}
 .sim-control:hover:not(:where([data-touch] *)),.sim-control.active{fill:var(--accent);cursor:grabbing}
 .sim-control-guide{fill:none;stroke:var(--accent);stroke-width:calc(.35 * var(--line-scale,1));stroke-dasharray:1.2 1;opacity:.85;pointer-events:none}
 .sim-path.draft{stroke-dasharray:2 1.4;opacity:.7;pointer-events:none}
@@ -1136,3 +1151,16 @@
 #sim-3d[data-island] .sim-island-view{top:12px;bottom:auto}
 #sim-3d .sim-island-plaza{transform:translate(-50%,calc(-100% - 12px));background:#152023;color:white;border:1px solid #ffffff91;border-radius:var(--r-ctl);white-space:nowrap}
 .sim-island-plaza::after{content:'';position:absolute;left:50%;bottom:-18px;transform:translateX(-50%);width:9px;height:9px;border-radius:50%;background:#ff6327;box-shadow:0 0 0 2px white,0 0 0 4px #0005}
+
+/* In 3D, route geometry projects into CSS pixels. The handles stay round and
+   legible when the camera orbits to a shallow angle or zooms out. */
+.sim-plan-3d{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+.sim-plan-3d .sim-path{stroke-width:3}
+.sim-plan-3d .sim-path.selected{stroke-width:4.5}
+.sim-plan-3d .sim-path:is(.action,.draft):not(.unclear){stroke-dasharray:7 5}
+.sim-plan-3d .sim-heading-arrow{stroke-width:2.5;paint-order:stroke}
+.sim-plan-3d .sim-pin circle{stroke-width:1.6}
+.sim-plan-3d .sim-pin.selected circle{stroke-width:3}
+.sim-plan-3d .sim-pin text,.sim-plan-3d .sim-control-letter{font:700 11px var(--font)}
+.sim-plan-3d .sim-control-guide{stroke-width:1.5;stroke-dasharray:5 3}
+.sim-plan-3d .sim-control{stroke-width:2}

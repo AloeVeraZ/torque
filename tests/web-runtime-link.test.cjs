@@ -996,3 +996,27 @@ linkTest('Setup checks only the requested Wi-Fi address until another search',as
   assert.equal((await w.link('detect')).wifi,null);
   assert.equal((await w.link('detect',{look:true})).wifi.host,'10.0.0.5');
 });
+
+linkTest('a robot overwrite requires a recoverable folder backup or an explicit choice to save',async()=>{
+  const w=await world(),artifacts=[];
+  const send=()=>w.link('send',{host:'10.0.0.5',files:{'Team.java':'new'}});
+  w.store.set('deck-simulation-project-v2',JSON.stringify({setupId:'my-robot'}));
+  w.context.TorqueWorkspace={saveArtifact:async data=>{artifacts.push(plain(data));return {path:'saved'};}};
+  let writes=0;
+  w.context.__own.send=async(c,files,o)=>{await o.backup('Team.java','original\n');writes++;return {built:true};};
+  await send();
+  const [backup]=artifacts;
+  assert.equal(backup.robotId,'my-robot');
+  assert.equal(backup.category,'Setup');
+  assert.equal(backup.bytes,'original\n');
+  assert.deepEqual(JSON.parse(backup.files[0].bytes),{robot:'10.0.0.5',name:'Team.java',original:backup.name});
+  assert.equal(await w.deck.themes('export-colour',{name:'Trial',text:'{}'}),'saved');
+  assert.equal(artifacts[1].name,'Trial.torque-colour.json');
+  w.context.TorqueWorkspace.saveArtifact=async()=>{throw Error('disk full');};
+  await assert.rejects(send(),/before overwriting.*disk full/);
+  w.context.TorqueWorkspace=null;
+  w.context.TorqueTemporary={};
+  await assert.rejects(send(),/save a backup/);
+  await assert.rejects(w.deck.themes('export-colour',{name:'Trial',text:'{}'}),/Saving is off/);
+  assert.equal(writes,1);
+});

@@ -24,6 +24,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
         if(window.cancelPick)throw new DOMException('Cancelled','AbortError');
         const root=await navigator.storage.getDirectory();
         if(options.id==='torque-create'){
+          if(sessionStorage.createInside)return root.getDirectoryHandle(sessionStorage.createInside,{create:true});
           await root.getDirectoryHandle('Team 200',{create:true});
           return root;
         }
@@ -153,10 +154,10 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await p.waitForFunction(()=>!document.querySelector('#robot-options').open);
     assert.equal(await p.locator('#toast').isVisible(),false);
     await shot('folder-conflict');
-    // Trying again can never work, so the tab offers Save file…, everything it changed (a saved robot is not in Save file…) and Reload.
+    // Trying again can never work, so the tab offers all changes as a recovery download, plus Reload.
     assert.match(await p.locator('#web-save-error p').innerText(),/^Another Torque tab or program changed this robot folder.*Download changes keeps every robot in this tab in one file\.$/);
-    assert.deepEqual(await p.locator('#web-save-error button:visible').allTextContents(),['Save file…','Download changes','Reload','Close']);
-    const recovery=p.waitForEvent('download');await click('#web-save-original');
+    assert.deepEqual(await p.locator('#web-save-error button:visible').allTextContents(),['Download changes','Reload','Close']);
+    const recovery=p.waitForEvent('download');await click('#web-save-copy');
     assert.equal(JSON.parse(fs.readFileSync(await (await recovery).path(),'utf8')).robots.robots.length,2);
     await p.evaluate(()=>saveOutside('bad data'));
     p.on('dialog',dialog=>dialog.accept());
@@ -213,6 +214,13 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       });
       await click('#web-opt-out');await click('#web-opt-confirm');
       await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
+      assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),'dark');
+      const initial=await p.evaluate(()=>[JSON.stringify(localStorage),document.cookie]);
+      await click('#more');await click('#menu-settings');await click('[data-settings-section=appearance]');
+      await click('#colours-app [data-id=orange]');await click('#mode-pick [data-mode=light]');
+      assert.deepEqual(await p.evaluate(()=>[JSON.stringify(localStorage),document.cookie]),initial);
+      await p.evaluate(()=>window.deck.robotStorage.setItem('torque-web:configuration-notes','{"team":"session"}'));
+      await click('#drive-tab');
       assert.equal(await tab.innerText(),'Save to a folder');
       assert.equal(await p.evaluate(()=>document.querySelector('#export-tab').nextElementSibling.id),'web-save-folder-tab');
       assert.equal(await p.locator('#menu-folder').count(),0);
@@ -244,17 +252,17 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await click('#sim-setup');await p.locator('#sim-setup-list').getByText('Session chassis',{exact:true}).click();
       await p.locator('#sim-setup strong').filter({hasText:'Session chassis'}).waitFor();
       assert.equal(await length(),15.75);
-      // Choosing a folder that has robots says so and offers Save file…; Not now changes nothing.
+      // Choosing an occupied folder offers to open it. Temporary sessions cannot export a copy.
       await tab.click();await click('#web-save-folder-pick');
       await prompt.locator('h2').filter({hasText:'This folder already has Torque robots'}).waitFor();
-      assert.deepEqual(await buttons(),['Choose another folder','Save file…','Open Team 101','Not now']);
+      assert.deepEqual(await buttons(),['Choose another folder','Open Team 101','Not now']);
       await shot('save-folder-taken');
       await click('#web-save-folder-later');
       assert.equal(await p.evaluate(()=>folderText('Team 101')),'another team');
       assert.ok(await p.evaluate(()=>!!window.TorqueTemporary&&!window.TorqueWorkspace));
       assert.equal(await setupName(),'Session chassis');
-      // A route export's link to its output file, as Export keeps one (web/files.js), goes too.
-      await p.evaluate(()=>window.TorqueTemporary.files.set('export:test-route',{format:'java',suggested:'TestRoute',name:'TestRoute.java',outputs:[]}));
+      // An empty parent still gets a child with the name the user chose.
+      await p.evaluate(()=>{sessionStorage.createInside='Empty parent';});
       // Create robot folder: the session moves in and Torque reopens on Setup with the edit.
       await tab.click();await click('#web-save-folder-create');
       await p.fill('#web-create-name','Session robots');await click('#web-create-confirm');
@@ -263,13 +271,18 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await p.locator('#setup-view:visible').waitFor();
       await p.locator('#sim-setup strong').filter({hasText:'Session chassis'}).waitFor();
       assert.equal(await length(),15.75);
-      const kept=await p.evaluate(async()=>JSON.parse(await folderText('Session robots')).project);
+      assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),'light');
+      assert.equal(await p.evaluate(()=>window.TorquePreferenceStorage.getItem('torque-app-colour')),'orange');
+      assert.equal(await p.evaluate(()=>window.deck.robotStorage.getItem('torque-web:configuration-notes')),'{"team":"session"}');
+      assert.equal(await p.evaluate(()=>localStorage.getItem('torque-web:configuration-notes')),null);
+      assert.equal(await p.evaluate(()=>folderText('Empty parent')),null);
+      const kept=await p.evaluate(async()=>JSON.parse(await folderText('Empty parent/Session robots')).project);
       assert.deepEqual(kept.setups.map(s=>s.name).filter(n=>/chassis/.test(n)).sort(),['Second chassis','Session chassis']);
       assert.equal(kept.setups.find(s=>s.name==='Session chassis').data.robot.length,15.75);
       assert.equal(kept.setups.find(s=>s.name==='Second chassis').data.model.id,cad);
-      assert.ok(await p.evaluate(name=>folderText('Session robots/Torque models',name).then(t=>t!==null),cad),'The session’s CAD is in the folder.');
+      assert.ok(await p.evaluate(name=>folderText('Empty parent/Session robots/Torque models',name).then(t=>t!==null),cad),'The session’s CAD is in the folder.');
       assert.ok(await p.evaluate(async id=>(await window.deck.simFile('model-read',id)).bytes.length>0,cad),'model:'+cad+' reads from the folder.');
-      assert.ok(await p.evaluate(async()=>(await storedKeys()).includes(window.TorqueWorkspace.id+':export:test-route')),'The export link moved under the folder.');
+      assert.deepEqual(await p.evaluate(()=>storedKeys()),[],'A temporary session keeps no exports or CAD in IndexedDB.');
       // A linked folder: no button in the bar, Change robot folder above Restart opens the same question.
       assert.equal(await tab.count(),0);
       await click('#more');
@@ -313,7 +326,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       assert.deepEqual(await buttons(),['Create library','Not now']);
       await click('#web-save-folder-create');
       await prompt.locator('h2').filter({hasText:'This browser already has Torque robots'}).waitFor();
-      assert.deepEqual(await buttons(),['Save file…','Open this browser’s robots','Not now']);
+      assert.deepEqual(await buttons(),['Open this browser’s robots','Not now']);
       await click('#web-save-folder-later');
       await p.locator('#toast').filter({hasText:'for this session only'}).waitFor();
       await p.evaluate(()=>{for(const key of ['deck-simulation-project-v2','torque-web:robots'])localStorage.removeItem(key);});

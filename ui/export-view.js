@@ -33,7 +33,7 @@
       h('div',{className:'export-choices'},
         h(Pane,{tab:'auto',k:'send'},h('div',{id:'export-auto',className:'rt at'})),
         h(Pane,{tab:'auto',k:'files',hidden:true},h('section',{className:'cal-card export-card',id:'sim-export-files','aria-label':'Save the autonomous to a file'},
-          h(Formats),h(Checklist),h('p',{id:'sim-export-status',className:'hint',role:'status'})))),
+          h('div',{id:'export-auto-receipt'}),h(Formats),h(Checklist),h('p',{id:'sim-export-status',className:'hint',role:'status'})))),
       h('section',{id:'export-auto-code',className:'export-code','aria-label':'The autonomous code'})),
     h('div',{key:'teleop',id:'export-panel-teleop',role:'tabpanel','aria-labelledby':'export-tab-teleop','data-export-panel':'teleop',hidden:true},
       h(Pane,{tab:'teleop',k:'controls'},h('div',{id:'export-teleop',className:'rt'})),

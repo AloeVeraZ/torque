@@ -7,7 +7,7 @@
 // Runs in <head>, before the stylesheets paint, so nothing moves before the choice is known. docs/MOTION.md says why.
 (function(root){
   const KEY='deck-reduce-motion',doc=root.document,html=doc.documentElement,system=root.matchMedia?root.matchMedia('(prefers-reduced-motion: reduce)'):null;
-  const saved=()=>{try{const v=root.localStorage.getItem(KEY);return v==='on'||v==='off'?v:'';}catch{return '';}};
+  const saved=()=>{try{const v=(root.TorquePreferenceStorage||root.localStorage).getItem(KEY);return v==='on'||v==='off'?v:'';}catch{return '';}};
   const listeners=new Set();
   const reduced=()=>html.hasAttribute('data-reduce-motion');
   function apply(){
@@ -20,7 +20,7 @@
     if(on!==was)for(const fn of [...listeners]){try{fn(on);}catch(e){console.error(e);}}
   }
   // on: true or false keeps the choice; null forgets it and follows the computer again.
-  function set(on){try{if(on===null)root.localStorage.removeItem(KEY);else root.localStorage.setItem(KEY,on?'on':'off');root.TorquePreferenceChanged?.(KEY);}catch{}apply();}
+  function set(on){try{if(on===null)(root.TorquePreferenceStorage||root.localStorage).removeItem(KEY);else (root.TorquePreferenceStorage||root.localStorage).setItem(KEY,on?'on':'off');root.TorquePreferenceChanged?.(KEY);}catch{}apply();}
   // fn(on) runs whenever the answer changes: the box, the computer's setting, or another Torque window (the Driver Station).
   function watch(fn){listeners.add(fn);return ()=>listeners.delete(fn);}
   // The same answer shaped like a MediaQueryList, for code written against matchMedia('(prefers-reduced-motion: reduce)').

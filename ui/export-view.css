@@ -5,6 +5,7 @@
   .export-code { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .export-code-head { display: flex; align-items: baseline; gap: var(--space-3); min-height: 2rem; }
   .export-code-head > h2 { margin: 0; }
+  :is([data-at-saved],[data-rt-saved],[data-rt-values-saved],#sim-export-status) { min-width: 0; overflow-wrap: anywhere; }
   .export-code-head > .hint { margin: 0; overflow-wrap: anywhere; }
   :is(.export-code, .rt-pane) pre { flex: 1; min-height: 0; margin: var(--space-2) 0 0; padding: var(--space-3); overflow: auto; border: 0; border-radius: var(--r-box); background: var(--well); color: var(--text); font: var(--text-sm)/1.55 var(--mono, ui-monospace, monospace); tab-size: 2; }
   .export-code pre:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }

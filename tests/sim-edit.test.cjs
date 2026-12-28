@@ -66,6 +66,12 @@ test('transitions and fades show in what plays: cross dissolve overlaps the outg
   E.ops.add(d,E.textClip({start:1,dur:3,text:'Red auto'}));assert.equal(E.resolve(d,2).titles[0].clip.text,'Red auto');assert.ok(near(E.resolve(d,1.15).titles[0].alpha,.5));
 });
 
+test('a one-frame video selection survives floating-point rounding and reload',()=>{
+  const d=fresh();d.range={in:3/30,out:4/30};
+  assert.deepEqual(E.exportRange(d),d.range);
+  assert.deepEqual(E.exportRange(E.sanitize(d)),d.range);
+});
+
 test('the export range, markers and a project saved and opened again',()=>{
   const d=fresh();E.ops.cut(d,5,'chase');E.ops.marker(d,3,'Intake');d.range={in:2,out:9};
   assert.deepEqual(E.exportRange(d),{in:2,out:9});const e=E.sanitize(JSON.parse(JSON.stringify(d)));

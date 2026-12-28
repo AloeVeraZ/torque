@@ -62,7 +62,7 @@
       else{if(!assets.has(c.asset))return [];out=audioClip({...c,start:num(c.start,0,0),in:num(c.in,0,0),out:num(c.out,0,0),volume:num(c.volume,1,0,2),fadeIn:num(c.fadeIn,0,0,30),fadeOut:num(c.fadeOut,0,0,30)});}
       if(typeof c.id==='string'&&!ids.has(c.id))out.id=c.id.slice(0,60);ids.add(out.id);return len(out)>=MIN-EPS?[out]:[];});
     doc.markers=(Array.isArray(raw.markers)?raw.markers:[]).slice(0,500).filter(m=>m&&finite(m.t)).map(m=>({id:typeof m.id==='string'?m.id.slice(0,60):uid('m'),t:Math.max(0,m.t),label:String(m.label||'').slice(0,60),color:/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#f2bc62'}));
-    const r=raw.range;doc.range=r&&finite(r.in)&&finite(r.out)&&r.out-r.in>=MIN?{in:Math.max(0,r.in),out:r.out}:null;
+    const r=raw.range;doc.range=r&&finite(r.in)&&finite(r.out)&&r.out-Math.max(0,r.in)>=MIN-EPS?{in:Math.max(0,r.in),out:r.out}:null;
     for(const t of doc.tracks)settle(doc,t.id);return doc;
   }
   // ---------------------------------------------------------------- placing clips
@@ -177,7 +177,7 @@
   // The audio clips that play, with when they start on the edit's clock.
   const audible=doc=>doc.clips.filter(c=>c.kind==='audio'&&!c.muted&&!trackOf(doc,c.track)?.muted);
   // The part of the edit an export covers: the export range, or the whole edit.
-  function exportRange(doc){const d=duration(doc);if(doc.range){const a=clamp(doc.range.in,0,d),b=clamp(doc.range.out,0,d);if(b-a>=MIN)return {in:a,out:b};}return {in:0,out:d};}
+  function exportRange(doc){const d=duration(doc);if(doc.range){const a=clamp(doc.range.in,0,d),b=clamp(doc.range.out,0,d);if(b-a>=MIN-EPS)return {in:a,out:b};}return {in:0,out:d};}
   // ---------------------------------------------------------------- what happened in the run
   // Moments in the recording worth a camera: intake on and off, a ramp going down, shots, the turret swinging,
   // strafing, driving off and stopping, and each new period of a full match. {t (seconds from the start), kind, label, camera}.

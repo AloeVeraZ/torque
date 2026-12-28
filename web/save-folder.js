@@ -26,7 +26,7 @@ export async function carryToFolder(dir,{seed,asset},carried=null){
 }
 
 // What a temporary session holds beside its robots, against what this browser already keeps under the same key
-// (web/controllers.js, web/debug.js, web/runtime.js write these). Every folder and the browser library share them.
+// (web/controllers.js, web/debug.js, web/runtime.js write these). Used only for an explicit transfer to browser storage.
 // Maps of one entry per hub, robot or controller: both kept, the session's entry winning.
 const MERGE=['torque-web:configuration-notes','torque-web:debug-crashes','torque-web:zones'];
 // A hub this session saw has been seen on this device.
@@ -42,8 +42,8 @@ function kept(key,session,browser,all){
   return null;
 }
 
-// A temporary session's own settings for this device (controller profiles, hubs seen): a folder keeps them in this
-// browser, as every linked folder does. With all=true the robots come too, for a browser's own library.
+// Copy temporary settings to the browser. With all=true, include robots too.
+// Folder transfers use openFolder and never write settings to the browser.
 // A full browser can stop it part-way: everything it wrote is taken out before the originals go back, so they have
 // the room they had, and a retry finds the store unchanged.
 export function keepTemporary(storage,store,all=false){

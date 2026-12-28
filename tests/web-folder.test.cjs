@@ -489,12 +489,17 @@ test('a short lock on Torque.json while a robot is added or renamed does not sto
     assert.deepEqual(folders(dir),names);
   }
 });
-// The next new robot folder gets a Robot.json that cannot be written, as when the computer stops right there.
-function stopAt(dir,name){
+// Stop the next new robot folder's save at the chosen file, before its first close.
+function stopAt(dir,name,path='Robot.json'){
   const get=dir.getDirectoryHandle.bind(dir);
   dir.getDirectoryHandle=async(key,options)=>{
     const made=key===name&&!dir.entries.has(key)&&options?.create,sub=await get(key,options);
-    if(made){const handle=await sub.getFileHandle('Robot.json',{create:true});handle.readOnly=true;}
+    if(made){
+      const parts=path.split('/'),file=parts.pop();
+      let folder=sub;
+      for(const part of parts)folder=await folder.getDirectoryHandle(part,{create:true});
+      const handle=await folder.getFileHandle(file,{create:true});handle.readOnly=true;
+    }
     return sub;
   };
 }
@@ -577,5 +582,146 @@ test('a robot renamed before its first folder could be saved leaves no empty fol
     assert.deepEqual(rows(dir),names);
     if(note)assert.deepEqual([...dir.entries.get('Bea').entries.keys()],['Robot.json','notes']);
     else{assert.deepEqual(folders(dir),names);await team.refreshNames();assert.equal(team.nameProblem('Bea'),'');}
+  }
+});
+
+const entryAt=(dir,path)=>path.split('/').reduce((parent,name)=>parent?.entries.get(name),dir);
+const readAt=async(dir,path)=>(await entryAt(dir,path).getFile()).text();
+test('a folder keeps appearance, device preferences and raw robot keys separate from the browser',async()=>{
+  const dir=directory(),inputs=new Map([
+    ['torque-web:profiles','raw controller profile'],['torque-auto-sent-v1:42','not JSON'],
+    ['torque-teleop-sent-v1:test','0x03'],['torque-hub-checks:A','{}'],['torque-web:preferences','{"deck-theme":"dark"}'],
+    ['torque-folded-cards','false'],['unrelated','private']
+  ]);
+  let prepared=0;
+  const seed={getItem:key=>inputs.get(key)??null,keys:()=>inputs.keys(),async prepareAppearance(target){
+    assert.equal(dir,target);prepared++;inputs.set('torque-web:appearance','{"themes":[]}');
+  }};
+  const first=await openFolder(dir,{create:true,seed});
+  first.storage.setItem('torque-reliable-closed','yes');
+  first.storage.setItem('torque-web:exports','{"path":"Route.java"}');
+  first.storage.setItem('unrelated','private');
+  await first.flush();
+  const second=await openFolder(dir,{create:true,seed});
+  assert.equal(prepared,1);
+  assert.equal(second.storage.getItem('unrelated'),null);
+  assert.doesNotMatch(second.snapshot(),/private/);
+  inputs.delete('unrelated');
+  for(const [key,value] of inputs)assert.equal(second.storage.getItem(key),value);
+  assert.equal(second.storage.getItem('torque-reliable-closed'),'yes');
+  assert.equal(second.storage.getItem('torque-web:exports'),'{"path":"Route.java"}');
+  second.storage.removeItem('torque-auto-sent-v1:42');
+  await second.flush();
+  assert.equal((await openFolder(dir)).storage.getItem('torque-auto-sent-v1:42'),null);
+});
+test('a fresh Starter, seeded or active only, gets the same section files and export folders as other robots',async()=>{
+  const dir=directory(),id='preset:startermecanum',name='Starter Mecanum demo';
+  const data={robot:{drivetrain:'mecanum'},tuning:{speed:11},calibration:{teleop:{a:'claw'}},layouts:[{name:'Route A',pins:[{x:1,y:2}]}]};
+  const project={...data,setupId:id,setupName:name,setups:[]};
+  const team=await openFolder(dir,{create:true,seed:seed({[PROJECT]:project})});
+  const result=await team.saveArtifact({robotId:id,category:'Videos',name:'Practice.webm',bytes:new Uint8Array([0,65,255])});
+  assert.equal(result.name,'Practice.webm');
+  assert.match(result.path,/^Starter Mecanum demo\/Videos\/\d{4}-.*Z\/Practice.webm$/);
+  assert.deepEqual(new Uint8Array(await (await entryAt(dir,result.path).getFile()).arrayBuffer()),new Uint8Array([0,65,255]));
+  const sub=dir.entries.get(name);
+  assert.equal(JSON.parse(await readAt(sub,'Setup/Setup.json')).robot.drivetrain,'mecanum');
+  assert.equal(JSON.parse(await readAt(sub,'Calibrate/Calibration.json')).tuning.speed,11);
+  assert.equal(JSON.parse(await readAt(sub,'TeleOp/Controls.json')).controls.a,'claw');
+  assert.equal(JSON.parse(await readAt(sub,'Autonomous/Routes.json')).layouts[0].pins.length,1);
+  for(const key of ['Setup','Calibrate','Autonomous','TeleOp','Videos',result.path.split('/').slice(1,3).join('/')]){
+    const folder=entryAt(sub,key);
+    await assert.rejects(openFolder(folder,{create:true}),/one robot/);
+    assert.ok(!folder.entries.has(FILE));
+  }
+  dir.entries.delete(name);
+  const next=await openFolder(dir);
+  next.storage.setItem(PROJECT,JSON.stringify(project));await next.flush();
+  assert.equal(JSON.parse(await readAt(dir,name+'/Setup/Setup.json')).setupId,id);
+  dir.entries.delete(FILE);
+  await assert.rejects(next.saveArtifact({robotId:id,category:'Setup',name:'Copy.json',bytes:'{}'}),{name:'NotFoundError'});
+  assert.ok(!dir.entries.has(FILE));
+});
+test('recovery fills a section interrupted before its first close on creation and rename',async()=>{
+  for(const rename of [false,true]){
+    const dir=directory(),team=await openFolder(dir,{create:true});
+    if(rename){team.storage.setItem(PROJECT,namedRobot('Before'));await team.flush();}
+    stopAt(dir,'Comet','Setup/Setup.json');
+    team.storage.setItem(PROJECT,namedRobot());
+    await assert.rejects(team.flush(),{name:'NotAllowedError'});
+    const setup=entryAt(dir,'Comet/Setup/Setup.json');
+    assert.equal(setup.contents,'');
+    setup.readOnly=false;
+    const recovery=await findRecovery(dir);
+    await recovery.recover();
+    assert.equal(JSON.parse(setup.contents).robot.mass,12);
+    assert.equal(await findRecovery(dir),null);
+    assert.deepEqual(folders(dir),['Comet']);
+    // Reopen and save with the same project and a zero-byte section left by
+    // an earlier version. Neither shortcut should count it as complete.
+    setup.contents='';
+    const next=await openFolder(dir);
+    next.storage.setItem(PROJECT,namedRobot());await next.flush();
+    assert.equal(JSON.parse(setup.contents).robot.mass,12);
+  }
+});
+test('a teammate’s edit to a staged section survives recovery',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  stopAt(dir,'Comet','Setup/Setup.json');
+  team.storage.setItem(PROJECT,namedRobot());
+  await assert.rejects(team.flush(),{name:'NotAllowedError'});
+  const setup=entryAt(dir,'Comet/Setup/Setup.json');
+  setup.readOnly=false;setup.contents='team version';
+  await assert.rejects((await findRecovery(dir)).recover(),/Setup\/Setup.json.*outside Torque/);
+  assert.equal(setup.contents,'team version');
+});
+test('section files track edits, survive a failed save and never overwrite a teammate’s changes',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  team.storage.setItem(PROJECT,namedRobot());await team.flush();
+  const setup=entryAt(dir,'Comet/Setup/Setup.json'),cal=entryAt(dir,'Comet/Calibrate/Calibration.json');
+  setup.readOnly=true;
+  team.storage.setItem(PROJECT,namedRobot('Comet',44));await assert.rejects(team.flush(),{name:'NotAllowedError'});
+  setup.readOnly=false;
+  await (await findRecovery(dir)).recover();
+  assert.equal(JSON.parse(setup.contents).robot.mass,44);
+  assert.equal(cal.commits,1);
+  const next=await openFolder(dir);
+  setup.contents='team version';
+  next.storage.setItem(PROJECT,namedRobot('Comet',77));
+  await assert.rejects(next.flush(),/Setup\/Setup.json.*outside Torque/);
+  assert.equal(setup.contents,'team version');
+  assert.equal(JSON.parse(dir.entries.get(FILE).contents).project.robot.mass,77);
+  entryAt(dir,'Comet/Setup').entries.delete('Setup.json');await next.flush();
+  assert.equal(JSON.parse(await readAt(dir,'Comet/Setup/Setup.json')).robot.mass,77);
+});
+test('timestamped Java and companions move together on rename without changing class names or unrelated files',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  team.storage.setItem(PROJECT,namedRobot());
+  const args={robotId:'robot-id',category:'Autonomous',name:'Auto.java',bytes:'class Auto {}',files:[{name:'Helper.java',bytes:'class Helper {}'}]};
+  const first=await team.saveArtifact(args),second=await team.saveArtifact(args);
+  assert.notEqual(first.path,second.path);
+  assert.match(first.path,/^Comet\/Autonomous\/.*\/Auto.java$/);
+  assert.equal(await team.hasArtifact({...args,path:first.path}),true);
+  assert.equal(await readAt(dir,first.path),args.bytes);
+  const helper=first.path.replace('Auto.java','Helper.java');
+  assert.equal(await readAt(dir,helper),args.files[0].bytes);
+  entryAt(dir,'Comet/Autonomous').entries.set('notes',file('Keep me'));
+  team.storage.setItem(PROJECT,namedRobot('Atlas'));await team.flush();
+  assert.equal(await readAt(dir,helper.replace('Comet','Atlas')),args.files[0].bytes);
+  assert.equal(await readAt(dir,second.path.replace('Comet','Atlas')),args.bytes);
+  assert.equal(await readAt(dir,'Comet/Autonomous/notes'),'Keep me');
+  assert.equal(entryAt(dir,first.path),undefined);
+  assert.equal(await team.hasArtifact({...args,path:first.path}),false);
+  const moved=first.path.replace('Comet','Atlas');
+  assert.equal(await team.hasArtifact({...args,path:moved}),true);
+  const reopened=await openFolder(dir);
+  assert.equal(await reopened.artifactPath({...args,path:first.path}),moved);
+  assert.equal(await reopened.artifactPath({...args,path:moved}),moved);
+  assert.equal(await reopened.artifactPath({...args,path:first.path.replace('Comet','..')}),null);
+  assert.equal(await reopened.artifactPath({...args,path:helper}),null);
+  entryAt(dir,helper.replace('Comet','Atlas')).contents='edited helper';
+  assert.equal(await team.hasArtifact({...args,path:moved}),false);
+  assert.equal(await reopened.artifactPath({...args,path:first.path}),null);
+  for(const invalid of [{robotId:'missing'},{category:'../Setup'},{name:'../x'},{name:'a\\x'},{name:'Torque export.json'},{files:[{name:'AUTO.java',bytes:args.bytes}]}]){
+    await assert.rejects(team.saveArtifact({...args,...invalid}));
   }
 });
