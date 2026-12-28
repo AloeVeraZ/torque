@@ -60,6 +60,7 @@
     [data-export-tab=teleop] { --glyph:url(assets/navigation/controller.svg); }
     > header nav #web-save-folder-tab {
       position:fixed; bottom:6px; left:4px;
+      &[data-needs-save] { color:var(--save-attention); }
       --glyph:url(assets/navigation/opened-folder.svg);
       &::before { content:""; }
       & svg { display:none; }

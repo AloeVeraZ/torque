@@ -65,6 +65,13 @@ function display(state=lastState){
     $('#web-storage-description').textContent='Choose a folder to save your work. Otherwise, reloading or closing this tab discards your changes.';
   }
   const failing=!!state?.error||!!projectFailure;
+  const folderTab=$('#web-save-folder-tab');
+  if(folderTab){
+    const attention=!!window.TorqueTemporary||failing;
+    folderTab.toggleAttribute('data-needs-save',attention);
+    folderTab.title=current?'Change robot folder':'Save to a folder';
+    folderTab.setAttribute('aria-label',folderTab.title+(attention?' · Changes aren’t saved':''));
+  }
   if(projectFailure){
     const damaged=projectFailure.original!=null;
     const why=projectFailure.error.name==='QuotaExceededError'?'Browser storage is full. Free space and try again.':
@@ -301,14 +308,12 @@ function setupFolderPrompt(){
     item.innerHTML=glyph+'Change robot folder';
     item.onclick=()=>void window.TorqueSavePrompt();
     $('#menu-restart').before(item);
-  }else{
-    const tab=document.createElement('button');
-    tab.type='button';tab.id='web-save-folder-tab';tab.className='tab';tab.setAttribute('aria-haspopup','dialog');
-    tab.title='Save to a folder';
-    tab.innerHTML=glyph+'<span>Save to a folder</span>';
-    tab.onclick=()=>void window.TorqueSavePrompt();
-    $('#export-tab').after(tab);
   }
+  const tab=document.createElement('button');
+  tab.type='button';tab.id='web-save-folder-tab';tab.className='tab';tab.setAttribute('aria-haspopup','dialog');
+  tab.innerHTML=glyph+'<span>'+(linked?'Change robot folder':'Save to a folder')+'</span>';
+  tab.onclick=()=>void window.TorqueSavePrompt();
+  $('#export-tab').after(tab);
 }
 let mountPreferences;
 function mount(){

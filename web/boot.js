@@ -1,5 +1,7 @@
 // Nothing from the app (including its hardware support) runs on the unsupported page.
 (async () => {
+  // Match the app's default until the chosen workspace supplies its own appearance.
+  document.documentElement.dataset.theme='dark';
   const title=document.querySelector('#web-title'), note=document.querySelector('#web-note');
   // Any browser with these opens Torque; what it lacks (USB, robot Wi-Fi, folders) says so where it is used.
   if(!window.WebAssembly||!window.Worker||!window.structuredClone||!window.HTMLDialogElement){

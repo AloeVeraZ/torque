@@ -26,7 +26,7 @@
     if(!wide.matches||!b||current===b)return;
     if(b.id==='web-save-folder-tab'&&getComputedStyle(b).position!=='fixed')return;
     hide();current=b;
-    tooltip.textContent=b.id==='web-save-folder-tab'?'Save to a folder':
+    tooltip.textContent=b.id==='web-save-folder-tab'?b.title:
       [...b.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent).join('').trim();
     const box=b.getBoundingClientRect();
     tooltip.style.left=box.right+12+'px';

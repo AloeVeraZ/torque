@@ -293,7 +293,7 @@ The video camera has its own copy of the field, so the view in the window can be
 
 While a path is open, faint robot outlines every 8 in along it show where the whole footprint goes, at the heading it has there (like the Pedro visualizer's onion layers).
 
-**Preview.** Under the path list, drag the scrubber (or press **▶ Preview**) to move a robot outline along the whole planned route, turning on the spot where the plan turns. It shows the shape only, at about 30 in per second, with no physics; Run & review drives the route with physics and timing. The note beside it names the path and the inches driven so far, and that path's card is marked in the list.
+**Preview.** Open a path and press **Preview** to watch that section. Press **Preview all paths** beside **Clear all paths** to follow the entire route. The current path is highlighted as the robot moves. In 2D, a translucent top view of the robot follows the route when its CAD is available. Otherwise, an outline shows its footprint. Use **Run & review** to test physics and timing.
 
 Use **Field obstacles** on an empty field to create boxes, circles, triangles and custom shapes. Disconnected pieces remain separate.
 

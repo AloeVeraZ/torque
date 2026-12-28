@@ -48,6 +48,9 @@ async function build(){
   copy(path.join(deps,'@yume-chan/adb/LICENSE'),'vendor/licenses/TANGO-LICENSE'); // web/usb.js bundles Tango into runtime.js
   copy(path.join(root,'sim-runtime/occt'),'occt');
   for(const f of ['boot.js','web.css','mobile-setup.css','restart.css'])copy(path.join(web,f),f);
+  // The folder chooser paints before the app loads its theme and saved preferences.
+  const themes=require('../ui/themes.js'),mono=themes.find(themes.COLOURS,'mono');
+  fs.appendFileSync(path.join(out,'web.css'),themes.css(mono).replaceAll(':root',':root:has(#web-welcome)'));
   copy(path.join(web,'station-host.js'),'ftc/host.js');fs.writeFileSync(path.join(out,'ftc/index.html'),driverStation());
   const scripts=['physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
   await require('./web-physics.cjs').build(out);

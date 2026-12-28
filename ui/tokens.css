@@ -73,6 +73,7 @@
   --ok-bg: #0d291a;
   --ok-line: #175437;
   --ok-fill: #24c27d;
+  --save-attention: light-dark(#856500, #ffda44);
   --warn: #f2af48;
   --warn-bg: #312108;
   --warn-line: #664610;

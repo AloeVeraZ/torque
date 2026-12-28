@@ -205,6 +205,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       const prompt=p.locator('#web-save-folder');
       const buttons=()=>prompt.locator('.button-row button:visible').allTextContents();
       const tab=p.locator('#web-save-folder-tab');
+      const attention=()=>tab.evaluate(b=>b.hasAttribute('data-needs-save'));
       const length=()=>p.evaluate(()=>document.querySelector('#sim-length').valueAsNumber);
       const setupName=()=>p.locator('#sim-setup strong').innerText();
       // Someone else's robots in Team 101: the prompt never writes over them.
@@ -222,6 +223,9 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await p.evaluate(()=>window.deck.robotStorage.setItem('torque-web:configuration-notes','{"team":"session"}'));
       await click('#drive-tab');
       assert.equal(await tab.innerText(),'Save to a folder');
+      assert.ok(await attention());
+      await p.waitForFunction(()=>getComputedStyle(document.querySelector('#web-save-folder-tab'),'::before').color==='rgb(133, 101, 0)');
+
       assert.equal(await p.evaluate(()=>document.querySelector('#export-tab').nextElementSibling.id),'web-save-folder-tab');
       assert.equal(await p.locator('#menu-folder').count(),0);
       await shot('save-folder-tab');
@@ -283,8 +287,12 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       assert.ok(await p.evaluate(name=>folderText('Empty parent/Session robots/Torque models',name).then(t=>t!==null),cad),'The session’s CAD is in the folder.');
       assert.ok(await p.evaluate(async id=>(await window.deck.simFile('model-read',id)).bytes.length>0,cad),'model:'+cad+' reads from the folder.');
       assert.deepEqual(await p.evaluate(()=>storedKeys()),[],'A temporary session keeps no exports or CAD in IndexedDB.');
-      // A linked folder: no button in the bar, Change robot folder above Restart opens the same question.
-      assert.equal(await tab.count(),0);
+      // A linked folder keeps the normal folder shortcut and the menu action.
+      assert.equal(await attention(),false);
+      assert.notEqual(await tab.evaluate(b=>getComputedStyle(b,'::before').color),'rgb(133, 101, 0)');
+      await shot('saved-folder-tab');
+      assert.equal(await tab.textContent(),'Change robot folder');
+      await tab.click();await click('#web-save-folder-later');
       await click('#more');
       assert.deepEqual(await p.locator('#menu [role=menuitem]:visible').evaluateAll(bs=>bs.slice(-2).map(b=>b.innerText.trim())),['Change robot folder','Restart']);
       await click('#menu-folder');

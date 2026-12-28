@@ -482,8 +482,7 @@ public class MyAuto implements DeckAutonomous {
           <button id="sim-import-pp" class="secondary" type="button" title="Replace the starting pose and paths with a .pp file from Pedro Pathing or Torque. Ctrl+Z undoes the import.">Import</button>
         </div>
         <ol id="sim-pin-list" class="sim-list sim-path-list"></ol>
-        <div id="sim-preview-row" class="sim-preview-row" hidden><button id="sim-preview-play" class="secondary" type="button"><span aria-hidden="true">▶</span> Preview</button><input id="sim-preview" type="range" min="0" max="1000" step="1" value="0" aria-label="Robot position along the route" title="Moves an outline of the robot along the planned route to show its shape. Run & review drives it with real physics and timing."><output id="sim-preview-note" class="hint" for="sim-preview"></output></div>
-        <div class="sim-path-tools"><button id="sim-clear-pins" class="secondary" type="button">Clear all paths</button></div>
+        <div class="sim-path-tools"><button id="sim-preview-play" class="secondary" type="button" disabled>Preview all paths</button><button id="sim-clear-pins" class="secondary" type="button">Clear all paths</button></div>
         <label>Route shape</label>${segmented('style',STYLES,'Route shape')}
         <label>Turning</label>${segmented('rotate',{auto:'Turn to fit',off:'Keep heading'},'Turning')}<p id="sim-rotate-note" class="hint"></p>
         <div class="start-xy"><div><label for="sim-clearance" title="The planner aims for this much space around obstacles. Turns and curves can pass closer.">Obstacle spacing target · in</label><input id="sim-clearance" type="number" min="0.05" data-slider-max="6" step="any" data-slider-step="0.05"></div><div><label>&nbsp;</label><button id="sim-optimize" class="secondary" type="button">Optimize</button></div></div>
@@ -844,7 +843,7 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-zones').replaceChildren(...l.zones.map(z=>zoneShape(z,sel===z?' selected':'')),...(sel?handles(sel).map(h=>svg('circle',{class:'sim-handle',cx:h.x,cy:h.y,r:1.4*marker()})):[]));paint.hit=null;
     const focus=curveFocus();
     $('#sim-route').replaceChildren(...focus<0?onionShapes():[],...(l.route?routeShapes(l.route):draftPaths(l)));
-    drawControls();$('#sim-preview-row').hidden=!l.route;drawPreview();
+    drawControls();$('#sim-preview-play').disabled=!l.route?.segments?.length;drawPreview();
     const hard=hardIssues();$('#sim-pins').replaceChildren(...l.pins.map((p,i)=>{if(gesture?.mode==='move'&&gesture.index===i)p=pose;const n=svg('g',{class:'sim-pin'+(focus>=0&&i!==focus&&i!==focus-1?' sim-muted-leg':'')+(selected?.kind==='pin'&&selected.index===i?' selected':'')+(p.wait>0||p.action?' stop':'')+(hard.some(q=>q.pin===i)?' blocked':diagnostics.some(q=>q.pin===i)?' unclear':'')+(reviewing(i)?' reviewing':''),transform:`translate(${p.x} ${p.y}) scale(${marker()})`,'data-pin':i});
       // A pin that turns the robot shows the heading it turns to.
     if(finite(p.turn)){const h=l.route?.stops[i]?.turn??p.turn;n.append(svg('path',{class:'sim-pin-turn',d:`M0 0L${(5.2*Math.cos(h*Math.PI/180)).toFixed(2)} ${(5.2*Math.sin(h*Math.PI/180)).toFixed(2)}`}));}
@@ -1314,7 +1313,7 @@ public class MyAuto implements DeckAutonomous {
     for(const s of parts)for(let j=0;j<=40;j++){const t=j/40,p=bez(s.points,t);if(prev)since+=Math.hypot(p.x-prev.x,p.y-prev.y);prev=p;if(since<8&&!(s===parts.at(-1)&&j===40))continue;since=0;
       const h=planner.headingAt(s,t);out.push(svg('polygon',{class:'sim-onion',points:pts(planner.body({...p,heading:finite(h)?h:finite(route.heading)?route.heading:start.heading},fp))}));}
     return out.slice(0,60);}
-  // Route preview (Paths step): the scrubber moves a robot outline along the planned route, without physics.
+  // Route preview (Paths step): move the robot along the planned route, without physics.
   let previewAt=0,previewCache=null,previewTimer=0;
   function previewPath(){const route=L().route;if(!route)return null;if(previewCache?.route!==route){const fp=route.footprint||geometry().footprint;previewCache={route,fp,poses:planner.previewPoses(route,fp,start)};}return previewCache.poses.length?previewCache:null;}
   function previewPose(){const c=previewPath();if(!c)return null;const p=c.poses,last=p.at(-1),s=previewAt/1000*last.s;let lo=0,hi=p.length-1;while(lo<hi){const m=(lo+hi)>>1;if(p[m].s<s)lo=m+1;else hi=m;}
@@ -1328,13 +1327,21 @@ public class MyAuto implements DeckAutonomous {
     return {kind,name:pose.action||'Pause',progress,target:aims&&(l.field==='biobuzz'||m.target)?MECH.target(m,l.field,l.alliance,pose.cell):null,shooters:fixed,
       intakes:m.enabled&&m.intakes.length?[...new Set(m.intakes.flatMap(i=>i.sides))]:['front'],dims:{length:project.robot.length,width:project.robot.width}};}
   function drawPreview(){const q=tab==='plan'&&previewAt>0&&previewPose(),act=q?.act;
-    $('#sim-preview-note').textContent=q?`Path ${q.path+1}${act?' · '+act.name:q.turning?' · turning':''} · ${field.round(q.d)} of ${field.round(q.total)} in`:'';
     // The path card being previewed is marked in the list.
     for(const li of $$('#sim-pin-list .sim-path-row'))li.classList.toggle('previewing',!!q&&li.dataset.path===String(q.path));
     if(scene3d())view3d?.update(frame,state3d());
-    if(!q)return $('#sim-preview-ghost').replaceChildren();const r=q.heading*Math.PI/180;
-    $('#sim-preview-ghost').replaceChildren(svg('polygon',{class:'sim-preview-robot'+(act?' acting':''),points:pts(planner.body(q,q.fp))}),svg('path',{class:'sim-preview-heading',d:`M${q.x.toFixed(2)} ${q.y.toFixed(2)}L${(q.x+Math.cos(r)*q.fp.front).toFixed(2)} ${(q.y+Math.sin(r)*q.fp.front).toFixed(2)}`}),...previewActShapes(q));}
-  // The 2D outline's action: pieces flying to the goal along a dashed aim line, the intake side lit, or a ring for a pause.
+    const ghost=$('#sim-preview-ghost');
+    if(!q)return ghost.replaceChildren();
+    // The field overlay points up. The CAD image is in robot coordinates with Y pointing right.
+    if(model?.picture){
+      previewCad.setAttribute('transform',`translate(${q.x} ${q.y}) rotate(${q.heading}) scale(1 -1)`);
+      if(ghost.firstChild!==previewCad||act||ghost.childElementCount>1)ghost.replaceChildren(previewCad,...previewActShapes(q));
+      return;
+    }
+    const r=q.heading*Math.PI/180;
+    ghost.replaceChildren(svg('polygon',{class:'sim-preview-robot'+(act?' acting':''),points:pts(planner.body(q,q.fp))}),svg('path',{class:'sim-preview-heading',d:`M${q.x} ${q.y}L${q.x+Math.cos(r)*q.fp.front} ${q.y+Math.sin(r)*q.fp.front}`}),...previewActShapes(q));}
+  const previewCad=svg('use',{href:'#sim-robot-image',opacity:.62});
+  // Keep action cues above both the CAD model and the fallback outline.
   function previewActShapes(q){const a=q.act;if(!a)return [];const h=q.heading*Math.PI/180,c=Math.cos(h),s=Math.sin(h),at=(ox,oy)=>({x:q.x+ox*c-oy*s,y:q.y+ox*s+oy*c}),out=[];
     const k=a.progress??(performance.now()/900)%1;
     if(a.kind==='wait'||a.kind==='custom')out.push(svg('circle',{class:'sim-preview-act',cx:q.x,cy:q.y,r:(Math.max(q.fp.front,q.fp.rear,q.fp.half)+2+3*k).toFixed(2),'stroke-opacity':(1-k).toFixed(2)}));
@@ -1344,19 +1351,42 @@ public class MyAuto implements DeckAutonomous {
       out.push(svg('polyline',{class:'sim-preview-act aim',points:pts([o,g])}));
       if(a.kind==='shoot')for(let n=0;n<3;n++){const f=(k*3+n/3)%1;out.push(svg('circle',{class:'sim-preview-piece',cx:(o.x+(g.x-o.x)*f).toFixed(2),cy:(o.y+(g.y-o.y)*f).toFixed(2),r:1.6}));}}
     return out;}
-  // Preview of one path, from the button in its open card: the outline drives that path and shows what its pin does.
+  // A single playback loop keeps the individual cards and whole route in sync.
   let previewOnly=null;
-  function syncPreviewButtons(){for(const b of $$('#sim-pin-list [data-preview]')){const on=previewOnly===Number(b.dataset.preview)&&!!previewTimer;b.textContent=on?'■ Stop':'▶ Preview';b.setAttribute('aria-pressed',String(on));}}
-  function previewOne(i){
-    if(previewTimer){const same=previewOnly===i;previewStop();if(same){previewAt=0;drawPreview();return;}}
+  function syncPreviewButtons(){
+    const all=$('#sim-preview-play'),playing=previewOnly===null&&!!previewTimer;
+    all.textContent=playing?'Stop preview':'Preview all paths';
+    all.setAttribute('aria-pressed',String(playing));
+    for(const b of $$('#sim-pin-list [data-preview]')){
+      const on=previewOnly===Number(b.dataset.preview)&&!!previewTimer;
+      b.textContent=on?'■ Stop':'▶ Preview';b.setAttribute('aria-pressed',String(on));
+    }
+  }
+  function previewStop(){
+    cancelAnimationFrame(previewTimer);previewTimer=0;previewOnly=null;previewAt=0;
+    syncPreviewButtons();drawPreview();
+  }
+  function playPreview(i=null){
+    if(previewTimer){const same=previewOnly===i;previewStop();if(same)return;}
     const c=previewPath();if(!c)return status('#sim-plan-status','Nothing to preview yet, because the route is not planned.');
-    const p=c.poses,total=p.at(-1).s;let a=null,b=null;p.forEach((q,k)=>{if(q.path!==i)return;if(a===null)a=k?p[k-1].s:0;b=q.s;});
-    if(a===null||!(total>0))return status('#sim-plan-status',`Path ${i+1} is not part of the planned route yet.`);
-    const from=Math.max(.01,(a+.02)/total*1000),to=Math.max(from,b/total*1000),seconds=Math.max(1.5,Math.min(12,(b-a)/30));let last=performance.now();
-    previewOnly=i;previewAt=from;
-    const tick=now=>{previewAt=Math.min(to,previewAt+(now-last)/1000/seconds*(to-from));last=now;drawPreview();if(previewAt<to&&tab==='plan'&&L().route===c.route&&openPath()===i)previewTimer=requestAnimationFrame(tick);else{previewStop();previewAt=0;drawPreview();}};
-    previewTimer=requestAnimationFrame(tick);syncPreviewButtons();drawPreview();}
-  function previewStop(){cancelAnimationFrame(previewTimer);previewTimer=0;previewOnly=null;syncPreviewButtons();$('#sim-preview-play').replaceChildren(Object.assign(document.createElement('span'),{ariaHidden:'true',textContent:'▶'}),' Preview');}
+    const p=c.poses,total=p.at(-1).s;
+    if(!(total>0))return;
+    let from=0,to=total;
+    if(i!==null){
+      const first=p.findIndex(q=>q.path===i);
+      if(first<0)return status('#sim-plan-status',`Path ${i+1} is not part of the planned route yet.`);
+      from=first?p[first-1].s:0;to=p.findLast(q=>q.path===i).s;
+    }
+    const duration=1000*Math.max(1.5,Math.min(i===null?20:12,(to-from)/30)),began=performance.now();
+    previewOnly=i;
+    const tick=now=>{
+      const progress=Math.max(0,(now-began)/duration);
+      if(progress>=1||tab!=='plan'||L().route!==c.route||(i!==null&&openPath()!==i))return previewStop();
+      previewAt=1000*(from+Math.max(.001,progress)*(to-from))/total;
+      drawPreview();previewTimer=requestAnimationFrame(tick);
+    };
+    previewTimer=requestAnimationFrame(tick);syncPreviewButtons();
+  }
   // Pins should stay connected while the planner checks clearance. A dashed
   // sketch is a guide, never a trajectory for playback or code generation.
   function draftPaths(l){
@@ -1826,10 +1856,7 @@ public class MyAuto implements DeckAutonomous {
   graph.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
   graph.addEventListener('keydown',e=>{if(!active||effects.session||e.ctrlKey||e.metaKey||e.altKey)return;if(e.key===' '){spaceHeld=true;if(zoom.z>1.001)e.preventDefault();return;}const k={'+':'in','=':'in','-':'out','_':'out','0':'fit'}[e.key];if(!k||project.view==='3d')return;e.preventDefault();k==='fit'?(zoom.z=1,applyZoom()):zoomBy(k==='in'?1.4:1/1.4);});
   graph.addEventListener('keyup',e=>{if(e.key===' ')spaceHeld=false;});addEventListener('blur',()=>{spaceHeld=false;});
-  $('#sim-preview').oninput=e=>{previewStop();previewAt=Number(e.target.value);drawPreview();};
-  // About 30 inches of route per second, between 2 and 20 seconds; stops if the route changes or the tab is left.
-  $('#sim-preview-play').onclick=()=>{if(previewTimer)return previewStop();const c=previewPath();if(!c)return;if(previewAt>=1000)previewAt=0;const seconds=Math.max(2,Math.min(20,c.poses.at(-1).s/30));let last=performance.now();
-    $('#sim-preview-play').textContent='Pause';const tick=now=>{previewAt=Math.min(1000,previewAt+(now-last)/seconds);last=now;$('#sim-preview').value=String(Math.round(previewAt));drawPreview();if(previewAt<1000&&tab==='plan'&&L().route===c.route)previewTimer=requestAnimationFrame(tick);else previewStop();};previewTimer=requestAnimationFrame(tick);};
+  $('#sim-preview-play').onclick=()=>playPreview();
 
   // A drag that ends without its pointer coming up keeps what it moved, as one that does.
   const dropDrag=()=>{const moved=drag?.moved&&drag.kind;drag=null;if(moved)changed(moved==='pin'||moved==='control'?'pins':'zones');};
@@ -1973,7 +2000,7 @@ public class MyAuto implements DeckAutonomous {
         tools.append(options);
         const preview=document.createElement('button');
         preview.type='button';preview.className='secondary sim-path-preview';preview.dataset.preview=i;
-        preview.onclick=()=>previewOne(i);tools.append(preview);
+        preview.onclick=()=>playPreview(i);tools.append(preview);
         card.querySelector('.sim-path-head').after(tools);
       }
       return card;
@@ -2449,7 +2476,7 @@ public class MyAuto implements DeckAutonomous {
     document.querySelector('[data-field-page] .sim-setup-cols').inert=locked;for(const id of ['#sim-start-step','#sim-obstacle-step'])$(id).inert=locked;
     // Its help (?) stays open to everyone: only the bar's editing controls hold still.
     const pathBar=$('.sim-path-bar');if(pathBar)pathBar.inert=false;
-    for(const el of [$('#sim-zone-editor'),...(pathBar?[...pathBar.children].filter(c=>!c.matches('.sim-help-button')):[]),$('.sim-path-tools'),$('#sim-pin-list'),$('#sim-clearance')?.closest('.start-xy')])if(el)el.inert=locked;
+    for(const el of [$('#sim-zone-editor'),...(pathBar?[...pathBar.children].filter(c=>!c.matches('.sim-help-button')):[]),$('#sim-clear-pins'),$('#sim-pin-list'),$('#sim-clearance')?.closest('.start-xy')])if(el)el.inert=locked;
     root.toggleAttribute('data-demo',locked);
     document.querySelector('[data-setup-page=controller]').toggleAttribute('data-demo',kit);kitSensingPanel();demoMechanisms(demo);
     const note=$('#sim-demo-note'),full=project.layouts.length>=MAX_PATHS;note.hidden=!locked;

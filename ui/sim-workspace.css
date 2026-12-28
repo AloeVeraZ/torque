@@ -398,7 +398,7 @@ body.sim-workspace{overflow:hidden}
 #sim-route-step .sim-settings-page{position:relative}
 #sim-route-step .sim-settings-page>h2{display:none}
 .sim-workspace #sim-pin-list{flex:1;min-height:90px;max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-block:6px}
-#sim-route-step .sim-path-tools{display:grid;flex:none;padding-top:10px;border-top:1px solid var(--line)}
+#sim-route-step .sim-path-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:none;padding-top:10px;border-top:1px solid var(--line)}
 #sim-route-step .sim-path-tools>button{padding:4px;min-width:0;min-height:36px;height:auto;white-space:normal;font-size:var(--text-sm)}
 @media(max-width:700px){
  .sim-workspace #sim-pin-list{flex:auto;max-height:55dvh}
@@ -486,7 +486,7 @@ body.sim-workspace{overflow:hidden}
 .sim-path-list .sim-field-main .sim-steps :is(.sim-steps-hint,.sim-steps-empty){display:none}
 .sim-path-list .sim-field-main .sim-steps-list:empty{display:none}
 .sim-path-list .sim-field-main .sim-steps-list{margin:0 0 6px;padding:0}
-.sim-preview-row{display:none!important}
+
 .sim-path-list .sim-path-row:not(.selected){cursor:pointer}
 .driver-station .sim-path-list .sim-path-preview{min-height:26px;padding:2px 10px;font-size:var(--text-xs);border-radius:var(--r-ctl)}
 .driver-station .sim-path-list .sim-path-preview[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
