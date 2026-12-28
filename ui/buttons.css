@@ -86,7 +86,7 @@
   /* Project files and tools share a cool tint. Navigation follows the app
      colour. Keep the outer status edge independent of the current step. */
   body.driver-station :is(.sim-setup-actions > button, #setup-tools-toggle, #sim-setup,
-    #drive-maintenance summary, #drive-maintenance button, #web-storage-label) {
+    #drive-maintenance, #hub-actions button, #web-storage-label) {
     --tool: color-mix(in oklab, var(--btn-sim) 68%, var(--accent));
     --edge: color-mix(in srgb, var(--tool) 72%, var(--line));
     --face: color-mix(in srgb, var(--tool) 20%, var(--surface));

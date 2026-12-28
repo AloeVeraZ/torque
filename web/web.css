@@ -30,8 +30,6 @@
   }
   body.web-loading > :not(#web-welcome) {visibility:hidden}
   #web-offline {max-width:26rem;margin:0}
-  #drive-maintenance {margin-top:var(--space-3)}
-  #drive-maintenance .button-row {margin-top:var(--space-2)}
   #web-maintenance p {margin:0 0 .75rem}
   #web-maintenance a {color:var(--accent-text)}
   #web-hub {width:min(32rem,92vw)}
@@ -135,11 +133,7 @@
   #hub-wifi-steps [aria-busy]::before {corner-shape:round}
   #hub-wifi-on output {display:block;margin-block:var(--space-2);font-size:var(--display-lg);overflow-wrap:anywhere;user-select:text}
   #hub-wifi-form label:first-child {margin-top:0}
-  #hub-wifi :is(#hub-wifi-back,#hub-wifi-know) {padding-top:var(--space-4);border-top:1px solid var(--line)}
-  #hub-wifi-know h3 {margin:0}
-  #hub-wifi-know ul {margin:0;padding:0;list-style:none;color:var(--muted)}
-  #hub-wifi-know li {padding-block:var(--space-3);line-height:1.5}
-  #hub-wifi-know li + li {border-top:1px solid var(--line)}
+  #hub-wifi #hub-wifi-back {padding-top:var(--space-4);border-top:1px solid var(--line)}
 }
 /* Setup → Hubs: another Driver Station has the robot (web/takeover.js). */
 @layer features {

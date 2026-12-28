@@ -152,7 +152,6 @@ export function setupHubWifi(env){
           <details id="hub-wifi-details" hidden><summary>Show details</summary><pre></pre></details>
           <button type="button" id="hub-wifi-test" class="secondary" hidden>Test again</button>
         </div></div>
-        <p>Put a Control Hub on your Wi-Fi, so this computer keeps its internet while you work on the robot. This is for practice at home or school. At an event the robot must use its own Wi-Fi, with only your Driver Station connected in a match (rule R704).</p>
         <p id="hub-wifi-cable" class="hub-wifi-row" role="status" hidden><b>USB cable test</b><span></span></p>
         <ol id="hub-wifi-steps" aria-live="polite" hidden></ol>
         <div id="hub-wifi-on" hidden>
@@ -162,8 +161,7 @@ export function setupHubWifi(env){
           <div class="button-row"><button type="button" id="hub-wifi-drive" class="primary">Drive</button><button type="button" id="hub-wifi-copy" class="secondary">Copy address</button></div>
         </div>
         <div id="hub-wifi-plug" hidden>
-          <p></p>
-          <p id="hub-wifi-only">This works on a Control Hub only, not on a Driver Hub or a phone.</p>
+          <p id="hub-wifi-only" hidden>This browser can’t use a USB cable. Open Torque in Chrome on a computer to change a robot’s Wi-Fi.</p>
           <button type="button" id="hub-wifi-choose" class="primary">Choose the Control Hub</button>
         </div>
         <div id="hub-wifi-saved" hidden><p></p>
@@ -179,12 +177,6 @@ export function setupHubWifi(env){
           <p id="hub-wifi-forgets"></p>
         </form>
         <div id="hub-wifi-back" hidden><button type="button" class="secondary">Go back to the robot’s own Wi-Fi</button><p></p></div>
-        <div id="hub-wifi-know"><h3>Good to know</h3><ul>
-          <li>At an event the robot’s own Wi-Fi is the only one allowed (rule R704), and teams may not set up a Wi-Fi there (rule E301).</li>
-          <li>A REV Driver Hub connects only to the robot’s own Wi-Fi. While the robot is on another Wi-Fi, drive it from Torque.</li>
-          <li>The Robot Controller’s Self Inspect shows its Wi-Fi rows as failing while the robot is on another Wi-Fi.</li>
-          <li>The Wi-Fi’s password goes to the robot once, over the cable. Torque does not keep it.</li>
-        </ul></div>
       </div>
     </section>`);
   const find=id=>document.getElementById('hub-wifi-'+id),panel=document.getElementById('hub-wifi');
@@ -221,7 +213,6 @@ export function setupHubWifi(env){
     const on=status?.state==='on'&&!!status.address,saved=status?.name,ready=found&&tested&&!working,form=ready&&(!saved||typing);
     // The robot is unplugged to drive it: its address stays on the page, with the way to choose a hub this site has never used under it.
     find('on').hidden=working||typing||!on;
-    find('plug').firstElementChild.textContent=on||env.overWifi()?'Plug a Control Hub in with USB-C to change its Wi-Fi.':'Plug the Control Hub into this computer with a USB-C cable.';
     find('choose').className=on?'secondary':'primary';find('plug').hidden=found;find('cable').hidden=!found||tested===null&&env.overWifi();
     find('cable').lastElementChild.textContent=tested===null?'Sending to the robot and reading back.':tested?'Passed. Torque can send to this robot and read from it.':'Did not pass.';
     steps.hidden=!working;
@@ -465,7 +456,7 @@ export function setupHubWifi(env){
   const watch=new MutationObserver(seen);
   for(const host of hosts)for(let el=host;el;el=el.parentElement)watch.observe(el,{attributes:true,attributeFilter:['hidden','open']});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&shown&&!found&&!busy)void look();});
-  if(!env.usb.supported){find('only').textContent='This browser can’t use a USB cable. Open Torque in Chrome on a computer to change a robot’s Wi-Fi.';find('choose').hidden=true;}
+  if(!env.usb.supported){find('only').hidden=false;find('choose').hidden=true;}
   paint();
   seen();
 }

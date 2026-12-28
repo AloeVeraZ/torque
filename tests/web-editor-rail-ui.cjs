@@ -19,6 +19,23 @@ const assert=require('node:assert/strict');
     await page.waitForSelector('#open-usb');
     assert.deepEqual(await page.locator('#drive-hardware button').allTextContents(),['Control Hub','Other connection']);
     assert.equal(await page.locator('#connect-view .hub-network').count(),0);
+    async function checkHub(root){
+      const ip=page.locator(root+' .hub-extras > button'),wifi=page.locator(root+' .wifi-tool > summary');
+      const tools=await page.locator('#drive-maintenance').boundingBox(),manage=await page.locator('#manage-robots').boundingBox();
+      assert.equal(tools.y,manage.y);
+      const row=await ip.boundingBox(),setup=await wifi.boundingBox();
+      assert.equal(row.width,setup.width);
+      assert.equal(row.height,setup.height);
+      await ip.click();
+      const input=page.locator(root+' .hub-extras .robot-address input');
+      assert.ok(await ip.isHidden()&&await input.evaluate(el=>el===document.activeElement));
+      assert.equal((await input.boundingBox()).y,row.y);
+      assert.equal((await wifi.boundingBox()).y,setup.y);
+      await input.fill('300.1.2.3');await input.press('Enter');
+      assert.ok(await page.isVisible(root+' .hub-extras .robot-address [role=alert]'));
+      await input.press('Escape');assert.ok(await ip.isVisible());
+    }
+    await checkHub('#connect-view');
     await page.click('#drive-other');
     assert.ok(await page.isVisible('#other-connection'));
     assert.equal(await page.isVisible('#open-usb'),false);
@@ -36,8 +53,10 @@ const assert=require('node:assert/strict');
     assert.ok(await page.isVisible('#setup-other-error'));
     assert.ok(await page.isVisible('#manage-robots'));
     await page.click('.setup-connect [data-device=hub]');
+    await checkHub('.setup-connect');
     await page.click('.setup-connect .wifi-tool summary');
     await page.waitForSelector('#hub-wifi');
+    assert.equal((await page.innerText('#hub-wifi')).trim(),'Choose the Control Hub');
     await page.click('#drive-tab');
     await page.waitForSelector('#open-usb');
     for(const [section,labels] of Object.entries({
@@ -83,7 +102,7 @@ const assert=require('node:assert/strict');
       const hidden=await touch.evaluate(()=>{
         document.documentElement.setAttribute('data-theme-logo','');
         for(const name of document.querySelectorAll('header .controller small'))name.textContent='Long gamepad name '.repeat(5);
-        const controls=document.querySelectorAll('header button,#drive-hardware button,#manage-robots');
+        const controls=document.querySelectorAll('header button,#drive-hardware button,#manage-robots,#drive-maintenance');
         return [...controls].filter(b=>{
           const r=b.getBoundingClientRect();
           return r.width>0&&(r.right>innerWidth+.5||r.left<-.5||!b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)));

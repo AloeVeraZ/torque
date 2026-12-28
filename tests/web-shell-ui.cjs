@@ -248,7 +248,7 @@ fs.mkdirSync(results,{recursive:true});
       removeColour(colours[0]);removeTheme({id:'custom-x',name:'X',for:'app'});removeFont({id:'custom-y',name:'Y'});window.deckRun=run;return [asked,colours.length-had];}),[0,0]);
     await p.reload();await visible('#open-wifi');await shot('continue');
     assert.equal(await p.locator('#web-continue-work').count(),0);
-    await click('#drive-maintenance summary');
+    await click('#drive-maintenance');
     for(const action of ['backup','packages']){
       await click('#drive-'+action);
       await click('#web-'+action+'-dialog form[method=dialog] button');

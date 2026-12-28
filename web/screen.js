@@ -171,19 +171,23 @@ export function setupBrowserUI({app,robot}){
   $('#menu-files').insertAdjacentHTML('beforeend',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
   for(const host of document.querySelectorAll('.hub-extras')){
-    const prefix=host.closest('.setup-connect')?'setup':'drive';
-    host.insertAdjacentHTML('beforeend',`
-    <div class="hub-tools"><strong>Control Hub tools</strong>
-    <details class="wifi-tool"><summary>Set up Wi-Fi over USB-C</summary></details>
-    <details id="${prefix}-maintenance">
-      <summary>Hub updates and backups</summary>
-      <div class="button-row">
-        <button type="button" class="secondary" id="${prefix}-backup" aria-haspopup="dialog">Back up team files</button>
-        <button type="button" class="secondary" id="${prefix}-packages" aria-haspopup="dialog">Prepare update</button>
-      </div>
-    </details></div>`);
+    host.insertAdjacentHTML('beforeend','<details class="wifi-tool"><summary class="secondary">Set up Wi-Fi over USB-C</summary></details>');
   }
-  for(const action of ['backup','packages'])$('#setup-'+action).onclick=()=>$('#drive-'+action).click();
+  const actions=document.createElement('div');
+  actions.className='robot-actions';
+  $('#manage-robots').before(actions);
+  actions.append($('#manage-robots'));
+  actions.insertAdjacentHTML('beforeend',`
+    <button type="button" id="drive-maintenance" class="secondary" aria-controls="hub-actions" aria-expanded="false">Hub updates and backups</button>
+    <div id="hub-actions" class="button-row" hidden>
+      <button type="button" class="secondary" id="drive-backup" aria-haspopup="dialog">Back up team files</button>
+      <button type="button" class="secondary" id="drive-packages" aria-haspopup="dialog">Prepare update</button>
+    </div>`);
+  $('#drive-maintenance').onclick=()=>{
+    const panel=$('#hub-actions');
+    panel.hidden=!panel.hidden;
+    $('#drive-maintenance').setAttribute('aria-expanded',String(!panel.hidden));
+  };
   const maintenance=`
     <details id="web-maintenance">
       <summary>How to update your Hub</summary>

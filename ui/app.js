@@ -303,8 +303,15 @@ $('#rs-conn-mm').hidden=!!api.web;
 for(const host of document.querySelectorAll('.hub-extras')){
   const setup=!!host.closest('.setup-connect'),form=addressForm(setup?'setup-hub':'drive-hub-address',setup,true);
   const toggle=el('button','secondary','Connect by IP address');toggle.type='button';toggle.setAttribute('aria-controls',form.id);
-  toggle.setAttribute('aria-expanded','false');form.hidden=true;
-  toggle.onclick=()=>{form.hidden=!form.hidden;toggle.setAttribute('aria-expanded',String(!form.hidden));if(!form.hidden)form.querySelector('input').focus();};
+  const input=form.querySelector('input');
+  form.querySelector('label').className='sr-only';
+  input.placeholder='IP address';form.hidden=true;
+  toggle.onclick=()=>{toggle.hidden=true;form.hidden=false;input.focus();};
+  input.onkeydown=e=>{
+    if(e.key==='Escape'&&!form.querySelector('button').disabled){
+      form.hidden=true;toggle.hidden=false;toggle.focus();
+    }
+  };
   host.append(toggle,form);
 }
 $('#add-saved-robot').onclick=()=>showRobotForm(true);

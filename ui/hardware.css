@@ -40,9 +40,6 @@
   .hardware-card .button-row button {padding:6px;white-space:normal}
 }
 
-#connect-view #drive-maintenance summary {
-  box-sizing:border-box;width:min(100%,310px);min-height:44px;justify-content:flex-start;
-}
 .robot-address label {display:block;font-weight:600;margin:0 0 10px}
 .robot-address div {display:flex;gap:10px;flex-wrap:wrap}
 .robot-address input {flex:1 1 170px;min-width:0;min-height:44px;font-size:16px}
@@ -54,7 +51,6 @@
   .hardware-card .button-row {gap:6px}
   #connect-view .connect-head {gap:6px}
   #connect-view .connect-head h1 {font-size:22px}
-  #connect-view #drive-maintenance summary {width:100%}
 }
 
 #manage-robots {display:inline-flex;align-items:center;gap:8px;min-height:44px}
@@ -67,15 +63,21 @@
   #library-search {width:100%;max-width:none}
 }
 
-.hub-extras,.hub-tools,.robot-side {display:grid;gap:14px;min-width:0}
+.hub-extras,.robot-side {display:grid;gap:14px;min-width:0}
 .hub-extras,#rs-conn-mm {margin-top:12px}
-.hub-extras > button,#rs-conn-mm {width:100%;min-height:44px}
-.hub-tools {border-top:1px solid var(--line);padding-top:18px;margin-top:6px}
-.hub-tools summary {cursor:pointer;line-height:1.5}
+.hub-extras > button,.hub-extras .wifi-tool > summary,#rs-conn-mm {box-sizing:border-box;width:100%;min-height:44px}
+.hub-extras .wifi-tool > summary {display:flex;align-items:center;justify-content:center;cursor:pointer}
+.hub-extras .robot-address div {flex-wrap:nowrap}
+.setup-connect .hub-extras .robot-address input {margin:0}
+.hub-extras .robot-address button {flex:none}
+.robot-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.robot-actions button {min-width:0;min-height:44px;height:auto;white-space:normal;padding:8px;justify-content:center}
+#hub-actions {grid-column:1/-1;flex-wrap:wrap}
+#hub-actions button {flex:1}
 #hub-wifi .settings-group-body {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:14px}
 #hub-wifi input {width:100%;min-width:0}
 #shared-robots {min-width:0}
-#shared-robots #manage-robots {margin-bottom:14px}
+#shared-robots > #manage-robots {margin-bottom:14px}
 #shared-robots .saved-row {flex-wrap:wrap}
 #shared-robots .saved-actions {flex-wrap:wrap}
 #shared-robots .recent-robot .hub-picture {width:34px;height:34px;flex:none}
@@ -88,7 +90,8 @@
 #rs-conn-status .dot {background:currentColor;flex:none}
 @media(max-width:670px){
   #connect-view .robot-side,#connect-view #shared-robots {display:contents}
-  #connect-view #manage-robots {grid-row:1;justify-self:start;margin:0}
+  #connect-view :is(.robot-actions,#shared-robots > #manage-robots) {grid-row:1;margin:0}
+  .robot-actions button {font-size:13px}
   #connect-view #library-panel {grid-row:2}
   #connect-view #connect-title {display:none}
 }
