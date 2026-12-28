@@ -264,6 +264,12 @@ test('route estimates use matching accepted drive and localizer measurements, ne
   r.tracking={hardware:A.dependency(p,'localizer'),forward:.02,strafe:.016};
   c.motion={at:r.at,source:'wheel-encoder-estimate',forward:[{power:.2,ticks:400},{power:.4,ticks:800}],strafe:[{power:.2,ticks:300},{power:.4,ticks:600}]};
   assert.deepEqual(A.simulationDrive(p),{forward:40,strafe:24});
+  assert.deepEqual(F.autonomousHardware(p).response,{maxForward:40,maxStrafe:24});
+  const perWheel=value=>Object.fromEntries(Object.keys(r.evidence.encoders).map(name=>[name,value]));
+  c.comp={at:'later',kS:perWheel(.08),balance:perWheel(1)};
+  assert.ok(!F.autonomousHardware(p).drive.comp);
+  r.turnProfile={at:'later'};
+  assert.ok(F.autonomousHardware(p).drive.comp,'the accepted turn retry supplies motor compensation');
   p.sensors.localization='encoders';assert.equal(A.simulationDrive(p),null);
   r.hardware=A.dependency(p,'drive');
   r.evidence.heading={kind:'hub',still:{n:8,rate:-.1}};

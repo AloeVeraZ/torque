@@ -53,9 +53,9 @@ const noGL=process.env.DECK_TEST_NO_WEBGL==='1';
     assert.ok(await p.locator('#cal-gate').isVisible());
     assert.match(await p.locator('#cal-gate').textContent(),/Connect/,'the shared notice says why');
     assert.equal(await chassisPane.getByText('Connect the selected robot to start tuning.').count(),0);
-    // Offline, each check can still be practised on the simulated robot; Results has no Run of its own.
+    // Offline, each check waits for a real robot; Results has no Run of its own.
     assert.deepEqual(await chassisPane.locator('[data-fca-rerun]').evaluateAll(xs=>xs.map(x=>[x.dataset.fcaRerun,x.textContent,x.disabled])),
-      ROWS.filter(id=>id!=='results').map(id=>[id,'Run in simulation',false]));
+      ROWS.filter(id=>id!=='results').map(id=>[id,'Run',true]));
     assert.deepEqual(await p.locator('[data-robot-section]').evaluateAll(xs=>xs.map(x=>[x.dataset.robotSection,x.textContent])),[['chassis','Chassis tuning'],['measurements','Chassis tuning'],['mechanisms','Mechanisms'],['camera','Onboard camera']],'Automatic tuning: Chassis tuning; Manual tuning: Chassis tuning, Mechanisms, Onboard camera; no Electronics');
     const heading=chassisPane.locator('[data-phase=odometry]');
     assert.match(await heading.innerText(),/Pinpoint/);

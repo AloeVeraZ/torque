@@ -197,6 +197,7 @@ const robotFullscreen=window.DeckRobotFullscreen.create(api),touchscreen=window.
 function driveFocus(){setTimeout(()=>{if(state.page==='drive'&&!document.querySelector('dialog[open]')&&$('#menu').hidden&&$('#wifi-popover').hidden&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]'))void api.robotFocus?.().catch(()=>{});},0);}
 document.addEventListener('click',event=>{if(event.pointerType)driveFocus();});document.addEventListener('close',driveFocus,true);
 const simulation=window.DeckSimulation.create($('#simulation-view'),{calibrate:$('#calibrate-view'),setup:$('#setup-view'),export:$('#export-view')});
+showHubPhoto($('.setup-connect .hub-picture'));
 for(const view of [$('#connect-view'),$('.setup-connect')]){
   for(const b of view.querySelectorAll('.hardware-picker button'))b.onclick=()=>selectHardware(view,b.dataset.device);
   const controller=view.querySelector('.hardware-picker')?.dataset.controller;

@@ -1135,15 +1135,15 @@
       // (said: the reasons above Run All); each button keeps its own title.
       let why='';
       const item=(x,i)=>{
-        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):x.state==='done'&&TUNE().higher(x)?TUNE().higherWords(TUNE().higher(x)):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().refuse&&!!H().simulateCheck,
-          saved=offline&&HISTORY().recheck(x.id,x),needsRobot=x.id!=='results'&&offline&&!saved&&(x.id.startsWith('test:')||H().canSimulateCheck?.()===false),
-          verb=offline?(saved?'Recheck saved readings':'Run in simulation'):['todo','blocked'].includes(x.state)?'Run':'Run again';
-        const reason=offline||running?'':unavailable||(['checks','devices','test:imu-still','test:imu-orientation'].includes(x.id)?readiness.hub:readiness.motion)||
+        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):x.state==='done'&&TUNE().higher(x)?TUNE().higherWords(TUNE().higher(x)):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().needsConnection,
+          saved=offline&&HISTORY().recheck(x.id,x),
+          verb=saved?'Recheck saved readings':['todo','blocked'].includes(x.state)?'Run':'Run again';
+        const reason=saved||running?'':unavailable||(['checks','devices','test:imu-still','test:imu-orientation'].includes(x.id)?readiness.hub:readiness.motion)||
           (x.id.startsWith('test:')?blocked?.[x.id.slice(5)]:'');
         // Above the list only a reason that stops every check: one check's own reason (the straight-line check waiting for wheel travel) stays on its button.
         const own=x.id.startsWith('test:')&&!!blocked?.[x.id.slice(5)]&&reason===blocked[x.id.slice(5)];
-        if(!why&&!running&&x.id!=='results'&&!own)why=needsRobot?'Reconnect the robot to measure the checks below that need it.':reason;
-        const again=needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':!running&&x.id!=='results'?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}"${reason?` disabled title="${esc(reason)}"`:''}>${verb}</button>`:'';
+        if(!why&&!offline&&!running&&x.id!=='results'&&!own)why=reason;
+        const again=!running&&x.id!=='results'?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}"${reason?` disabled title="${esc(reason)}"`:''}>${verb}</button>`:'';
         const open=(!running||x.issue&&x.id!=='results')&&(x.state!=='todo'||x.id==='results')&&!!checkDetail(x.id,x),on=open&&picked===x.id;
         const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
         return `<li data-phase="${x.id}" data-state="${x.state}"${x.issue||x.hint?` title="${esc(x.issue||x.hint)}"`:''}${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span><div class="fca-phase-name">${name}<small>${esc(word)}${x.review?.at?' · Rechecked offline '+esc(new Date(x.review.at).toLocaleDateString()):''}</small></div>${again}</li>`;};
@@ -1161,7 +1161,7 @@
         id==='devices'?{checks:[],odometry:fullPlan().odometry.filter(passiveSensor)}:
         id==='odometry'?{checks:['imu-still','motor-encoder','wheel-map','directions','sample-moves'].filter(c=>fullPlan().checks.includes(c)),odometry:fullPlan().odometry.filter(k=>!passiveSensor(k))}:null;
       if(!options||options.odometry&&!options.odometry.length)return;
-      if(choice().refuse&&H().simulateCheck){
+      if(choice().needsConnection){
         const row=phaseRows().find(r=>r.id===id),review=HISTORY().recheck(id,row);
         if(review){
           if(checkpoint?.rows[id]){
@@ -1171,8 +1171,7 @@
           offlineReview=`${row.label} · ${MARK[review.state]?.[1]||review.state} using saved readings. ${review.issue||''}`.trim();
           picked=id;paint();return;
         }
-        if(id.startsWith('test:')||H().canSimulateCheck?.()===false)return;
-        return H().simulateCheck({...options,single:true,simulationOnly:true});
+        return;
       }
       void start({...options,single:true});
     }
@@ -1334,9 +1333,7 @@
       const aside=imuOnly&&!!H().runAside,ok=result?.ok&&!undone;
       const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
       const ready=imuOnly&&mec&&H().checkReadiness?.()?.motion;
-      // Run All still runs what does not move the robot when only the moving checks are held (start, partAll).
-      const stillOk=imuOnly&&mec&&!H().checkReadiness?.()?.hub;
-      if(ready&&!stillOk&&!why.includes(ready)&&(!problems.length||!ready.includes('IMU')))why.push(ready);
+      if(ready&&!why.includes(ready)&&(!problems.length||!ready.includes('IMU')))why.push(ready);
       const guidance=guided()?'<p>Watch the robot from behind and answer any direction questions.'+
         (pick.kind==='robot'&&!module?' The final motor check needs a stable stand.':'')+'</p>':'';
       const fullRun=imuOnly&&!running&&mec?guidance+`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?` disabled data-disabled-reason="${esc(why[0])}"`:''}>${guided()?'Start guided drive':'Run All'}</button></div>`:'';
@@ -1383,7 +1380,7 @@
         `<p data-fca-device="${esc(d.id)}">${esc(d.deviceTitle)} · ${esc(d.title)}${deviceStatus(d)?`<br><small>${esc(deviceStatus(d))}</small>`:''}</p>`).join('')}</section>`:'';
       // Calibrate already gives the two connection choices above this panel.
       // Keep the refusal on the disabled buttons and show any other problems here.
-      const notices=imuOnly&&!running?why.filter(t=>!pick.needsConnection||t!==pick.refuse).map(t=>`<div class="notice warn cal-wait" data-fca-problem><p>${esc(t)}</p></div>`).join(''):'';
+      const notices=imuOnly&&!running&&!pick.needsConnection?why.slice(0,1).map(t=>`<div class="notice warn cal-wait" data-fca-problem><p>${esc(t)}</p></div>`).join(''):'';
       const sensorIssue=localFault||(phaseNow&&result?.phaseStates?.odometry==='failed'?result.phaseIssues?.odometry:'');
       const review=imuOnly&&!running&&sensorIssue?`<p class="notice warn" data-localizer-problem>${esc(sensorIssue)}</p>`:'';
       box.innerHTML=`${imuOnly?'<h2 class="sr-only">Chassis tuning</h2>':'<h2>Automatic calibration</h2>'}${topSaid}${offlineReview?`<p class="notice" role="status" data-fca-rechecked>${esc(offlineReview)}</p>`:''}${notices}${review}${running||!mec||result?.ok&&!undone?'':intro}${body}${sensors}
@@ -1632,13 +1629,12 @@
       if(imuOnly&&options.odometry!==undefined&&(!Array.isArray(options.odometry)||ids.some(id=>!optionalId(id))))
         return refuse('A selected sensor check is unavailable.');
       if(selected.problem)return refuse(selected.problem);
-      if(options.simulationOnly&&choice().kind!=='sim')return refuse('Select the simulated robot to practice this check.');
       const pick=choice(),problems=runBase?checks():[];
       if(problems.length||pick.refuse)return refuse(problems[0]||pick.refuse);
       // A real robot's run saves turn tuning's progress with its row, and the hub keeps it in a file until then.
       const keepsTurn=imuOnly&&!manual&&pick.kind==='robot'&&!!H().saveProgress;
-      if(imuOnly&&runBase){
-        const readiness=H().checkReadiness?.(),reason=powered?readiness?.motion:readiness?.hub;
+      if(imuOnly&&(runBase||options.all)){
+        const readiness=H().checkReadiness?.(),reason=powered||options.all?readiness?.motion:readiness?.hub;
         if(reason)return refuse(reason);
       }
       const targetProject=ids.length?H().project?.():null,installed=globalThis.DeckChassisOdometry;
@@ -2332,10 +2328,7 @@
       if(a==='debug')return promptDebug(result?.faults);
       if(a==='start'){
         if(mode()!=='imu')return void start();
-        const plan=sectionPlan(false),held=H().checkReadiness?.();
-        // The moving checks cannot run now, but the IMU can: Run All runs every check it can and says why the rest were skipped.
-        if(held?.motion&&!held.hub)return void start({checks:plan.checks.filter(c=>c==='imu-still'),tests:plan.tests.filter(t=>t==='imu-still'),odometry:plan.odometry.filter(passiveSensor),all:true,held:true})
-          .then(r=>{if(!running&&r===result){problem=`Run All ran the checks that do not move the robot. The others were skipped: ${held.motion}`;paint();}});
+        const plan=sectionPlan(false);
         return void start({...plan,all:true});
       }
       if(a==='odometry'&&mode()==='imu'&&secondIds().size)return void start({...sectionPlan(true),single:true});

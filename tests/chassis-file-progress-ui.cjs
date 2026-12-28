@@ -116,7 +116,7 @@ if(require.main===module)(async()=>{
     await savedRow(student,'checks','done');
     // A drop is a failure, not a person's cancel, and its mark is what Continue Run All goes by.
     await savedRow(student,'wheels','failed','all');
-    await a.page.locator('#cal-gate-sim').waitFor({state:'visible'});
+    await a.page.locator('#cal-gate').waitFor({state:'visible'});
     const cut=a.page.locator('#cal-imucal [data-fca-dropped]');
     assert.match(await cut.innerText(),/^Run All stopped at Motor and encoder response because the connection to the robot dropped\. Connect the robot again, then press Continue Run All\./);
     assert.match(await a.page.locator('#cal-imucal [data-phase=wheels]').innerText(),/failed: the connection to the robot dropped during this check/);
@@ -125,7 +125,7 @@ if(require.main===module)(async()=>{
     await a.page.locator('#cal-imucal [data-fca-detail=checks]').click();
     assert.match(await a.page.locator('[data-fca-detail-view=checks]').innerText(),/Drift/i);
     await a.app.evaluate(()=>{global.__online=true;});
-    await a.page.locator('#cal-gate-sim').waitFor({state:'hidden'});
+    await a.page.locator('#cal-gate').waitFor({state:'hidden'});
     await savedChecks(a.page).waitFor();
     await fs.copyFile(student,copied);
     const b=await station(path.join(directory,'station-b'),copied);stations.push(b);
@@ -145,14 +145,7 @@ if(require.main===module)(async()=>{
     await savedChecks(b.page).waitFor({state:'hidden'});
     await b.page.click('#sim-setup');await b.page.locator('#sim-setup-list [data-setup-id="'+imported+'"]').click();
     await savedChecks(b.page).waitFor();
-    const beforeSim=await b.page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.tuningProgress['control-hub']);
-    const practice=b.page.locator('[data-fca-rerun=wheels]');assert.equal(await practice.innerText(),'Run in simulation');
-    await practice.click();await b.page.locator('[data-cal-exit-sim]').waitFor();
-    await b.page.locator('#cal-imucal [data-phase=wheels][data-state=done]').waitFor({timeout:90000});
-    await b.page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.tuningProgress.simulation?.rows.wheels?.state==='done');
-    await b.page.click('[data-cal-exit-sim]');await savedChecks(b.page).waitFor();
-    const afterSim=await b.page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.tuningProgress['control-hub']);
-    assert.deepEqual(afterSim,beforeSim,'offline simulation preserves the physical measurements');
+    assert.ok(await b.page.locator('[data-fca-rerun=wheels]').isDisabled(),'no fresh wheel readings offline');
     assert.deepEqual([...a.errors,...b.errors],[]);console.log('Chassis checkpoint survived Wi-Fi loss, reconnect, a file copy to a fresh profile and switching robots.');
   }finally{for(const {app} of stations.reverse())await app.close();await fs.rm(directory,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

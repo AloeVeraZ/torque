@@ -23,8 +23,8 @@ const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{
     };
     for(const [t,n] of [['drive-tab','drive'],['robot-setup-tab','setup'],['calibrate-tab','calibrate'],['export-tab','export']]){await page.locator('#'+t).click();await page.waitForTimeout(1200);await shot(n);await audit(n);}
     await page.locator('#calibrate-tab').click();
-    const edge=sel=>page.locator(sel).first().evaluate(e=>getComputedStyle(e).borderTopColor),tones=[await edge('[aria-label^="Run in simulation"]'),await edge('#cal-robot-mechanisms'),await edge('.hardware-run-view > button[aria-pressed=false]')];
-    assert.notEqual(tones[0],tones[1],'simulation uses blue');assert.equal(tones[1],tones[2],'navigation and view controls share the neutral edge');
+    const edge=sel=>page.locator(sel).first().evaluate(e=>getComputedStyle(e).borderTopColor),tones=[await edge('#cal-robot-mechanisms'),await edge('.hardware-run-view > button[aria-pressed=false]')];
+    assert.equal(tones[0],tones[1],'navigation and view controls share the neutral edge');
     for(const button of await page.locator('.hardware-run-view > button:visible').all()){
       await button.hover();await page.waitForTimeout(220);
       const rgb=await button.evaluate(b=>{

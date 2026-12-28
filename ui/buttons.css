@@ -38,10 +38,6 @@
     }
     &:is(:disabled,:active) { box-shadow: none; }
   }
-  body.driver-station :is([aria-label^="Run in simulation"], #cal-gate-sim) {
-    --edge: var(--btn-sim);
-    --face: color-mix(in srgb, var(--btn-sim) 10%, var(--btn-bg));
-  }
   .setup-flow button[data-state=done] { --edge: var(--ok); }
   .setup-flow button[data-state=attention] { --edge: var(--warn-fill); }
   .setup-flow button[data-state=incomplete], :is(.secondary,.text-button):is(.danger,.removes) { --edge: var(--bad); }
@@ -107,7 +103,7 @@
     box-shadow: inset 0 -3px var(--accent-active);
   }
   body.driver-station :is(#setup-view, #simulation-view, #calibrate-view, #export-view, #connect-view, dialog, #web-welcome, #settings-view)
-    .primary:not(.danger, [aria-busy=true], [aria-pressed=true], [aria-label^="Run in simulation"], #cal-gate-sim) {
+    .primary:not(.danger, [aria-busy=true], [aria-pressed=true]) {
     --face: var(--accent);
     --btn-hover: var(--accent-hover);
     --btn-ink: var(--on-accent);

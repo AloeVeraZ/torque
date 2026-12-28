@@ -326,8 +326,9 @@ test('Run Chassis Tuning never starts over a check still on in Manual tuning, an
   r.h.blocked='A check is on.';await r.pass(200);assert.deepEqual(off(),[true,true]);
   for(const only of [undefined,'pair']){r.start(only);await r.pass(200);assert.equal(r.run.state().running,false);assert.deepEqual(r.sent,[]);assert.match(r.box.innerHTML,/data-swr-said>A check is on\.</);}
   r.h.blocked='';await r.pass(200);assert.deepEqual(off(),[false,false]);allDone(await r.go());});
-test('what holds Run Chassis Tuning: another check or a pod check, never the run’s own tune of the pods or a simulated run',()=>{
+test('swerve requires a connection and waits for other checks',()=>{
   const page=fs.readFileSync(require.resolve('../ui/simulation.js'),'utf8'),code=/hasManual:\(\)=>swervePerStep\(\),blocked:(\(\)=>.*?)\}\}\):null;/.exec(page)[1];
   const held=(calLease,run,busy,sim,links=false)=>new Function('calLease','swerveRun','chassisCal','swerveSim','linksCal','return ('+code+')()')(calLease,{running:()=>run},{busy:()=>busy},()=>sim,{busy:()=>links});
   assert.match(held(()=>{},false,false,false),/^Another check is using the robot\./);assert.match(held(null,false,true,false),/Manual tuning → Chassis tuning/);assert.match(held(null,false,false,false,true),/^Another check is using the robot\./);
-  for(const x of [[null,false,false,false],[null,true,true,false],[null,false,true,true]])assert.equal(held(...x),'');});
+  assert.match(held(null,false,true,true),/Connect the robot/);
+  for(const x of [[null,false,false,false],[null,true,true,false]])assert.equal(held(...x),'');});

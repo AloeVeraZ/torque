@@ -107,7 +107,8 @@
     // Use the same verified wheel response as the physics model, including when the export
     // is built directly without a fresh simulation. Time-based travel must use it too.
     const comp=project.calibration?.chassis?.comp;
-    if(record?.at&&comp?.at===record.at&&wheels.every(([k,m])=>evidence?.wheels?.[k]?.name===m.name&&
+    // A successful turn retry can update compensation without replacing the speed measurements.
+    if(record?.at&&comp?.at&&(comp.at===record.at||comp.at===record.turnProfile?.at)&&wheels.every(([k,m])=>evidence?.wheels?.[k]?.name===m.name&&
         sign(evidence.wheels[k].driveSign)&&Number.isFinite(comp.kS?.[m.name])&&Number.isFinite(comp.balance?.[m.name]))){
       h.drive.comp=(globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js')).compOf(comp,wheels.map(([,m])=>m));
       if(h.drive.comp)note('Drive motor balance','Measured');

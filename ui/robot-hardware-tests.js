@@ -491,20 +491,22 @@
       const resume=held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':'';
       let next=resume;
       if(view==='manual'){
-        const {project,source,blocked}=readiness(),id='imu-orientation';
+        const {project,source,blocked,live}=readiness(),id='imu-orientation';
         const last=host.savedResults?.().findLast(r=>r.id===id&&r.source===(source==='disconnected'?'control-hub':source));
         const installed=sensors(project,source).filter(s=>s.id.startsWith('odo-'));
         const busy=inUse?'Finish or stop the current check first.':'';
         const unavailable=busy||(held?'Stop the external tuner and resume Torque Debug first.':'');
         const sensorIssue=source==='disconnected'?'Connect the Control Hub to run this check.':installed.some(s=>!s.blocked)?'':installed[0]?.blocked;
         const procedures=availableProcedures(),chosen=procedures.find(r=>r.id===optional)||procedures.find(r=>r.ready)||procedures[0];
+        const guidedIssue=unavailable||live.motion;
+        // The page already explains a missing connection. Keep specific reasons on each button.
+        if(source!=='disconnected'&&!active)next+=wait(unavailable||blocked[id]||live.motion||sensorIssue||chosen?.reason);
         next+=`<section><h2>Check wheel directions</h2>
           <p>Use Guided drive if the sensors couldn’t identify a wheel or you need to test the motors on a stand.</p>
-          ${wait(unavailable)}${button('guided','','Guided drive',unavailable)}</section>
+          ${button('guided','','Guided drive',guidedIssue)}</section>
           <section data-hardware-view="manual" data-hardware-diagnostics>
           <h2>Verify a turn by hand</h2>
           <p>Keep the robot flat. Start recording, turn it left about 90° by hand, then select Finish the turn. Torque saves the axis and sign and compares them with Setup.</p>
-          ${active?'':wait(unavailable||blocked[id])}
           <div class="button-row">${active?button('finish',id,'Finish the turn',false,true)+button('stop',id,'Stop'):
             button('run',id,'Start recording',unavailable||blocked[id],true)}</div>
           <p role="status" data-hardware-status>${esc(active?.text||(noticeTarget===host.targetKey()?notice:''))}</p>
@@ -513,11 +515,10 @@
           </section>
           ${installed.length?`<section data-hardware-sensors><h2>Measure absolute distance and angle</h2>
             <p>Mark the starting position. Follow each move, then enter the measured angle or distance with its sign. Review the difference before applying changes.</p>
-            ${unavailable||source==='disconnected'?wait(unavailable||sensorIssue):[...new Set(installed.map(s=>s.blocked).filter(Boolean))].map(wait).join('')}
             ${button('sensors-run','','Check against marks',unavailable||sensorIssue)}</section>`:''}
           <section data-hardware-advanced><h2>Floor measurements and external tuners</h2>
           ${chosen?`<label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${procedures.map(r=>`<option value="${esc(r.id)}"${r===chosen?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
-          ${busy||chosen.reason?wait(busy||chosen.reason):`<p class="hint">${esc(chosen.detail||'')}</p>`}${button('optional',chosen.id,'Open procedure',busy||chosen.reason)}`:'<p class="hint">No measured procedures are available for this setup.</p>'}</section>`;
+          ${busy||chosen.reason?'':`<p class="hint">${esc(chosen.detail||'')}</p>`}${button('optional',chosen.id,'Open procedure',busy||chosen.reason)}`:'<p class="hint">No measured procedures are available for this setup.</p>'}</section>`;
       }
       if(markup===next)return;
       const focus=box.ownerDocument.activeElement;

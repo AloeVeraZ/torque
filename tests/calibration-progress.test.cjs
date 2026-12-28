@@ -161,14 +161,14 @@ test('the offline checklist describes hardware-only readings that need the robot
   const box={innerHTML:'',addEventListener(){},querySelector(){return null;}};
   let pane;
   try{
-    A.host({chassis:()=>({guess:mapping,names}),robotConnected:()=>false,simulationSelected:()=>false,canSimulateCheck:()=>false,
-      simulateCheck(){assert.fail('an unavailable hardware measurement cannot run in simulation');},
+    A.host({chassis:()=>({guess:mapping,names}),robotConnected:()=>false,simulationSelected:()=>false,
       loadProgress:()=>({options:{checks:['imu-still'],tests:['power','imu-still']},rows:{
         'test:power':row('skipped',{tests:[{id:'power',lines:['Not measured.']}]}),
         'test:imu-still':row('done',{tests:[{id:'imu-still',readings:{samples:20,duration:3,noise:.1,drift:.2,axis:'Z'}}]})}})});
     pane=A.create({box,mode:'imu'});pane.shown(true);
-    assert.doesNotMatch(box.innerHTML,/Run in simulation|data-fca-rerun="test:power"|data-fca-rerun="checks"/);
-    assert.match(box.innerHTML,/Reconnect the robot to measure this check/);
+    assert.doesNotMatch(box.innerHTML,/Run in simulation|Reconnect the robot to measure this check/);
+    assert.match(box.innerHTML,/data-fca-rerun="test:power"[^>]+disabled/);
+    assert.match(box.innerHTML,/data-fca-rerun="checks"[^>]+disabled/);
     assert.match(box.innerHTML,/data-fca-rerun="test:imu-still"[^>]+>Recheck saved readings/);
   }finally{pane?.shown(false);A.host(null);}
 });

@@ -382,13 +382,12 @@ test('chassis opens its eight checks and the main button always runs the full co
   click('[data-fca-rerun]',{fcaRerun:'checks'});await new Promise(r=>setImmediate(r));
   assert.deepEqual(calls,[['imu-still']]);
   blocked='Wait for fresh Torque Debug readings.';pane.refresh();
-  // Only the moving checks are held: Run All still runs what does not move the robot, and says why the rest were skipped.
-  assert.doesNotMatch(box.innerHTML,/data-fca="start" disabled/);
+  assert.match(box.innerHTML,/data-fca="start" disabled/);
   assert.equal((box.innerHTML.match(/<div class="notice warn cal-wait"[^>]*><p>Wait for fresh Torque Debug readings\.<\/p><\/div>/g)||[]).length,1,'why the moving reruns are off: once, in the full-size block');
   click('[data-fca]',{fca:'start'});for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
-  assert.deepEqual(calls[1],['imu-still'],'the IMU still runs');assert.match(box.innerHTML,/skipped: Wait for fresh Torque Debug readings/);
+  assert.equal(calls.length,1,'Run All cannot start a partial run when motion is blocked');
   blocked='';pane.refresh();click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
-  assert.deepEqual(calls[2],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
+  assert.deepEqual(calls[1],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
 });
 
 test('while only moving is held, the IMU-still check still runs and its real result is reported',async t=>{
@@ -403,7 +402,7 @@ test('while only moving is held, the IMU-still check still runs and its real res
   const pane=A.create({box,mode:'imu'});
   t.after(()=>{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=previous;});
   pane.shown(true);
-  const r=await pane.start({checks:['imu-still'],tests:['imu-still'],all:true});
+  const r=await pane.start({checks:['imu-still'],tests:['imu-still'],single:true});
   assert.deepEqual(ran,['imu-still'],'the check that does not move runs');
   assert.deepEqual(r.tests.map(x=>[x.id,x.outcome]),[['imu-still','completed']]);assert.notEqual(r.stopped,true);
 });
@@ -1167,17 +1166,19 @@ test('Continue Run All holds the moving tests the cut run held',async()=>{
   const miss=await heldAfterContinue({miss:'power',cutAt:'balance'});
   assert.deepEqual(miss.calls,[],String(miss.calls));assert.equal(miss.rows['test:balance'].state,'blocked');
 });
-test('a Run All that ran only what needs no movement offers no Continue over an older run',async()=>{
-  const imu=globalThis.DeckImuDriveCal,made=[];let state;
-  const h=droppingHost({robotConnected:()=>state?.connected!==false,checkReadiness:()=>({motion:'Set up four live mecanum drive motors in Setup → Configure.',hub:''}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:[]})});state=h.state;
-  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>{made.push(o);return {stop(){},go:async()=>{o.phase('checks');state.connected=false;state.end({ended:'lost'});return {ok:false,general:true,partial:true,checks:o.checks,checkResults:{'imu-still':'failed'},text:'lost'};}};}};
+test('a blocked Run All cannot overwrite earlier checkpoints or start a partial run',async()=>{
+  const h=droppingHost({checkReadiness:()=>({motion:'Set up four live mecanum drive motors in Setup → Configure.',hub:''})});
   const pane=A.create({box:h.box,mode:'imu'});
-  try{pane.shown(true);state.press('start');for(let i=0;i<500&&!made.length;i++)await new Promise(r=>setTimeout(r,10));await done(pane);
-    assert.equal(state.rows.rows.checks.dropped,'one');state.connected=true;pane.refresh();assert.equal(h.box.innerHTML.includes('data-fca-dropped'),false);
-  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+  try{
+    pane.shown(true);
+    const before=structuredClone(h.state.rows);
+    const result=await pane.start({all:true,checks:['imu-still']});
+    assert.equal(result.ok,false);assert.match(result.text,/four live mecanum/);
+    assert.deepEqual(h.state.rows,before);
+  }finally{pane.shown(false);A.host(null);}
 });
 
-// Run All while only moving is held (a motor at its current limit), as the page's own Run All starts it.
+// Previously saved partial runs can still be read.
 const heldAll={all:true,held:true,checks:['imu-still']};
 const settled=()=>{const s={kept:null,at:{setup:1}};s.more={savedChassis:()=>s.kept,records:{snapshot:()=>structuredClone(s.at),write:()=>{s.kept={byGeneral:{source:'control-hub'}};},restore:()=>{s.kept=null;s.restored=true;}}};return s;};
 const rowStates=h=>Object.fromEntries(Object.entries(h.state.rows.rows).map(([id,r])=>[id,r.state]));

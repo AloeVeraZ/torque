@@ -98,7 +98,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await held();
     // The robot goes, and Torque Debug's link with it.
     await app.evaluate(({BrowserWindow})=>{global.__online=false;for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',{ended:'lost'});});await release();
-    await page.locator('#cal-gate-sim').waitFor({state:'visible'});
+    await page.locator('#cal-gate').waitFor({state:'visible'});
+    assert.ok(await pane.locator('[data-fca=start]').isDisabled());
     await app.evaluate(()=>{global.__online=true;});await start.waitFor();
     assert.deepEqual(await samples(),[]);assert.equal(await page.evaluate(()=>rig.runs.length),5);
     await page.click('[data-robot-section=measurements]');await page.click('[data-hardware-guided]');
@@ -122,6 +123,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     assert.deepEqual(await samples(),Array(8).fill(1));assert.deepEqual(errors,[]);
     await shot('hand-result');
     console.log('Run All left the stand test to Guided drive, saved one ordered result with no odometry part when the configuration has no odometry sensor, held nothing back after a failed check, stopped on cancel and disconnect, and saved a manual turn.');
-  }catch(e){console.error(errors,await pane.innerText(),await samples());throw e;}
+  }catch(e){console.error(errors,await pane.innerText(),await samples().catch(()=>[]));throw e;}
   finally{await app.close();await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
