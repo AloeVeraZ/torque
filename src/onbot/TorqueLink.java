@@ -113,6 +113,7 @@ public class TorqueLink implements WebHandler {
     public NanoHTTPD.Response getResponse(NanoHTTPD.IHTTPSession session) throws IOException, NanoHTTPD.ResponseException {
         String origin = session.getHeaders().get("origin");
         NanoHTTPD.Response r;
+        boolean[] reusable = {false};
         // Torque's pages always send an Origin (their requests are cross-site). One without it is an <img>, a navigation or a
         // DNS-rebound page, so only /torque/ping, which the website also asks over the USB cable, answers it.
         if (origin == null ? !"/torque/ping".equals(session.getUri()) : !allowedOrigin(origin)) r = text(NanoHTTPD.Response.Status.FORBIDDEN, "Only Torque's own pages can use this link.");
@@ -123,23 +124,25 @@ public class TorqueLink implements WebHandler {
             r.addHeader("Access-Control-Allow-Private-Network", "true");
         } else {
             // A page that failed still answers with the headers below, or the website would take a robot that answered for one that did not.
-            try { r = route(session); } catch (IOException e) { r = text(NanoHTTPD.Response.Status.INTERNAL_ERROR, "The Robot Controller did not answer Torque's link. Try again."); }
+            try { r = route(session, reusable); } catch (IOException e) { r = text(NanoHTTPD.Response.Status.INTERNAL_ERROR, "The Robot Controller did not answer Torque's link. Try again."); }
         }
         if (origin != null && allowedOrigin(origin)) r.addHeader("Access-Control-Allow-Origin", origin);
         r.addHeader("Vary", "Origin");
         r.addHeader("Cache-Control", "no-store");
-        // A refusal leaves the body unread, and the server would read it as the next request: every reply ends the connection.
-        r.closeConnection(true);
+        // Leave HTTP persistence to NanoHTTPD only after a complete station or Debug
+        // POST. An early refusal may leave bytes that look like another request.
+        if (!reusable[0]) r.closeConnection(true);
         return r;
     }
 
-    private NanoHTTPD.Response route(NanoHTTPD.IHTTPSession session) throws IOException {
+    private NanoHTTPD.Response route(NanoHTTPD.IHTTPSession session, boolean[] reusable) throws IOException {
         String uri = session.getUri();
         NanoHTTPD.Method method = session.getMethod();
         // The version, so the website replaces an older link (web/wifi-link.js LINK_VERSION). 2: Origin required, two bodies at once. 3: /torque/debug.
         // 4: a /torque/debug write answers empty and only the poll reads, so Torque Debug's lines reach the page in order and a heartbeat may go beside a write.
         // 5: the USB relay is looked for without reading every connection, so a long tuning keeps its Driver Station link.
-        if ("/torque/ping".equals(uri)) return text(NanoHTTPD.Response.Status.OK, "{\"torque\":5}");
+        // 6: allow the browser to reuse TCP connections during tuning.
+        if ("/torque/ping".equals(uri)) return text(NanoHTTPD.Response.Status.OK, "{\"torque\":6}");
         if (method != NanoHTTPD.Method.GET && method != NanoHTTPD.Method.POST) return text(NanoHTTPD.Response.Status.METHOD_NOT_ALLOWED, "Use GET or POST.");
         String length = session.getHeaders().get("content-length");
         int size;
@@ -155,6 +158,9 @@ public class TorqueLink implements WebHandler {
             new DataInputStream(session.getInputStream()).readFully(body);
             String path = session.getParms().get("path");
             if ("/torque/rc".equals(uri)) return allowedPath(path) ? rc(method.name(), path, body) : text(NanoHTTPD.Response.Status.FORBIDDEN, "Torque's link does not pass that page.");
+            reusable[0] = method == NanoHTTPD.Method.POST && Integer.toString(size).equals(length)
+                    && !session.getHeaders().containsKey("transfer-encoding")
+                    && ("/torque/debug".equals(uri) || "/torque/robocol".equals(uri));
             if ("/torque/debug".equals(uri)) return debug(session.getParms().get("s"), session.getParms().get("c"), body);
             return robocol(session.getParms().get("s"), body);
         } finally {

@@ -59,8 +59,8 @@ async function ping(host,ms=700){
 }
 const oldLink=()=>`Torque's Wi-Fi link on this robot is older than this website. ${plugIn()}`;
 // The link's version that /torque/ping answers (src/onbot/TorqueLink.java): web/wifi-link.js replaces an older one over the cable.
-export const LINK_VERSION=5;
-// A link older than LINK_VERSION still drives, but Torque Debug's heartbeats can wait behind its writes. Over Wi-Fi it can't be updated: the
+export const LINK_VERSION=6;
+// A link older than LINK_VERSION still drives, but older links open a connection per request. Over Wi-Fi it can't be updated: the
 // Robot Controller app reads the link only when it starts, and Wi-Fi has no way to restart it (nor to see the team's unbuilt code).
 const outdated=()=>`Torque's Wi-Fi link on this robot is older than this website, and it can lose the robot during a long tuning. To update it, plug ${HUB_IN}`;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));

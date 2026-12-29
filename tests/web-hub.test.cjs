@@ -22,8 +22,20 @@ test('a browser on the local copy reaches the simulated hub through the real Tor
   const {startWebHub}=require('./fixtures/web-hub.cjs'),hub=await startWebHub({port:await freePort()});t.after(()=>hub.close());
   const ask=(p,init={})=>fetch(hub.url+p,{...init,headers:{Origin:ORIGIN,...init.headers}});
 
+  // Make two real requests on one socket. The second must not inherit the first origin.
+  const http=require('node:http'),agent=new http.Agent({keepAlive:true,maxSockets:1});
+  t.after(()=>agent.destroy());
+  const post=origin=>new Promise((resolve,reject)=>{
+    const req=http.request(hub.url+'/torque/robocol',{agent,method:'POST',headers:{origin}},res=>{
+      res.resume();res.on('end',()=>resolve([req.reusedSocket,res.statusCode,res.headers.connection]));
+    });
+    req.on('error',reject);req.end('body');
+  });
+  // Missing station ID is checked after the body has been consumed.
+  assert.deepEqual(await post(ORIGIN),[false,400,'keep-alive']);
+  assert.deepEqual(await post('https://example.com'),[true,403,'close']);
   let r=await ask('/torque/ping');
-  assert.equal(r.status,200);assert.equal(await r.text(),'{"torque":5}');assert.equal(r.headers.get('access-control-allow-origin'),ORIGIN);
+  assert.equal(r.status,200);assert.equal(await r.text(),'{"torque":6}');assert.equal(r.headers.get('access-control-allow-origin'),ORIGIN);
   r=await fetch(hub.url+'/torque/rc?path=%2Fjs%2FrcInfo.json');
   assert.equal(r.status,403,'no Origin: refused');assert.equal(r.headers.get('access-control-allow-origin'),null);
   r=await ask('/torque/rc?path=%2Fjs%2FrcInfo.json');

@@ -66,6 +66,7 @@ public class WebHub {
     try (Socket sock = s) {
       sock.setSoTimeout(30000);
       InputStream in = new BufferedInputStream(sock.getInputStream());
+      while (true) {
       String request = line(in); if (request == null) return;
       String[] r = request.split(" "); if (r.length < 3) return;
       Map<String, String> headers = new HashMap<>();
@@ -92,8 +93,11 @@ public class WebHub {
       if (res.type != null) h.append("Content-Type: ").append(res.type).append("\\r\\n");
       h.append("Content-Length: ").append(data.length).append("\\r\\n");
       for (Map.Entry<String, String> e : res.headers.entrySet()) h.append(e.getKey()).append(": ").append(e.getValue()).append("\\r\\n");
-      h.append("Connection: close\\r\\n\\r\\n");
+      boolean reuse = handler != null && !res.closed && !headers.containsKey("transfer-encoding") && m == NanoHTTPD.Method.POST && !"close".equalsIgnoreCase(headers.get("connection"));
+      h.append("Connection: ").append(reuse ? "keep-alive" : "close").append("\\r\\n\\r\\n");
       OutputStream out = sock.getOutputStream(); out.write(h.toString().getBytes(StandardCharsets.ISO_8859_1)); out.write(data); out.flush();
+      if (!reuse) return;
+      }
     } catch (Exception e) {
       // A browser that went away mid-request: nothing to answer.
     }

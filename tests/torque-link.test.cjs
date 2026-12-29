@@ -65,7 +65,11 @@ public class Check {
     Socket cable = new Socket(relay.getInetAddress(), relay.getLocalPort()), left = relay.accept(); relay.close();
     say("foreign", ask("POST", "/torque/robocol", "https://example.com", "s", "evil", frame("go")));
     say("nameless", ask("POST", "/torque/robocol", site, null, null, new byte[0]));
-    say("send", ask("POST", "/torque/robocol", site, "s", "A", frame("hi")));
+    NanoHTTPD.Response sent = ask("POST", "/torque/robocol", site, "s", "A", frame("hi"));
+    say("send", sent);
+    System.out.println("reuse " + !sent.closed);
+    Ask oversized = new Ask("POST", "/torque/debug", site, new byte[4097]);
+    System.out.println("oversizedClosed " + manager.routes.get(oversized.uri).getResponse(oversized).closed);
     DatagramPacket got = new DatagramPacket(new byte[100], 100); rc.receive(got);
     System.out.println("rc " + new String(got.getData(), 0, got.getLength()));
     rc.send(new DatagramPacket("yo".getBytes(), 2, got.getSocketAddress()));
@@ -166,9 +170,11 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     assert.equal(ok['/torque/wifi'],false,'the robot’s own Wi-Fi is changed over the USB cable only, never through the link');
     assert.deepEqual(out.filter(l=>l[0]==='origin'&&l[2]==='true').map(l=>l[1]),origins.slice(0,3));
     const b=s=>Buffer.from(s,'base64');
-    assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);assert.equal(b(said.ping[3]).toString(),'{"torque":5}');
+    assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);assert.equal(b(said.ping[3]).toString(),'{"torque":6}');
     assert.equal(said.bareping[0],'200','ping answers with no Origin, as the website asks over the USB cable');
     assert.deepEqual([said.bare[0],said.barepoll[0]],['403','403'],'no Origin is an <img>, a navigation or a rebound page: refused');
+    assert.deepEqual(said.reuse,['true'],'a fully consumed station write can reuse the socket');
+    assert.deepEqual(said.oversizedClosed,['true'],'a rejected Debug body cannot become the next request');
     assert.deepEqual(said.closed,['true'],'a refusal ends the connection, so its unread body is never read as a request');
     assert.deepEqual(said.preflight.slice(0,3),['204','http://localhost:8787','true'],'a preflight is answered for Torque’s origins');
     assert.equal(said.pages[0],'POST|/changeNetworkSettings|name=x&channelName=auto','the Wi-Fi settings reach the RC as a form POST, as Manage sends them');
