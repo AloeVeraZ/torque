@@ -171,9 +171,25 @@ export function setupBrowserUI({app,robot}){
     <button role="menuitem" id="web-backup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-download-simple"/></svg>Back up team files</button>`);
   $('#menu-files').insertAdjacentHTML('beforeend',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
+  $('#menu-files').insertAdjacentHTML('beforeend',`
+    <button role="menuitem" id="web-wifi-setup"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Set up Wi-Fi over USB-C</button>`);
   for(const host of document.querySelectorAll('.hub-extras')){
-    host.insertAdjacentHTML('beforeend','<details class="wifi-tool"><summary class="secondary">Set up Wi-Fi over USB-C</summary></details>');
+    host.insertAdjacentHTML('beforeend',`
+      <div class="wifi-actions">
+        <details class="wifi-tool wifi-setup"><summary class="secondary" aria-controls="hub-wifi">Set up Wi-Fi over USB-C</summary></details>
+        <details class="wifi-tool wifi-disconnect"><summary class="secondary" aria-controls="hub-wifi">Disconnect Hub from Wi-Fi</summary></details>
+      </div>`);
   }
+  $('#web-wifi-setup').onclick=()=>{
+    // Keep Chrome's user gesture through navigation so the same press opens WebUSB.
+    $('#robot-setup-tab').click();
+    $('#sim-setup-step-connect').click();
+    $('.setup-connect .hardware-picker [data-device="hub"]').click();
+    const tool=$('.setup-connect .wifi-setup');
+    if(!tool.open)tool.querySelector('summary').click();
+    tool.querySelector('summary').focus();
+    tool.scrollIntoView({block:'center'});
+  };
   const actions=document.createElement('div');
   actions.className='robot-actions';
   $('#manage-robots').before(actions);

@@ -144,8 +144,8 @@ const REFUSED={
 // alone(task,serial) one that nothing else on the robot may run beside; overWifi() is whether Drive has a robot open over Wi-Fi; robots, open, read, write, render and resume are the page's own; keep(serial,name,text) keeps a copy.
 export function setupHubWifi(env){
   const hosts=Array.from(document.querySelectorAll('.wifi-tool'));if(!hosts.length)return;
-  hosts[0].insertAdjacentHTML('beforeend',`
-    <section id="hub-wifi" aria-label="Control Hub Wi-Fi">
+  hosts[0].parentElement.insertAdjacentHTML('beforeend',`
+    <section id="hub-wifi" aria-label="Control Hub Wi-Fi" hidden>
       <div class="settings-group-body">
         <div id="hub-wifi-notice" class="notice" role="alert" hidden><div>
           <p id="hub-wifi-said"></p>
@@ -176,7 +176,8 @@ export function setupHubWifi(env){
           <p>The Wi-Fi must show its name and ask for a password. A Wi-Fi with a sign-in page, a hidden Wi-Fi or one without a password will not work. The first time, Torque adds its Wi-Fi helper and its Wi-Fi link to OnBot Java, builds your code and restarts the Robot Controller app.</p>
           <p id="hub-wifi-forgets"></p>
         </form>
-        <div id="hub-wifi-back" hidden><button type="button" class="secondary">Go back to the robot’s own Wi-Fi</button><p></p></div>
+        <p id="hub-wifi-none" role="status" hidden>This Control Hub has no saved Wi-Fi network to disconnect.</p>
+        <div id="hub-wifi-back" hidden><p id="hub-wifi-effect"></p><button type="button" class="secondary" aria-describedby="hub-wifi-effect">Go back to the robot’s own Wi-Fi</button></div>
       </div>
     </section>`);
   const find=id=>document.getElementById('hub-wifi-'+id),panel=document.getElementById('hub-wifi');
@@ -185,6 +186,7 @@ export function setupHubWifi(env){
   let found=false,tested=null,status=null,serial=null,typing=false,working=false,busy=false,again=false,shown=false,robot=null,reaching=0;
   // file: a TorqueWifi.java is on the hub. silent: the helper's page gave no answer. dead: the cable test found the app not answering.
   let file=false,silent=false,dead=false;
+  let disconnecting=false,selected=null;
   // asked: the name last typed, never the password. finishing: the hub was restarted for a Go back that is still to be pressed again.
   // cut: the serial of a hub whose Go back the cable cut short. Nothing left on it may show that, so it is kept here.
   // unseen: words written while the section was not on screen. owed: what a join still has to say about the link, with what else it says.
@@ -212,7 +214,8 @@ export function setupHubWifi(env){
   function paint(){
     const on=status?.state==='on'&&!!status.address,saved=status?.name,ready=found&&tested&&!working,form=ready&&(!saved||typing);
     // The robot is unplugged to drive it: its address stays on the page, with the way to choose a hub this site has never used under it.
-    find('on').hidden=working||typing||!on;
+    find('on').hidden=disconnecting||working||typing||!on;
+    find('empty').textContent=disconnecting?'Plug in the Control Hub with USB-C, then reopen Disconnect Hub from Wi-Fi to select it.':'Plug in the Control Hub, then reopen Set up Wi-Fi over USB-C to select it.';
     find('plug').hidden=found;find('cable').hidden=!found||tested===null&&env.overWifi();
     find('cable').lastElementChild.textContent=tested===null?'Sending to the robot and reading back.':tested?'Passed. Torque can send to this robot and read from it.':'Did not pass.';
     steps.hidden=!working;
@@ -225,19 +228,21 @@ export function setupHubWifi(env){
       // An older network the hub would not give up (the helper's kept).
       find('kept').hidden=!status.kept;find('kept').textContent=KEPT(status.kept);
     }
-    find('saved').hidden=!ready||!saved;
+    find('saved').hidden=disconnecting||!ready||!saved;
     // A robot that gave up joins at no start, so that is not said of it.
     const [joins,event,buttons]=find('saved').children;joins.hidden=!!status?.gaveUp;
     joins.textContent=`This robot joins ${saved} each time it starts. Its own Wi-Fi shows for a moment while it starts. It goes back to its own Wi-Fi when ${saved} is not there${looks(status)&&status.problem!=='hotspot'?`, and looks for ${saved} again every few minutes while nobody is connected to it`:''}.`;
     event.querySelector('span').textContent=saved;buttons.hidden=!saved;
     const old=status?.version<HUB_WIFI_VERSION;
     find('again').hidden=on&&!old||typing;find('again').textContent=on?'Update Wi-Fi helper':'Join now';find('other').textContent=typing?'Cancel':'Use another Wi-Fi';
-    find('form').hidden=!form;find('forgets').hidden=!saved;
+    find('form').hidden=disconnecting||!form;find('forgets').hidden=!saved;
     find('forgets').textContent=`Connecting to another Wi-Fi makes the robot forget ${saved} first, even if the new one does not work.`;
     // Offered where there may be something to undo, and never on a hub that had none of it. An app that stopped answering gets it too.
     const held=!!(saved||status?.trying)||file||silent||unfinished()||status?.state==='own'&&!status.hotspot;
-    find('back').hidden=working||!found||!(tested&&held||tested===false&&dead&&(file||unfinished()));
-    find('back').lastElementChild.textContent=`The robot forgets ${saved||'any Wi-Fi saved here'} and only hosts its own Wi-Fi again, as it came. Do this before an event. This also takes the helper off, builds your code, and may restart the Robot Controller app or the Control Hub.`;
+    find('back').hidden=busy||working||!found||!(tested&&held||tested===false&&dead&&(file||unfinished()));
+    find('none').hidden=busy||!disconnecting||!ready||held||!find('notice').hidden;
+    find('effect').textContent=`The Control Hub will forget ${saved||status?.trying||'the network saved by Torque'} and return to its own Wi-Fi. Torque removes the auto-join helper and rebuilds OnBot Java. Keep USB-C connected until this finishes. The Hub may restart.`;
+    find('back').querySelector('button').textContent=disconnecting?'Disconnect and forget network':'Go back to the robot’s own Wi-Fi';
   }
   // Gone back to its own Wi-Fi: the saved robot at the old Wi-Fi's address cannot answer. One the person named stays.
   function unkeep(){
@@ -294,7 +299,7 @@ export function setupHubWifi(env){
     }
     if(mine===reaching&&!busy&&shown&&found&&status?.state==='on'&&status.ready===false)warn('The robot is still not ready. Switch it off and on, then open this page again.');
   }
-  const arrived=()=>{if(status?.state==='on'&&status.address){keep();void reach();void untilReady();}};
+  const arrived=()=>{if(!disconnecting&&status?.state==='on'&&status.address){keep();void reach();void untilReady();}};
   // After an app start (also one on the way) the robot tries its saved Wi-Fi by itself, a while later: followed, one loop at a time.
   async function restarting(){
     if(following)return;following=true;
@@ -313,7 +318,13 @@ export function setupHubWifi(env){
 
   // No hub on the cable: what was read or tested over it is over, unless it is yet to be seen (keep). The address stays.
   function gone(keep){found=typing=false;tested=null;if(!keep&&(!find('test').hidden||find('notice').dataset.read))say('');paint();}
-  // Finds the hub on the cable, tests the cable, and reads where the robot is. press: Choose the Control Hub, which may open Chrome's list.
+  // Both rows share a single panel. Move it only after the picker succeeds.
+  function showTool(host,picked){
+    for(const other of hosts)if(other!==host)other.open=false;
+    selected=picked;
+    host.open=true;
+    seen();
+  }
   async function look(picker=null){
     const press=!!picker;
     if(busy){again=true;return;}
@@ -327,15 +338,20 @@ export function setupHubWifi(env){
     try{
       let picked;
       if(picker){
-        try{picked=await env.usb.choose();}catch(e){if(e.name==='NotFoundError')return;picker.open=true;return say('bad',e.message);}
+        try{picked=await env.usb.choose();}catch(e){
+          if(e.name==='NotFoundError')return;
+          showTool(picker,null);fresh();gone();return say('bad',e.message);
+        }
         if(!picked)return;
-        picker.open=true;
+        showTool(picker,picked);
       }
+      // Never transfer a disconnect confirmation to a different paired Hub on replug.
+      if(disconnecting&&!press&&(!selected||!(await env.usb.devices().catch(()=>[])).some(h=>h.serial===selected))){gone(held);return;}
       // No hub: the address and what was said of it stay, and whether this computer reaches it is asked again.
-      if(!press&&!env.usb.current()&&(await env.usb.devices().catch(()=>[])).length!==1){gone(held);if(status?.state==='on'&&status.address)void reach(true);return;}
+      if(!press&&!disconnecting&&!env.usb.current()&&(await env.usb.devices().catch(()=>[])).length!==1){gone(held);if(status?.state==='on'&&status.address)void reach(true);return;}
       // Drive has a robot open over Wi-Fi: the cable is left alone, as everywhere else on the site, and Drive is never closed for a test.
       if(env.overWifi()){if(!press)fresh();found=!press;say('bad',DRIVE,{test:true});return;}
-      if(!press){found=true;fresh();paint();}
+      found=true;fresh();paint();
       await env.cable(async c=>{
         fresh();serial=c.serial;found=true;paint();
         const t=await cableTest(c);tested=t.ok;
@@ -363,14 +379,18 @@ export function setupHubWifi(env){
         else if(finishing)say('bad',PROBLEM.rebooting());
         else if(unfinished())say('bad','The USB cable came out before Torque had finished. Press Go back to the robot’s own Wi-Fi once more to finish.');
         arrived();
-      },picked,press);
+      },disconnecting?selected:picked,press);
     }catch(e){
       // Closing Chrome's list without a hub is not a problem to report; the hub's own errors have a word for a code.
       if(!picker&&typeof e.code!=='string')say('bad',e.message);
       // Pulled while a move was being followed: the robot carries on.
       else if(working&&whyNot(e)==='cable')say('bad',PROBLEM.cable('',null,true));
       else{fresh();found=true;tested=false;say('bad',whyNot(e)==='cable'?CABLE:e.message,{test:true});}
-    }finally{await settled();if(under())void restarting();}
+    }finally{
+      await settled();
+      if(picker?.open&&disconnecting&&shown&&!find('back').hidden)find('back').scrollIntoView({block:'nearest'});
+      if(under())void restarting();
+    }
   }
   // The hub may have gone, or come back, while it was busy.
   async function settled(){
@@ -435,7 +455,8 @@ export function setupHubWifi(env){
   };
   find('again').onclick=()=>void change(status.name,(c,onStep)=>againWifi(c,{onStep,backup:(file,text)=>env.keep(c.serial,file,text)}),arrived);
   find('other').onclick=()=>{typing=!typing;paint();if(typing)name.focus();};
-  find('back').firstElementChild.onclick=()=>{
+  find('back').querySelector('button').onclick=()=>{
+    if(find('back').hidden||disconnecting&&(!selected||serial!==selected))return;
     const was=status?.name||status?.trying||'that Wi-Fi';
     void change(was,(c,onStep)=>forgetWifi(c,{onStep,rebuild:unfinished()}),r=>{
       status=r.status;unkeep();
@@ -449,9 +470,14 @@ export function setupHubWifi(env){
   // Call WebUSB directly in the summary click, even for a paired Hub. Waiting
   // for the details toggle or a cable read can lose Chrome's user activation.
   for(const host of hosts)host.querySelector('summary').addEventListener('click',e=>{
-    if(host.open||!env.usb.supported||env.overWifi())return;
+    if(host.open)return;
     e.preventDefault();
     if(busy)return;
+    if(!env.usb.supported||env.overWifi()){
+      showTool(host,null);
+      if(env.overWifi())say('bad',DRIVE,{test:!disconnecting});
+      return;
+    }
     void look(host);
   });
   find('test').onclick=()=>void look();
@@ -464,9 +490,13 @@ export function setupHubWifi(env){
   });
   const seen=()=>{
     const active=hosts.find(h=>h.open&&!h.closest('[hidden]'));
-    if(active&&panel.parentElement!==active){password.value='';active.append(panel);}
-    const now=!!active;if(now===shown)return;shown=now;
-    if(!now)password.value='';else if(!busy)void look();else unseen=false;
+    const now=!!active,back=!!active?.classList.contains('wifi-disconnect');
+    if(now===shown&&back===disconnecting&&(!now||panel.parentElement===active.parentElement))return;
+    shown=now;disconnecting=back;password.value='';panel.hidden=!shown;
+    if(!active)return;
+    if(panel.parentElement!==active.parentElement)active.parentElement.append(panel);
+    if(!busy)void look();else unseen=false;
+    paint();
   };
   const watch=new MutationObserver(seen);
   for(const host of hosts)for(let el=host;el;el=el.parentElement)watch.observe(el,{attributes:true,attributeFilter:['hidden','open']});
