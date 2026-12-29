@@ -1195,3 +1195,51 @@ test('a motor the current limit stopped during turn tuning ends the run only whe
   const step=s.robot.step;s.robot.step=dt=>{step(dt);frame?.({t:s.robot.time()},{...s.robot.values(),'m:rb:cut':on?1:0});};
   const r=await s.run.go();assert.ok(on);assert.equal(r.ok,false);assert.match(r.text,/hub cut power to rb/);
 });
+
+// Torque Debug stopped the 85% turn when heading went missing. Other sensor frames still arrive.
+// Feed the simulator's frames through the same freshness checks as a live Hub.
+async function lostTurnHeading({recover,landed=true,stop=false}){
+  const best=landed?{...LANDED.best,power:.8}:null,issue='The IMU stopped reporting heading at 85%.';
+  const result={mode:'standard',tolerance:2,headingLost:true,failedPower:.85,best,issue,rounds:best?[best]:[]};
+  let frame,lostAt=null,saved,stops=0;const sent=[];
+  const s=setup({reverse:[]},{more:{checks:TURN,sim:false,
+    listen:fn=>{frame=fn;fn({t:s.robot.time()},s.robot.values());return ()=>{frame=null;};},
+    onCheckComplete:(id,row)=>{if(id==='turn')saved=row;},
+    tuneTurn:()=>({done:(async()=>{
+      lostAt=s.clock.now();await s.clock.wait(500);
+      if(stop)s.run.stop();
+      return result;
+    })(),stop(){stops++;}})}});
+  const {step,send}=s.robot;
+  s.robot.step=dt=>{
+    step(dt);const v=s.robot.values();
+    if(lostAt!==null&&(!recover||s.clock.now()-lostAt<.6))v['i:imu:age']=1000;
+    frame?.({t:s.robot.time()},v);
+  };
+  s.robot.send=line=>{if(lostAt!==null)sent.push(line);return send(line);};
+  const r=await s.run.go();
+  assert.ok(lostAt!==null,r.text);
+  assert.deepEqual(sent.filter(l=>l.startsWith('M\t')&&+l.split('\t')[2]),[],'no powered trim after heading loss');
+  assert.equal(sent.at(-1),'X');
+  return {r,saved,stops};
+}
+test('heading loss at 85% keeps the 80% result and records whether live heading returned',async()=>{
+  for(const recover of [true,false]){
+    const {r,saved}=await lostTurnHeading({recover});
+    assert.ok(r.ok,r.text);assert.equal(r.checkResults.turn,'incomplete');assert.equal(saved.status,'incomplete');
+    for(const turn of [r.turn,saved.turn]){
+      assert.equal(turn.best.power,.8);assert.equal(turn.failedPower,.85);assert.equal(turn.headingLost,true);
+      assert.equal(turn.headingRecovered,recover);assert.match(turn.issue,/85%/);
+    }
+  }
+});
+test('heading loss without a landed power leaves turn tuning incomplete and untuned',async()=>{
+  const {r}=await lostTurnHeading({recover:false,landed:false});
+  assert.ok(r.ok,r.text);assert.equal(r.checkResults.turn,'incomplete');assert.equal(r.turn.best,null);
+  assert.equal(r.turn.headingRecovered,false);assert.equal(r.evidence.heading.tuned,false);
+});
+test('Stop while the Hub reports heading loss still cancels the run',async()=>{
+  const {r,stops,saved}=await lostTurnHeading({recover:true,stop:true});
+  assert.equal(stops,1);assert.equal(r.ok,false);assert.equal(r.stopped,true);
+  assert.equal(r.checkResults.turn,'stopped');assert.equal(saved,undefined);
+});

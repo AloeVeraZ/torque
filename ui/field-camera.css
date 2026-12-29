@@ -137,7 +137,9 @@
 .cal-phase-list [data-state="done"] .fca-mark { color: var(--success); }
 .cal-phase-list [aria-current="step"] { color: var(--accent-text); font-weight: 600; }
 .cal-phase-list :is([data-state="stopped"], [data-state="incomplete"], [data-state="blocked"]) .fca-mark { color: var(--warn); }
-.cal-phase-list :is([data-state="skipped"], [data-state="failed"]) .fca-mark { color: var(--bad); }
+.cal-phase-list [data-state="failed"] .fca-mark { color: var(--bad); }
+.cal-phase-list [data-state="skipped"] .fca-mark { color: var(--muted); }
+.cal-phase-list [data-turn-warning] :is(.fca-mark, .fca-phase-name small) { color: var(--warn); }
 [data-fca-phases] > h3 { margin-block: var(--space-3) var(--space-1); }
 .cal-imucal .fca-procedure { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; gap: 8px 14px; margin-block: 8px; }
 .cal-imucal .fca-procedure p { margin: 0; }

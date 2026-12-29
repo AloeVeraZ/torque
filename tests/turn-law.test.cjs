@@ -200,6 +200,41 @@ test('a heading that comes late stops the wheels and tries that power again; a p
     assert.equal(out[2],'none ended','a page gone quiet ends it as ended (the page tunes again after that), not as the heading sensor: '+out[2]);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('an automatic turn with a lost heading keeps only a measured lower pass and never powers up again',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    const lost=SIM.replace('boolean glitch, flip;', 'boolean glitch, flip, lost, recheck; TorqueDebugTurn turn; String fault;')
+      .replace('public double heading() { ', `public double heading() {
+        if (fault.equals("recheck") && turn.powerAt == .85 && !recheck) { recheck = true; return Double.NaN; }
+        if (fault.equals("early") || fault.equals("verify") || turn.powerNow != 0 &&
+            (fault.equals("recheck") ? recheck && turn.powerAt == .8 : turn.powerAt == .85)) lost = true;
+        if (lost) return Double.NaN; `)
+      .replace('public void power(double turn) { ','public void power(double turn) { if (lost && turn != 0) throw new AssertionError("power after heading loss"); ')
+      .replace('public boolean alive() { return t < 900; }',`public boolean hubUnresponsive() { return lost && (fault.equals("hub") || fault.equals("verify")); }
+        public boolean alive() { return !(lost && fault.equals("quiet")); }`)
+      .replace('u.run(); System.out.println','s.turn = u; s.fault = f[2]; u.automatic = true; u.pinpoint = f[2].equals("pin"); u.run(); System.out.println');
+    fs.writeFileSync(path.join(dir,'Sim.java'),lost);compile(dir,['Sim.java']);
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim',
+      'tune:1:imu:0.8','tune:-1:hub:0.8','tune:1:pin:0.85','tune:1:early:0.8','tune:1:quiet:0.8','angles-auto:1:verify:0.8','tune:1:recheck:0.75'],
+      {encoding:'utf8',timeout:30000}).trim().split(/\r?\n/);
+    for(const [i,sensor] of [[0,/Control Hub’s IMU/],[1,/Hub stopped responding/]]){
+      const result=JSON.parse(out[i]);
+      assert.equal(result.headingLost,true);assert.equal(result.failedPower,.85);
+      assert.equal(result.kept,.8);assert.equal(result.backwards,i===1);
+      assert.match(result.issue,sensor);assert.doesNotMatch(result.issue,/cable/i);
+      assert.deepEqual(result.rounds.map(r=>[r.power,r.ok,r.turns]),[[.8,true,4]]);
+      assert.equal(T.turnResultOf(out[i]).best.power,.8);
+    }
+    const pin=JSON.parse(out[2]);assert.match(pin.issue,/Pinpoint/);assert.equal(pin.failedPower,.85);
+    assert.equal(pin.kept,null);assert.deepEqual(pin.rounds,[]);
+    const early=JSON.parse(out[3]);assert.equal(early.headingLost,true);assert.equal(early.failedPower,null);
+    assert.equal(early.kept,null);assert.equal(early.least,null);
+    assert.equal(out[4],'none ended','a lost connection is never a heading warning');
+    assert.match(out[5],/^none problem: heading unavailable: .*Hub stopped responding/);
+    const recheck=JSON.parse(out[6]);assert.equal(recheck.failedPower,.8);assert.equal(recheck.kept,.75,'the earlier pass at the failed power cannot count');
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('no false stops in IMU tuning: a fast robot that coasts a long way, and a single bad heading reading of 0, still finish the tuning',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM);compile(dir,['Sim.java']);
@@ -318,6 +353,82 @@ test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: up fr
     assert.equal(check.check,true);assert.equal(check.turns.length,4);assert.ok(check.turns.every(x=>x.off<=2),JSON.stringify(check.turns));
     const tt=JSON.parse(out[3]);assert.equal(tt.test,true);assert.deepEqual(tt.turns.map(x=>x.target),T.TURN_TEST.angles,'a turn to each angle, 180° included');assert.ok(tt.turns.every(x=>x.off<=2),JSON.stringify(tt.turns));}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('the Hub IMU uses fresh SDK timestamps while raw scans stay off its address and out of automatic turns',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    fs.writeFileSync(path.join(dir,'Acquisition.java'),`import java.lang.reflect.Proxy;
+import java.net.Socket;
+import java.util.Collections;
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.hardware.IMU;
+import org.firstinspires.ftc.robotcore.external.navigation.*;
+public class Acquisition {
+  static void require(boolean yes, String why) { if (!yes) throw new AssertionError(why); }
+  static class Hub extends LynxModule {
+    boolean lost;
+    public int getModuleAddress() { return 173; }
+    public boolean isParent() { return true; }
+    public boolean isNotResponding() { return lost; }
+  }
+  static class Debug extends TorqueDebug {
+    int probes;
+    boolean answers(LynxModule h, int bus, int addr) {
+      require(!(bus == 0 && addr == 0x28 || bus == 1 && addr == 0x29), "raw IMU access");
+      probes++;
+      if (bus == 3 && addr == I2C_LAST) running = false;
+      return false;
+    }
+    double portVolts(LynxModule h, int port) { return 0; }
+  }
+  public static void main(String[] args) throws Exception {
+    Debug d = new Debug(); Hub h = new Hub(); d.hubs.add(h);
+    long[] stamp = new long[2];
+    IMU imu = (IMU) Proxy.newProxyInstance(IMU.class.getClassLoader(), new Class<?>[]{IMU.class},
+      (proxy, method, params) -> {
+        switch (method.getName()) {
+          case "getRobotYawPitchRollAngles": return new YawPitchRollAngles(AngleUnit.DEGREES, 7, 0, 0, stamp[0]);
+          case "getRobotAngularVelocity": return new AngularVelocity(AngleUnit.DEGREES, 0, 0, 0, stamp[1]);
+          default: return null;
+        }
+      });
+    d.i2c.add(imu); d.i2cKinds.add("imu"); d.i2cNames.add("imu"); d.i2cPlace = new int[][]{{0,1,0x29}};
+    d.i2cLast = new String[1]; d.i2cAt = new long[1]; d.imuAt = new long[1]; d.i2cOn = new int[]{0};
+    d.watchHub();
+    require(d.probes == 4 * (d.I2C_LAST - d.I2C_FIRST + 1) - 2, "remaining addresses still checked");
+    d.running = d.connected = true; d.client = new Socket(); d.heard = TorqueDebug.nowMs();
+    TorqueDebugTurnHub robot = new TorqueDebugTurnHub(d, imu, false, Collections.emptyList(), new String[0]);
+    robot.owner = d.client; robot.automatic = true;
+    for (int i = 0; i < 2; i++) for (long bad : new long[]{0, System.nanoTime()-500_000_000, System.nanoTime()+500_000_000}) {
+      stamp[0] = stamp[1] = System.nanoTime(); stamp[i] = bad;
+      d.pollI2c(0, TorqueDebug.nowMs());
+      require(d.i2cLast[0] == null && !Double.isFinite(robot.heading()), "missing, stale or future timestamp");
+    }
+    require(TorqueDebug.unitQ(new Quaternion(1,0,0,0,0)) == null, "SDK fallback identity is not an orientation");
+    stamp[0] = stamp[1] = System.nanoTime();
+    d.pollI2c(0, TorqueDebug.nowMs());
+    require(d.i2cLast[0] != null && robot.heading() == 7, "SDK reading survives a raw address miss");
+    System.out.println(d.frame(0,0,0,TorqueDebug.nowMs()));
+    TorqueDebugTurn t = d.imuTurn = new TorqueDebugTurn(robot, "tune", 1, 2);
+    t.automatic = true; t.i2cIndex = 0; t.motors = new int[]{0}; t.powers = new double[]{1}; t.powerNow = .3;
+    d.motorPower = new double[1]; d.motorAt = new long[1]; d.motorCut = new boolean[1];
+    require(d.pauseProbes(), "automatic turn owns the bus");
+    d.runTurn(TorqueDebug.nowMs()); require(d.motorPower[0] == .3, "current heading permits power");
+    robot.acquired = System.nanoTime() - 300_000_000L;
+    d.runTurn(TorqueDebug.nowMs()); require(d.motorPower[0] == 0, "blocked sensor read cuts turn power");
+    robot.acquired = System.nanoTime(); h.lost = true;
+    d.runTurn(TorqueDebug.nowMs());
+    require(d.motorPower[0] == 0 && t.headingFault.equals(TorqueDebugTurn.HUB_DOWN), "Hub outage has its own cause");
+    require(!Double.isFinite(robot.heading()), "no heading during a Hub outage");
+    System.out.println(d.frame(0,0,0,TorqueDebug.nowMs()));
+  }
+}`);
+    compile(dir,['Acquisition.java']);
+    const [ok,down]=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Acquisition'],{encoding:'utf8',timeout:15000}).trim().split(/\r?\n/).map(JSON.parse);
+    assert.deepEqual(ok.on,[1]);assert.equal(ok.hubUnresponsive,false);
+    assert.deepEqual(down.on,[0]);assert.equal(down.hubUnresponsive,true);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
 test('Torque Debug times and stops chassis pulses on the hub',t=>{

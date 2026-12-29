@@ -344,6 +344,10 @@
     // Two moves can each have missed: what was kept is in the sentence of the one named.
     const said=m?why.split(/(?<=[.!?]) /).find(s=>s.includes(m[0])):why,keptAt=/ kept (\d+)%/.exec(said)?.[1];
     const kept=t?(t.best&&!t.unsaved?`, kept ${at(t.best.power)}`:', kept nothing'):mo?(keptAt?`, kept ${keptAt}%`:', kept nothing'):'';
+    if(t?.headingLost&&!t.unsaved){
+      const stopped=t.verifyLost?'45° check stopped':t.afterTurn?'heading lost after tuning':finite(t.failedPower)?`stopped at ${at(t.failedPower)}`:'heading unavailable';
+      const defaultPower=(globalThis.DeckChassisCal||require('./sim-chassis-cal.js')).TURN_DEFAULT.top;
+      return stopped+(t.best?kept:`, using default ${at(defaultPower)}`);}
     if(t?.unsaved&&!m)return 'not saved, because the moves before it missed';
     // Turns that went the wrong way, or a heading that never changed: not how far off a power was.
     if(t&&!t.best&&/wrong way|heading did not/.test(t.problem))return `failed: ${lower(sentence(t.problem)).replace(/\.$/,'')}`;
@@ -359,10 +363,14 @@
   // The robot in one line, for the Results row: its rating and the first thing that pulled it down. '' when the run gave none.
   const healthWords=h=>!finite(h?.score)?'':`${h.score} out of 100, ${h.grade}${h.reasons?.length?`. ${tight(sentence(h.reasons[0])).replace(/\.$/,'')}`:''}`;
   // Every turn power a run tried, lowest first, each by its last try: that one decided whether it works. ideal: the one Torque kept.
-  const turnPowers=t=>[...new Map((t?.rounds||[]).filter(r=>finite(r?.power)).map(r=>[at(r.power),r])).values()].sort((a,b)=>a.power-b.power)
-    .map(r=>({...r,ideal:!!t.best&&!t.unsaved&&at(r.power)===at(t.best.power)}));
+  function turnPowers(t){
+    const powers=new Map((t?.rounds||[]).filter(r=>finite(r?.power)).map(r=>[at(r.power),r]));
+    if(t?.headingLost&&finite(t.failedPower))powers.set(at(t.failedPower),{power:t.failedPower,interrupted:true});
+    return [...powers.values()].sort((a,b)=>a.power-b.power).map(r=>{
+      const kept=!!t.best&&!t.unsaved&&!r.interrupted&&at(r.power)===at(t.best.power);
+      return {...r,ideal:kept&&!t.headingLost,...(kept&&t.headingLost?{fallback:true}:{})};});}
   const TURN_HEAD=['Turn power','Works','Slows from','Braking','Speed','Off by'];
-  const turnRow=(r,none)=>[at(r.power),r.ideal?'Ideal':r.ok?'Yes':'No',finite(r.slowFrom)?`${Math.round(r.slowFrom)}°`:none,finite(r.brake)?String(r.brake):none,
+  const turnRow=(r,none)=>[at(r.power),r.interrupted?'Stopped':r.fallback?'Kept':r.ideal?'Ideal':r.ok?'Yes':'No',finite(r.slowFrom)?`${Math.round(r.slowFrom)}°`:none,finite(r.brake)?String(r.brake):none,
     finite(r.rate)?`${Math.round(Math.abs(r.rate))}°/s`:none,finite(r.worst)&&(r.ok||r.worst>0)?deg(r.worst):none];
   // The page a team keeps: what each row measured, by wheel, and what to look at first. A check that measured nothing is named, never guessed.
   function reportHtml(rows,{robot='',date='',sim=false,plan=null,saved=''}={}){

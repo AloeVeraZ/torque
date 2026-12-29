@@ -174,6 +174,78 @@ test('Calibrate reads the IMU Setup → Configure marks as the robot’s, the hu
   assert.equal(H.robotImuName(undefined,readout,'external'),'external');
 });
 
+function liveImu(){
+  const ch={imu:'onboard',mount:{hubLogo:'up',hubUsb:'forward'},guess:{frontLeft:'a',frontRight:'b',backLeft:'c',backRight:'d'}};
+  const manifest={i2c:[{n:'other',k:'imu',h:173,b:1},{n:'onboard',k:'imu',h:173,b:0}],motors:['a','b','c','d'],chassisPulse:true,relativeTurn:true};
+  const frame={t:0,on:[0,1]},v={'i:onboard:yaw':0,'i:onboard:age':0,'i:other:age':999};
+  const project={robot:{},calibration:{hub:{readout:[]}}},sent=[],listeners=new Set();
+  const debug={running:()=>true,latest:()=>({manifest,frame}),values:()=>v,listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},send:async line=>{sent.push(line);return true;}};
+  const host={project:()=>project,chassis:()=>ch,debug:()=>debug,source:()=>'control-hub',targetKey:()=>'k'};
+  const tests=H.create({box:{addEventListener(){}},host});
+  const emit=fields=>{Object.assign(frame,fields);for(const fn of listeners)fn(frame,v);};
+  return {project,ch,frame,v,manifest,sent,emit,listeners,live:()=>H.availability(project,ch,debug,'control-hub'),run:id=>tests.automatic(id,{stopped:()=>false})};
+}
+
+test('IMU diagnostics distinguish checking, missing, stale, paused for a turn and unresponsive, using only the selected sensor',()=>{
+  const {project,ch,frame,v,manifest,live}=liveImu();
+  assert.equal(live().motion,'','the unrelated external IMU is offline');
+  frame.on[1]=-1;assert.match(live().motion,/checking the built-in Control Hub IMU/i);
+  frame.on[1]=0;assert.match(live().motion,/built-in Control Hub IMU is not responding/);
+  frame.on[1]=1;v['i:onboard:age']=300;assert.equal(live().motion,'');
+  v['i:onboard:age']=301;
+  assert.match(live().motion,/built-in Control Hub IMU.*300 ms.*restart the Control Hub/);
+  assert.doesNotMatch(live().hub,/cable|name|bus|Configure/i);
+  frame.tt={fin:0};assert.match(live().motion,/Wait for the turn/);
+  frame.tt.fin=1;assert.match(live().motion,/300 ms/,'a completed turn still needs fresh data');
+  project.calibration.hub.readout=[{name:'onboard',kind:'imu',hub:'control',tag:'RevExternalImu'}];
+  assert.match(live().motion,/external IMU/,'an explicit external device on bus zero');
+  ch.imu='other';assert.match(live().hub,/external IMU is not responding/);
+  ch.imu='gone';assert.match(live().motion,/does not list.*Setup → Configure/);
+  ch.imu='onboard';manifest.i2c[1].k='pinpoint';assert.match(live().motion,/does not list/);
+});
+
+test('an unresponsive Hub blocks even fresh headings and movement, and a legacy frame still works',async()=>{
+  const {frame,manifest,live,run,sent}=liveImu();
+  frame.hubUnresponsive=true;
+  for(const id of ['imu-still','power','relative-turn']){
+    const r=await run(id);
+    assert.equal(r.outcome,'failed');assert.equal(r.blocksDrive,true);
+    assert.match(r.problem,/Control Hub is unresponsive/);assert.doesNotMatch(r.problem,/IMU|cable/);
+  }
+  assert.deepEqual(sent,[]);
+  manifest.hubs=[{address:173},{address:2}];
+  assert.match(live().hub,/A robot hub is unresponsive/,'the signal can come from an Expansion Hub');
+  frame.hubUnresponsive=false;assert.equal(live().motion,'');
+  delete frame.hubUnresponsive;assert.equal(live().motion,'');
+});
+
+test('a telemetry gap is not an IMU failure, and a later frame cannot hide the first fault',async()=>{
+  for(const [time,reason] of [[330,/Live readings paused/],[55,/built-in Control Hub IMU.*300 ms/]]){
+    const {run,v,emit,listeners}=liveImu(),pending=run('imu-still');
+    emit({t:25});v['i:onboard:age']=499;emit({t:time});emit({t:time+30,on:[0,0]});
+    const r=await pending;assert.equal(r.outcome,'failed');assert.match(r.problem,reason);
+    assert.equal(listeners.size,0);
+  }
+});
+
+test('an onboard turn stops immediately on a Hub fault, even with fresh Debug traffic',async()=>{
+  const {run,sent,listeners,emit}=liveImu(),pending=run('relative-turn');
+  assert.match(sent[0],/^U\t/);
+  emit({t:25,hubUnresponsive:true});
+  const r=await pending;
+  assert.equal(r.outcome,'failed');assert.equal(r.blocksDrive,true);assert.match(r.problem,/Control Hub is unresponsive/);
+  assert.equal(sent.at(-1),'X');assert.equal(sent.filter(s=>s.startsWith('U')).length,1);assert.equal(listeners.size,0);
+});
+
+test('an older turn helper cannot give cable advice for the built-in IMU',async()=>{
+  const {run,sent,emit}=liveImu(),pending=run('relative-turn');
+  const id=Number(sent[0].split('\t')[2]);
+  emit({t:25,tt:{id,fin:1,state:"problem: The heading sensor stopped answering for over a second. Check the IMU's cable."}});
+  const r=await pending;
+  assert.equal(r.outcome,'failed');assert.equal(r.blocksDrive,true);
+  assert.match(r.problem,/built-in Control Hub IMU/);assert.doesNotMatch(r.problem,/cable|Configure/);
+});
+
 test('every hardware diagnostic has exactly one destination and the stand check comes last',()=>{
   assert.deepEqual(H.automaticIds,['imu-still','power','balance','turn-response','relative-turn','odometry-line']);
   assert.deepEqual([...H.guidedIds,'imu-orientation'].sort(),H.catalog.map(t=>t.id).sort());

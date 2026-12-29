@@ -634,11 +634,17 @@
   function slowWheels(wheels){const all=Object.entries(wheels||{}).filter(([,t])=>Number.isFinite(t)),sorted=all.map(([,t])=>t).sort((a,b)=>a-b),middle=sorted[Math.floor(sorted.length/2)];
     return all.length>2&&middle>=100?all.filter(([,t])=>t<middle/3).map(([n])=>n):[];}
   function turnResultOf(text){let raw=String(text??'').trim();const m=/JSON = "((?:\\.|[^"\\])*)";/.exec(raw);if(m)raw=m[1].replace(/\\(.)/g,'$1');let v;try{v=JSON.parse(raw);}catch{return null;}
-    if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),...(r.turns>0?{turns:+r.turns}:{}),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{}),...(r.bumped===true?{bumped:true}:{}),...(slowWheels(r.wheels).length?{slow:slowWheels(r.wheels)}:{})})).filter(r=>r.power>0);
+    if(!v||!Array.isArray(v.rounds))return null;const num=x=>x!=null&&Number.isFinite(+x)?+x:NaN,rounds=v.rounds.filter(r=>r&&typeof r==='object').map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),...(r.turns>0?{turns:+r.turns}:{}),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{}),...(r.bumped===true?{bumped:true}:{}),...(slowWheels(r.wheels).length?{slow:slowWheels(r.wheels)}:{})})).filter(r=>r.power>0);
     // best: the round of the power the robot kept (its last good one), or, from a Torque Debug that does not say, the most power that was good.
     const mode=v.mode==='aggressive'?'aggressive':'standard',good=rounds.filter(r=>r.ok),said=v.kept===null?null:num(v.kept),
-      best=Number.isFinite(said)?good.filter(r=>Math.abs(r.power-said)<.001).at(-1)||null:v.kept===null&&'kept' in v?null:good.length?good.reduce((a,b)=>b.power>a.power?b:a):null;
-    return {mode,backwards:v.backwards===true,least:num(v.least),tolerance:num(v.tolerance),repeats:num(v.repeats),readMs:num(v.readMs),problem:typeof v.problem==='string'?v.problem:'',issue:typeof v.issue==='string'?v.issue:'',rounds,best};}
+      selected=Number.isFinite(said)?good.filter(r=>Math.abs(r.power-said)<.001).at(-1)||null:v.kept===null&&'kept' in v?null:good.length?good.reduce((a,b)=>b.power>a.power?b:a):null;
+    // A heading timeout can interrupt a power mid-turn. Only use a complete, explicitly kept
+    // lower round. The in-progress power and the progress file's percentage alone have no gains.
+    const failedPower=Number.isFinite(v.failedPower)&&v.failedPower>0&&v.failedPower<=1?v.failedPower:null;
+    const best=v.headingLost!==true?selected:failedPower&&Number.isFinite(said)&&selected?.power<failedPower&&selected.turns>=4&&
+      selected.slowFrom>0&&selected.brake>=0&&v.least>=.04&&v.least<=.2&&v.tolerance>0&&
+      [v.least,v.tolerance,v.readMs,selected.rate,selected.coast,selected.worst,selected.seconds].every(Number.isFinite)?selected:null;
+    return {mode,...(v.headingLost===true?{headingLost:true,failedPower}:{}),backwards:v.backwards===true,least:num(v.least),tolerance:num(v.tolerance),repeats:num(v.repeats),readMs:num(v.readMs),problem:typeof v.problem==='string'?v.problem:'',issue:typeof v.issue==='string'?v.issue:'',rounds,best};}
   // ---- the same drive, in JavaScript ---------------------------------------------------------------------------------
   // What the TeleOp does with the controller each loop, for the TeleOp tab's live picture and for the tests: the Java
   // above is these steps. pad: {lx, ly, rx, ry (sticks, as the Gamepad API gives them: up and left are negative), lt, rt

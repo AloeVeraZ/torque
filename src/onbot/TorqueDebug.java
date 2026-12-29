@@ -85,8 +85,8 @@ import java.util.regex.Pattern;
  * stops everything too. Hub reads follow gm0: one bulk read per hub per loop; motor current and I2C sensors, which each
  * cost a transaction of their own, one device a loop in turn.
  *
- * A sensor's own read hands back zeros when nothing is plugged in, so being able to read one says nothing. watchHub asks each
- * hub directly what answers on its I2C buses and what its analog ports read, and that goes out with the readings.
+ * watchHub checks attached I2C devices and analog ports. The IMU uses the SDK's acquisition times instead:
+ * an absent IMU can return an identity quaternion with timestamp zero.
  *
  * No package: Sinister, in some Robot Controller builds, crashes the app on any OnBot Java class in one, by asking for it by a name with slashes
  * ("Invalid name: org/firstinspires/ftc/teamcode/TorqueDebug", seen on FTC SDK 12.0).
@@ -137,6 +137,16 @@ public class TorqueDebug extends LinearOpMode {
     int[][] i2cPlace;
     /** Whether each I2C device answered last: 1 yes, 0 no, -1 not asked yet, -2 the SDK does not say where it is, so it cannot be asked. */
     volatile int[] i2cOn;
+    /** Last valid SDK acquisition in nanoseconds, or zero for a failed read. Set by the main loop. */
+    long[] imuAt;
+    static boolean fresh(long stamp) {
+        long age = System.nanoTime() - stamp;
+        return stamp > 0 && age >= 0 && age <= 250_000_000;
+    }
+    boolean hubUnresponsive() {
+        for (LynxModule h : hubs) if (h.isNotResponding()) return true;
+        return false;
+    }
     /** What watchHub found, ready to go into a frame. */
     volatile String hubWatch = "";
     /** A loop Deck runs on the robot (a step test): one actuator, one sensor, gains in the sensor's raw units. */
@@ -208,9 +218,13 @@ public class TorqueDebug extends LinearOpMode {
             return;
         }
         poweredTurn = tt;
+        if (hubUnresponsive()) tt.headingFault = TorqueDebugTurn.HUB_DOWN;
+        // A blocked SDK read cannot keep the previous power alive while heartbeats still arrive.
+        if (tt.automatic && tt.powerNow != 0 && !fresh(tt.robot.headingTime()) && tt.headingFault == null)
+            tt.headingFault = tt.sensorProblem();
         boolean fresh = connected && nowMs() - heard <= WATCHDOG_MS;
         double[] out = tt.wheels(tt.powerNow);
-        for (int j = 0; j < tt.motors.length; j++) { int i = tt.motors[j]; motorPower[i] = fresh ? out[j] : 0; motorAt[i] = now; }
+        for (int j = 0; j < tt.motors.length; j++) { int i = tt.motors[j]; motorPower[i] = fresh && tt.headingFault == null ? out[j] : 0; motorAt[i] = now; }
     }
     volatile double loopMsNow = 20;
 
@@ -292,7 +306,7 @@ public class TorqueDebug extends LinearOpMode {
         motorPower = new double[motors.size()]; motorAmps = new double[motors.size()]; motorReads = new int[motors.size()]; motorCut = new boolean[motors.size()]; motorOverSince = new long[motors.size()]; motorAt = new long[motors.size()]; crAt = new long[crservos.size()];
         crPower = new double[crservos.size()]; crTold = new boolean[crservos.size()]; servoPos = new double[servos.size()]; servoOn = new boolean[servos.size()]; servoLatched = new boolean[servos.size()];
         lightOn = new boolean[lights.size()]; lightSent = new boolean[lights.size()];
-        i2cLast = new String[i2c.size()]; i2cAt = new long[i2c.size()]; i2cPlace = new int[i2c.size()][]; i2cOn = new int[i2c.size()]; Arrays.fill(i2cOn, -2);
+        i2cLast = new String[i2c.size()]; i2cAt = new long[i2c.size()]; imuAt = new long[i2c.size()]; i2cPlace = new int[i2c.size()][]; i2cOn = new int[i2c.size()]; Arrays.fill(i2cOn, -2);
         for (int k = 0; k < i2c.size(); k++) {
             Matcher p = placeOf(i2c.get(k));
             if (p == null) continue;
@@ -345,6 +359,12 @@ public class TorqueDebug extends LinearOpMode {
                 for (int i = 0; i < crservos.size(); i++) if (now - crAt[i] > WATCHDOG_MS && loopOn(true, i) == null && burstOn(i) == null) crPower[i] = 0;
                 runLoop(); runBursts(); runChassisPulse(now); runTurn(now);
                 TorqueDebugTurn tt = turnRunning();
+                if (hubUnresponsive()) {
+                    if (tt != null) tt.headingFault = TorqueDebugTurn.HUB_DOWN;
+                    if (chassisPulse != null) chassisPulse.finish(TorqueDebugTurn.HUB_DOWN);
+                    // Leave the turn thread alive just long enough to report its interrupted measurements.
+                    stopOutputs(false, true);
+                }
                 for (int i = 0; i < motors.size(); i++) powerMotor(i);
                 for (int i = 0; i < crservos.size(); i++) {
                     CRServo c = crservos.get(i);
@@ -488,6 +508,7 @@ public class TorqueDebug extends LinearOpMode {
             if (powered == 1) p.idleAmps = pulseCurrent(p.motors[p.currentIndex]);
             else p.currentIndex = -1;
             // The IMU's orientation before any motor has power: every reading in the pulse is judged against it.
+            if (hubUnresponsive()) { p.finish(TorqueDebugTurn.HUB_DOWN); return; }
             if (i2c.get(p.sensor) instanceof IMU && (p.q0 = unitQ(((IMU) i2c.get(p.sensor)).getRobotOrientationAsQuaternion())) == null) {
                 p.finish("The heading sensor stopped responding."); return;
             }
@@ -503,6 +524,7 @@ public class TorqueDebug extends LinearOpMode {
 
     // A quaternion scaled to unit length as {w, x, y, z}, or null when the IMU gave none (all zeros, or not a number).
     static double[] unitQ(org.firstinspires.ftc.robotcore.external.navigation.Quaternion q) {
+        if (q == null || !fresh(q.acquisitionTime)) return null;
         double n = Math.sqrt((double) q.w * q.w + (double) q.x * q.x + (double) q.y * q.y + (double) q.z * q.z);
         return Double.isFinite(n) && n > .5 ? new double[]{q.w / n, q.x / n, q.y / n, q.z / n} : null;
     }
@@ -519,25 +541,25 @@ public class TorqueDebug extends LinearOpMode {
             long time = System.nanoTime();
             double elapsed = (time - p.start) / 1e6;
             if (!connected || p.owner != client || now - heard > WATCHDOG_MS) p.finish("Torque Debug disconnected.");
+            if (hubUnresponsive()) p.finish(TorqueDebugTurn.HUB_DOWN);
             for (int j = 0; !p.done && j < p.motors.length; j++) if (motorCut[p.motors[j]]) {
                 p.cutIndex = j; p.finish("A motor exceeded the current limit.");
             }
             if (!p.done && (elapsed >= p.ms || time - p.last >= 20_000_000)) {
                 if (elapsed >= p.ms) for (int m : p.motors) motors.get(m).setPower(0);
                 HardwareDevice sensor = i2c.get(p.sensor);
-                if (i2cOn[p.sensor] == 0) p.finish("The heading sensor stopped responding.");
-                else if (sensor instanceof IMU) {
+                if (sensor instanceof IMU) {
                     // How far the robot has turned since the pulse began, about any axis, from the IMU's own fused orientation:
                     // how the hub sits on the robot does not change it, and a stalled motor's jolt between readings is not added up.
                     org.firstinspires.ftc.robotcore.external.navigation.Quaternion q = ((IMU) sensor).getRobotOrientationAsQuaternion();
                     double[] u = unitQ(q);
-                    if (u == null || q.acquisitionTime > 0 && time - q.acquisitionTime > 250_000_000) p.finish("The heading sensor stopped responding.");
+                    if (u == null) p.finish("The heading sensor stopped responding.");
                     else if (Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(u[0] * p.q0[0] + u[1] * p.q0[1] + u[2] * p.q0[2] + u[3] * p.q0[3])))) > PULSE_TURN_MAX)
                         p.finish("The IMU says the robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse. If it hardly moved, check that the IMU chosen in Setup → Configure is the one on this Control Hub.");
                 } else {
                     GoBildaPinpointDriver pin = (GoBildaPinpointDriver) sensor; pin.update();
                     double heading = pin.getHeading(AngleUnit.DEGREES);
-                    if (!Double.isFinite(heading)) p.finish("The heading sensor stopped responding.");
+                    if (i2cOn[p.sensor] == 0 || pin.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY || !Double.isFinite(heading)) p.finish("The Pinpoint stopped responding.");
                     else {
                         if (p.last != 0) p.turned += wrapOf(heading - p.heading, 360);
                         if (Math.abs(p.turned) > PULSE_TURN_MAX) p.finish("The robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse.");
@@ -567,6 +589,7 @@ public class TorqueDebug extends LinearOpMode {
         } catch (RuntimeException e) {
             p.finish("The robot could not read the heading or motor during the pulse.");
         }
+        if (hubUnresponsive()) p.finish(TorqueDebugTurn.HUB_DOWN);
         for (int j = 0; j < 4; j++) {
             int m = p.motors[j];
             motorPower[m] = p.done ? 0 : p.powers[j]; motorAt[m] = now;
@@ -800,8 +823,12 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     void stopOutputs(boolean all) {
+        stopOutputs(all, false);
+    }
+
+    void stopOutputs(boolean all, boolean keepTurn) {
         loop = null; loops.clear(); bursts.clear();
-        TorqueDebugTurn t = imuTurn; if (t != null) { t.stop(); releaseTurn(t); }
+        TorqueDebugTurn t = imuTurn; if (!keepTurn && t != null) { t.stop(); releaseTurn(t); }
         if (chassisPulse != null) chassisPulse.finish("Stopped.");
         java.util.Arrays.fill(motorPower, 0);
         java.util.Arrays.fill(crPower, 0);
@@ -839,42 +866,55 @@ public class TorqueDebug extends LinearOpMode {
         try { return new LynxGetADCCommand(hub, LynxGetADCCommand.Channel.user(port), LynxGetADCCommand.Mode.ENGINEERING).sendReceive().getValue() / 1000.0; } catch (LynxNackException | RuntimeException e) { return Double.NaN; }
     }
 
+    boolean pauseProbes() {
+        TorqueDebugTurn t = turnRunning();
+        return t != null && t.automatic || hubUnresponsive();
+    }
+
     void watchHub() {
         int count = I2C_LAST - I2C_FIRST + 1, total = hubs.size() * I2C_BUSES * count, next = 0, beat = 0;
         boolean[][][] wanted = new boolean[hubs.size()][I2C_BUSES][128], found = new boolean[hubs.size()][I2C_BUSES][128];
         double[][] volts = new double[hubs.size()][ANALOG_PORTS];
         for (double[] v : volts) Arrays.fill(v, Double.NaN);
-        for (int[] p : i2cPlace) if (p != null && p[1] < I2C_BUSES) wanted[p[0]][p[1]][p[2]] = true;
+        // Never send an independent address probe to the Hub's IMU, even before its location is known.
+        boolean[][][] reserved = new boolean[hubs.size()][I2C_BUSES][128];
+        for (int h = 0; h < hubs.size(); h++) reserved[h][0][0x28] = true;
+        for (int k = 0; k < i2cPlace.length; k++) {
+            int[] p = i2cPlace[k];
+            if (p == null || p[1] >= I2C_BUSES) continue;
+            if (i2c.get(k) instanceof IMU) reserved[p[0]][p[1]][p[2]] = true;
+            else wanted[p[0]][p[1]][p[2]] = true;
+        }
         boolean swept = false;
         try {
             while (running) {
-                for (int h = 0; h < hubs.size(); h++) for (int bus = 0; bus < I2C_BUSES; bus++) for (int a = 0; a < 128; a++) if (wanted[h][bus][a] || found[h][bus][a]) found[h][bus][a] = answers(hubs.get(h), bus, a);
-                if (beat++ % ANALOG_EVERY == 0) for (int h = 0; h < hubs.size(); h++) for (int port = 0; port < ANALOG_PORTS; port++) volts[h][port] = portVolts(hubs.get(h), port);
+                if (pauseProbes()) { Thread.sleep(WATCH_MS); continue; }
+                for (int h = 0; h < hubs.size(); h++) for (int bus = 0; bus < I2C_BUSES; bus++) for (int a = 0; a < 128; a++)
+                    if (!reserved[h][bus][a] && (wanted[h][bus][a] || found[h][bus][a]) && !pauseProbes()) found[h][bus][a] = answers(hubs.get(h), bus, a);
+                if (beat++ % ANALOG_EVERY == 0) for (int h = 0; h < hubs.size(); h++) for (int port = 0; port < ANALOG_PORTS && !pauseProbes(); port++) volts[h][port] = portVolts(hubs.get(h), port);
                 int[] on = i2cOn.clone();
                 for (int k = 0; k < on.length; k++) {
                     int[] p = i2cPlace[k];
-                    if (p == null || p[1] >= I2C_BUSES) continue;
+                    if (p == null || p[1] >= I2C_BUSES || reserved[p[0]][p[1]][p[2]] || pauseProbes()) continue;
                     int now = found[p[0]][p[1]][p[2]] ? 1 : 0;
                     // Plugged in after the robot started: the SDK tried to set it up then, and could not.
                     if (on[k] == 0 && now == 1 && i2c.get(k) instanceof I2cDeviceSynchDevice && !"imu".equals(i2cKinds.get(k))) { try { ((I2cDeviceSynchDevice<?>) i2c.get(k)).initialize(); } catch (RuntimeException ignored) { } }
                     on[k] = now;
                 }
                 i2cOn = on;
-                hubWatch = hubWatchJson(on, found, volts, swept);
-                for (int n = swept ? Math.min(I2C_SWEEP_EACH, total) : total; n > 0 && running; n--, next = (next + 1) % total) {
+                hubWatch = hubWatchJson(found, volts, swept);
+                for (int n = swept ? Math.min(I2C_SWEEP_EACH, total) : total - next; n > 0 && running && !pauseProbes(); n--, next = (next + 1) % total) {
                     int a = next % count, bus = next / count % I2C_BUSES, h = next / count / I2C_BUSES;
-                    found[h][bus][I2C_FIRST + a] = answers(hubs.get(h), bus, I2C_FIRST + a);
+                    if (!reserved[h][bus][I2C_FIRST + a]) found[h][bus][I2C_FIRST + a] = answers(hubs.get(h), bus, I2C_FIRST + a);
                 }
-                if (!swept) { swept = true; hubWatch = hubWatchJson(on, found, volts, true); }
+                if (!swept && next == 0 && !pauseProbes()) { swept = true; hubWatch = hubWatchJson(found, volts, true); }
                 Thread.sleep(WATCH_MS);
             }
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
-    String hubWatchJson(int[] on, boolean[][][] found, double[][] volts, boolean swept) {
-        StringBuilder b = new StringBuilder(",\"on\":[");
-        for (int k = 0; k < on.length; k++) { if (k > 0) b.append(','); b.append(on[k] == -2 ? "null" : String.valueOf(on[k])); }
-        b.append("],\"b\":[");
+    String hubWatchJson(boolean[][][] found, double[][] volts, boolean swept) {
+        StringBuilder b = new StringBuilder(",\"b\":[");
         for (int h = 0; h < hubs.size(); h++) {
             if (h > 0) b.append(',');
             b.append("{\"h\":").append(hubs.get(h).getModuleAddress()).append(",\"swept\":").append(swept).append(",\"found\":[");
@@ -888,7 +928,10 @@ public class TorqueDebug extends LinearOpMode {
 
     // ---- readings
     void pollI2c(int k, long now) {
-        i2cLast[k] = i2cOn[k] == 0 || i2cOn[k] == -1 ? null : readI2c(k);
+        if (i2c.get(k) instanceof IMU) {
+            imuAt[k] = 0;
+            i2cLast[k] = readI2c(k);
+        } else i2cLast[k] = i2cOn[k] == 0 || i2cOn[k] == -1 ? null : readI2c(k);
         i2cAt[k] = now;
     }
     String readI2c(int k) {
@@ -898,6 +941,10 @@ public class TorqueDebug extends LinearOpMode {
             switch (i2cKinds.get(k)) {
                 case "imu": {
                     IMU imu = (IMU) d; YawPitchRollAngles a = imu.getRobotYawPitchRollAngles(); AngularVelocity w = imu.getRobotAngularVelocity(AngleUnit.DEGREES);
+                    if (!fresh(a.getAcquisitionTime()) || !fresh(w.acquisitionTime) || !Double.isFinite(a.getYaw(AngleUnit.DEGREES)) ||
+                            !Double.isFinite(a.getPitch(AngleUnit.DEGREES)) || !Double.isFinite(a.getRoll(AngleUnit.DEGREES)) ||
+                            !Float.isFinite(w.xRotationRate) || !Float.isFinite(w.yRotationRate) || !Float.isFinite(w.zRotationRate) || hubUnresponsive()) return null;
+                    imuAt[k] = Math.min(a.getAcquisitionTime(), w.acquisitionTime);
                     put(b, "yaw", a.getYaw(AngleUnit.DEGREES)); put(b, "pitch", a.getPitch(AngleUnit.DEGREES)); put(b, "roll", a.getRoll(AngleUnit.DEGREES)); put(b, "wx", w.xRotationRate); put(b, "wy", w.yRotationRate); put(b, "wz", w.zRotationRate);
                     long attitude = a.getAcquisitionTime(), age = System.nanoTime() - attitude;
                     if (attitude > 0 && age >= 0 && age <= 100_000_000) put(b, "attitudeTime", attitude / 1e9);
@@ -1034,6 +1081,21 @@ public class TorqueDebug extends LinearOpMode {
         for (int i = 0; i < analogs.size(); i++) { if (i > 0) b.append(','); b.append(num(analogs.get(i).getVoltage())); }
         b.append("],\"i\":[");
         for (int i = 0; i < i2c.size(); i++) { if (i > 0) b.append(','); b.append("{\"age\":").append(i2cLast[i] == null ? "null" : String.valueOf(now - i2cAt[i])).append(",\"at\":").append(i2cAt[i]).append(",\"v\":").append(i2cLast[i] == null ? "null" : i2cLast[i]).append('}'); }
+        boolean down = hubUnresponsive();
+        b.append("],\"hubUnresponsive\":").append(down).append(",\"on\":[");
+        int[] on = i2cOn;
+        TorqueDebugTurn active = turnRunning();
+        for (int k = 0; k < i2c.size(); k++) {
+            if (k > 0) b.append(',');
+            int state = on[k];
+            if (i2c.get(k) instanceof IMU) {
+                boolean turning = active != null && active.i2cIndex == k;
+                long at = turning ? active.robot.headingTime() : imuAt[k];
+                boolean waiting = turning ? at == 0 && active.headingFault == null : i2cAt[k] == 0;
+                state = down ? 0 : waiting ? -1 : fresh(at) ? 1 : 0;
+            }
+            b.append(state == -2 ? "null" : String.valueOf(state));
+        }
         b.append(']').append(hubWatch);
         TorqueDebugLoop l = loop;
         if (l != null) b.append(",\"q\":{\"actuator\":").append(str(l.actuator)).append(",\"target\":").append(num(l.target)).append(",\"error\":").append(num(l.error)).append(",\"out\":").append(num(l.out)).append('}');
@@ -1447,7 +1509,7 @@ final class TorqueDebugTurn implements Runnable {
 
     static final double RAMP = 0.25, STILL = 10, WINDOW = 0.05;
     /** The rounds of four turns (left, back, right, back) in one try at a power; every turn has to land (TorqueDebugWalk.rounds says which).
-     *  QUICK: the first try at a power with more power still to try. No power is ever kept on it. REPEATS: 100%, a missed power tried again,
+     *  QUICK: the first try at a power with more power still to try. Only an interrupted climb can keep this single round. REPEATS: 100%, a missed power tried again,
      *  and a power tried alone. PROOF: a power that landed on the way up, checked again before it is kept: with its first round, 24 turns. */
     static final int QUICK = 1, REPEATS = 3, PROOF = 5;
     /** The turn test's angles, in order: degrees from where it stood, left positive (ui/sim-chassis-teleop.js TURN_TEST.angles). */
@@ -1504,6 +1566,20 @@ final class TorqueDebugTurn implements Runnable {
     boolean blip;
     /** What ends a job when the page has gone quiet or Stop was pressed: not a problem, so it ends as "ended" (or "stopped"), which the page tunes again after. */
     static final String GONE = "The robot disconnected or was stopped.";
+    static final String HUB_DOWN = "A robot Hub stopped responding. Torque stopped the motors. Check Hub power and wait for the Robot Controller to report the Hub is responding again.";
+    static final class HeadingUnavailable extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+        HeadingUnavailable(String message) { super(message); }
+    }
+    volatile String headingFault;
+    String sensorProblem() {
+        return pinpoint ? "The Pinpoint stopped sending a usable heading. Check its connection and status in Setup."
+            : "The Control Hub’s IMU stopped sending fresh readings. Check the IMU selected in Setup → Configure.";
+    }
+    void checkHeading() {
+        if (robot.hubUnresponsive()) headingFault = HUB_DOWN;
+        if (headingFault != null) throw new HeadingUnavailable(headingFault);
+    }
     /** Set when a turn drove the heading away from its target (turnTo): the wheels turn it one way and the heading counts the other. */
     boolean runaway;
     /** Whether the heading comes from a goBILDA Pinpoint (else the Control Hub's IMU): what the tuning's last words name. */
@@ -1556,14 +1632,16 @@ final class TorqueDebugTurn implements Runnable {
 
     boolean alive() { return !stopped && robot.alive(); }
     void stop() { stopped = true; }
-    void power(double p) { powerNow = p; robot.power(p); }
+    void power(double p) { if (p != 0) checkHeading(); powerNow = p; robot.power(p); }
     void pause(long ms) throws InterruptedException { robot.pause(ms); }
 
     /** The heading since the job began, left positive, timed: a Control Hub IMU read goes over I2C and can take several ms. */
     double read() {
+        checkHeading();
         long t0 = System.nanoTime(); double raw = robot.heading(); double ms = (System.nanoTime() - t0) / 1e6;
         if (automatic && reads > 0 && powerNow != 0 && !alive()) throw new IllegalStateException(GONE);
-        if (automatic && !Double.isFinite(raw)) raw = late();
+        checkHeading();
+        if (!Double.isFinite(raw)) raw = late();
         readMs = reads++ == 0 ? ms : 0.95 * readMs + 0.05 * ms;
         if (reads == 1) lastRaw = raw;
         heading += wrap(raw - lastRaw) * sign * scale; lastRaw = raw; headingNow = heading;
@@ -1620,15 +1698,18 @@ final class TorqueDebugTurn implements Runnable {
      *  against a wall) draws current. The wheels stop and it waits up to a second for the sensor; the power being tuned counts as a
      *  miss (blip), to be tried again. A page gone quiet ends the job (GONE); a sensor silent for over a second, the tuning. */
     double late() {
-        if (!alive()) throw new IllegalStateException(GONE);
         blip = true; power(0);
-        for (long until = System.nanoTime() + 1_000_000_000L; System.nanoTime() < until; ) {
+        if (!alive()) throw new IllegalStateException(GONE);
+        for (double until = robot.seconds() + 1; robot.seconds() < until; ) {
             try { robot.pause(20); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(GONE); }
             if (!alive()) throw new IllegalStateException(GONE);
+            checkHeading();
             double raw = robot.heading();
-            if (Double.isFinite(raw)) return raw;
+            checkHeading();
+            if (Double.isFinite(raw) && robot.seconds() < until) return raw;
         }
-        throw new IllegalStateException("The heading sensor stopped answering for over a second. Check the IMU's cable and its name in Setup → Configure, then run it again.");
+        if (!alive()) throw new IllegalStateException(GONE);
+        throw new HeadingUnavailable(sensorProblem());
     }
     /** How old a heading is by the time the power it decides reaches the wheels, here: the read, and the op mode's loop. */
     double lagHere() { return (readMs + 0.5 * robot.loopMs() + 5) / 1000.0; }
@@ -1708,9 +1789,22 @@ final class TorqueDebugTurn implements Runnable {
     @Override public void run() {
         try {
             if (after != null) after.join(3000);
-            robot.setUp(); if ("check".equals(job)) check(); else if ("test".equals(job)) test(); else if ("watch".equals(job)) watch();
+            checkHeading(); robot.setUp(); if ("check".equals(job)) check(); else if ("test".equals(job)) test(); else if ("watch".equals(job)) watch();
             else if ("angles-auto".equals(job)) relativeTurns(); else tune(); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        catch (HeadingUnavailable e) {
+            power(0);
+            if (alive()) {
+                if (automatic && "tune".equals(job)) {
+                    headingLost = true; issue = e.getMessage();
+                    keptNow = keptPower;
+                    finish(sign < 0, measuredLeast, "");
+                } else if ("tune".equals(job) && Double.isFinite(measuredLeast)) {
+                    keptNow = keptPower = Double.NaN;
+                    finish(sign < 0, measuredLeast, e.getMessage());
+                } else state = ("angles-auto".equals(job) ? "problem: heading unavailable: " : "problem: ") + e.getMessage();
+            }
+        }
         // Thrown only with words for the student (a dead IMU at setUp, or an automatic turn's stop): said as they are, for every job.
         // A turn stopped with its own problem (a stall cut) keeps saying that, not the stop it then ran into.
         catch (IllegalStateException e) { result = null; if (!(stopped && state.startsWith("problem:"))) state = !GONE.equals(e.getMessage()) ? "problem: " + e.getMessage() : stopped ? "stopped" : "ended"; }
@@ -1843,15 +1937,30 @@ final class TorqueDebugTurn implements Runnable {
         // power below it lands a full check; a second miss stops there and keeps the power below. A top power that landed only on its
         // second try lands once more.
         TorqueDebugWalk walk = new TorqueDebugWalk(list.length);
+        measuredLeast = least;
         walk.landedFirst = landedFirst;
         double[][] kept = new double[list.length][];
         for (int i; (i = walk.next()) >= 0; ) {
             if (automatic && list[i] > TorqueDebug.CHASSIS_MAX) break;
             if (!alive()) return;
             missedAbove = walk.phase == 1 ? " after " + TorqueDebugWalk.pct(list[walk.at]) + " missed" : "";
-            boolean ok = tryPower(list[i], least, walk.label(), walk.rounds());
+            boolean ok;
+            try {
+                ok = tryPower(list[i], least, walk.label(), walk.rounds());
+            } catch (HeadingUnavailable e) {
+                power(0);
+                // A completed lower round can survive a later loss. Never keep an incomplete level,
+                // a higher one, or one discarded by a failed recheck. Its own row holds its measured gains.
+                for (int lower = i - 1; lower >= 0; lower--) {
+                    if (walk.good[lower] && kept[lower] != null) {
+                        keptPower = list[lower]; readMs = kept[lower][3];
+                        break;
+                    }
+                }
+                throw e;
+            }
             if (!alive()) return;
-            if (ok) kept[i] = new double[]{top, slowFrom, brake};
+            if (ok) kept[i] = new double[]{top, slowFrom, brake, readMs};
             walk.landed(ok); keptNow = walk.kept >= 0 ? list[walk.kept] : Double.NaN;
         }
         landedAny = walk.kept >= 0 && kept[walk.kept] != null;
@@ -1948,10 +2057,13 @@ final class TorqueDebugTurn implements Runnable {
     /** The power the walk kept (NaN: none), and where it stopped short, in words ("" when it went all the way). */
     double keptPower = Double.NaN;
     String issue = "";
+    boolean headingLost;
+    double measuredLeast = Double.NaN;
 
     void finish(boolean backwards, double least, String problem) {
         power(0);
-        result = "{\"v\":2,\"mode\":\"standard\",\"backwards\":" + backwards + ",\"least\":" + String.format(java.util.Locale.US, "%.3f", least)
+        result = "{\"v\":2,\"mode\":\"standard\",\"backwards\":" + backwards + ",\"least\":" + (Double.isFinite(least) ? String.format(java.util.Locale.US, "%.3f", least) : "null")
+            + (headingLost ? ",\"headingLost\":true,\"failedPower\":" + TorqueDebug.num(powerAt) : "")
             + ",\"tolerance\":" + tolerance + ",\"repeats\":" + REPEATS + ",\"readMs\":" + String.format(java.util.Locale.US, "%.2f", readMs)
             + ",\"problem\":" + TorqueDebug.str(problem) + ",\"kept\":" + (Double.isFinite(keptPower) ? String.format(java.util.Locale.US, "%.2f", keptPower) : "null")
             + ",\"issue\":" + TorqueDebug.str(issue) + ",\"rounds\":[" + String.join(",", json) + "]}";
@@ -2040,6 +2152,8 @@ final class TorqueDebugWalk {
 }
 
 interface TorqueDebugTurnRobot { double heading(); void power(double turn); boolean alive(); void pause(long ms) throws InterruptedException; double seconds(); double loopMs(); void setUp(); void tearDown();
+    default boolean hubUnresponsive() { return false; }
+    default long headingTime() { return 0; }
     /** How far the drive wheels have turned since setUp, in encoder ticks on average; NaN when it cannot tell. */
     default double travel() { return Double.NaN; }
     /** Each drive wheel's encoder now, and its motor's name; null when it cannot tell. */
@@ -2056,21 +2170,36 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
     boolean automatic;
     Socket owner;
     int sensorIndex;
+    volatile long acquired;
+    public long headingTime() { return acquired; }
+    public boolean hubUnresponsive() { return debug.hubUnresponsive(); }
     /** From the N before the U: the file's token ("": nothing is written) and the last power that had landed. */
     String progressKey = "";
     double progressFrom = Double.NaN;
     TorqueDebugTurnHub(TorqueDebug debug, HardwareDevice device, boolean pin, List<Integer> drive, String[] mount) { this.debug = debug; this.device = device; this.pin = pin; this.drive = drive; this.mount = mount; before = new DcMotor.ZeroPowerBehavior[drive.size()]; from = new int[drive.size()]; }
     public double heading() {
-        if (automatic && (!alive() || debug.i2cOn[sensorIndex] == 0)) return Double.NaN;
-        if (pin) { GoBildaPinpointDriver p = (GoBildaPinpointDriver) device; p.update(); return p.getHeading(AngleUnit.DEGREES); }
+        if (!alive() || hubUnresponsive()) return Double.NaN;
+        if (pin) {
+            if (automatic && debug.i2cOn[sensorIndex] == 0) return Double.NaN;
+            GoBildaPinpointDriver p = (GoBildaPinpointDriver) device;
+            p.update();
+            double h = p.getHeading(AngleUnit.DEGREES);
+            if (p.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY || !Double.isFinite(h)) return Double.NaN;
+            acquired = System.nanoTime();
+            return h;
+        }
         IMU imu = (IMU) device;
         YawPitchRollAngles y = imu.getRobotYawPitchRollAngles();
+        if (y == null) return Double.NaN;
+        long at = y.getAcquisitionTime();
+        if (!TorqueDebug.fresh(at) || !Double.isFinite(y.getYaw(AngleUnit.DEGREES))) return Double.NaN;
         if (automatic) {
             AngularVelocity v = imu.getRobotAngularVelocity(AngleUnit.DEGREES);
-            if (y.getAcquisitionTime() > 0 && System.nanoTime() - y.getAcquisitionTime() > 250_000_000) return Double.NaN;
-            if (!Float.isFinite(v.zRotationRate)) return Double.NaN;
+            if (v == null || !TorqueDebug.fresh(at) || !TorqueDebug.fresh(v.acquisitionTime) || !Float.isFinite(v.zRotationRate)) return Double.NaN;
             if (Math.abs(v.zRotationRate) > TorqueDebug.TURN_RATE_MAX) throw new IllegalStateException("The robot turned faster than two turns a second.");
+            at = Math.min(at, v.acquisitionTime);
         }
+        acquired = at;
         return y.getYaw(AngleUnit.DEGREES);
     }
     public void power(double turn) { }
@@ -2086,7 +2215,9 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
         // A dead IMU (the SDK never started it) gives no orientation and a yaw that never moves: a turn by it would spin unchecked.
         // A moment after it is set up (or a turn before let it go) it may not have one yet, so it gets a second.
         for (int i = 0; !pin && orientation() == null; i++) {
-            if (i >= 50) throw new IllegalStateException("The IMU gives no reading, so Torque did not turn the robot. Check that the IMU chosen in Setup → Configure is the chip this Control Hub has, then save the configuration.");
+            if (!alive()) throw new IllegalStateException(TorqueDebugTurn.GONE);
+            if (hubUnresponsive()) throw new TorqueDebugTurn.HeadingUnavailable(TorqueDebugTurn.HUB_DOWN);
+            if (i >= 50) throw new TorqueDebugTurn.HeadingUnavailable("The IMU gives no reading, so Torque did not turn the robot. Check that the IMU chosen in Setup → Configure is the chip this Control Hub has, then save the configuration.");
             try { Thread.sleep(20); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Stopped."); }
         }
         for (int j = 0; j < drive.size(); j++) from[j] = debug.motors.get(drive.get(j)).getCurrentPosition();

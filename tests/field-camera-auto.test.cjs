@@ -525,6 +525,40 @@ function hubTuning(t,script,{relink=null,up=()=>true,check=null,progress=null,st
   const run=A.tuneOnHub(env,{names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1,comp},{imuKind:'hub',imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}});
   return {run,commands,ids,env,time:()=>tick,kept,keyOf};
 }
+const lostRound={power:.8,rate:90,coast:4,slowFrom:39,brake:.003,worst:1,seconds:1,turns:4,ok:true};
+const headingTimeout={v:2,mode:'standard',least:.09,tolerance:2,readMs:15,repeats:3,rounds:[lostRound],kept:.8,headingLost:true,failedPower:.85,issue:'The Control Hub IMU stopped sending fresh readings.'};
+test('an interrupted climb saves all the gains of the last completed round without sending another turn',async t=>{
+  const h=hubTuning(t,()=>({fin:1,result:JSON.stringify(headingTimeout)}));
+  const turn=await h.run.done;
+  assert.equal(turn.failedPower,.85);assert.equal(turn.best.power,.8);assert.match(turn.issue,/85%.*kept 80%/);
+  assert.equal(h.commands.filter(line=>line.startsWith('U\t')).length,1);assert.equal(h.commands.at(-1),'X');
+  const {project,use}=setup();
+  A.keepFound(project,{...found(),general:true,turn},use);
+  const ch=project.calibration.chassis,saved=ch.byGeneral.turnProfile;
+  assert.deepEqual(ch.turnTune.standard,saved);
+  const {top,least,done,slowFrom,brake,lag,measured}=K.turnOf(ch);
+  assert.deepEqual({top,least,done,slowFrom,brake,lag,measured},{top:.8,least:.09,done:2,slowFrom:39,brake:.003,lag:.02,measured:true});
+});
+test('never promote an unfinished, failed or malformed power and never retry a heading timeout',async t=>{
+  for(const patch of [{kept:null},{kept:undefined},{failedPower:.8},{rounds:[{...lostRound,ok:false}]},{rounds:[{...lostRound,turns:3}]},{rounds:[{...lostRound,brake:null}]},{least:null}]){
+    const h=hubTuning(t,()=>({fin:1,result:JSON.stringify({...headingTimeout,...patch})}));
+    const turn=await h.run.done;
+    assert.equal(turn.best,null);assert.match(turn.issue,/25% default/);assert.equal(h.ids.length,1);
+  }
+});
+test('older Debug heading timeout carries no made-up gains, and a full run falls back to the unmeasured default',async t=>{
+  const h=hubTuning(t,()=>({at:.8,kept:.75,fin:1,state:"problem: The heading sensor stopped answering for over a second. Check the IMU's cable."}));
+  const turn=await h.run.done;assert.equal(turn.failedPower,.8);assert.equal(turn.headingLost,true);assert.equal(turn.best,null);
+  assert.doesNotMatch(turn.issue,/cable/);
+  const {project,use}=setup(),ch=project.calibration.chassis;ch.turnTune={standard:{at:'old',top:.9}};
+  A.keepFound(project,{...found(),general:true,turn},use);
+  assert.equal(K.turnOf(ch).top,K.TURN_DEFAULT.top);assert.equal(K.turnOf(ch).measured,false);
+});
+test('heading timeout in Try higher keeps the earlier complete profile and never retries it',async t=>{
+  const h=hubTuning(t,()=>({fin:1,result:JSON.stringify({...headingTimeout,kept:null,rounds:[],failedPower:.8})}),{step:{power:.8,was:was75}});
+  const turn=await h.run.done;assert.equal(turn.best.power,.75);assert.equal(turn.least,was75.least);assert.equal(turn.failedPower,.8);
+  assert.deepEqual(tunings(h.commands),['keep-auto 0.8']);
+});
 // What each tuning was given: its N line's last landed power, and its job and start power.
 const tunings=commands=>commands.filter(c=>/^U\t(tune|keep)-auto\t/.test(c)).map(c=>{const f=c.split('\t');return `${f[1]} ${f.length%2?f.at(-1):'1'}`;});
 const froms=commands=>commands.filter(c=>c.startsWith('N\t')).map(c=>c.split('\t')[2]);
@@ -1711,7 +1745,7 @@ test('a check that kept a lower power passed there and could be higher; the runâ
   assert.equal(some.r.ok,true,some.r.text);assert.deepEqual(some.r.calls??some.calls,['imu-still','power'],'and the run goes on');
   // Words under the rows: where it missed and what was kept, and Results never says failed.
   const word=(html,id)=>new RegExp(`data-phase="${id}".*?<small>([^<]*)</small>`).exec(html)?.[1];
-  assert.equal(word(some.html,'turn'),'passed at 95%, could be higher');assert.equal(word(some.html,'xy'),'passed at 30%, could be higher');
+  assert.equal(word(some.html,'turn'),'missed at 100%, kept 95%');assert.equal(word(some.html,'xy'),'passed at 30%, could be higher');
   // A check's own notice says what happened once, and what to look at once, at the end.
   for(const [shown,text,next] of [[some.detail[0],turn,'100%'],[some.detail[1],speed,'45%']]){assert.match(shown,new RegExp(`data-fca-higher="[a-z]+"[^>]*>Try ${next}<`));
     const view=shown.slice(shown.indexOf('data-fca-detail-view'));assert.ok(view.includes(text),view);assert.equal(view.split(text.split('.')[0]).length-1,1,'said once: '+text);}
@@ -1722,6 +1756,18 @@ test('a check that kept a lower power passed there and could be higher; the runâ
   assert.doesNotMatch(some.html+none.html,/<small>failed<\/small>/);
   const rated=await runAll({ok:true,partial:false,roles:GUESS,signs:{},log:[],slides:0,confidence:1,level:'high',reasons:[],problems:[],checkResults:results,health:{score:44,grade:'poor',reasons:['The back right wheel needs 40 % to start turning, 2.0 times what the others need. Something there rubs.']},turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
   assert.equal(word(rated.html,'results'),'44 out of 100, poor. The back right wheel needs 40% to start turning, 2.0 times what the others need');
+});
+test('a heading timeout marks just Turn tuning yellow, keeps Results and continues only with fresh readings',async()=>{
+  for(const headingRecovered of [true,false]){
+    const turn={...headingTimeout,headingRecovered,best:headingRecovered?lostRound:null};
+    const {r,calls,html}=await runAll({ok:true,checkResults:{...passed,turn:'incomplete'},turn});
+    assert.equal(r.ok,true,r.text);assert.deepEqual(calls,headingRecovered?['imu-still','power']:[]);
+    assert.match(html,/data-phase="turn" data-state="incomplete" data-turn-warning/);
+    assert.match(html,headingRecovered?/stopped at 85%, kept 80%/:/stopped at 85%, using default 25%/);
+    assert.match(html,/data-phase="results" data-state="done"/);
+    assert.doesNotMatch(html,/data-fca-said|data-state="failed"|data-state="blocked"/);
+    if(!headingRecovered)assert.ok(r.tests.every(t=>t.outcome==='skipped'));
+  }
 });
 test('Run All goes on to the floor tests after a turn tuning that stopped short but kept a power; one that kept none, or whose turns did not settle, holds them',async()=>{
   const best={power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},go=turn=>runAll({ok:true,checkResults:{...passed,turn:'incomplete'},turn});
@@ -1770,7 +1816,7 @@ test('a higher try that gets no answer leaves Turn tuning passed as it was; one 
     const pane=A.create({box,mode:'imu'});
     try{pane.shown(true);const r=await pane.start({checks:['turn'],reused:{'motor-encoder':true,directions:true},withMissing:true,focus:'turn',single:true,step:.8});await done(pane);
       assert.equal(saved.length,saves,name+' '+r.text);assert.equal(state.rows.rows.turn.state,'done',name);assert.equal(state.rows.rows.turn.run.turn.best.power,name==='landed'?.8:.75,name);
-      assert.match(box.innerHTML,new RegExp(`data-phase="turn" data-state="done".*?<small>passed at ${name==='landed'?80:75}%, could be higher<`),name);
+      assert.match(box.innerHTML,new RegExp(`data-phase="turn" data-state="done".*?<small>${name==='landed'?'passed at 80%, could be higher':'missed at 80%, kept 75%'}<`),name);
     }finally{pane.shown(false);A.host(null);}
   }}finally{globalThis.DeckImuDriveCal=imu;}
 });
@@ -1809,7 +1855,7 @@ test('Try 80% from its button to the robot: it asks for clear space, sends the h
       return send(line);};
     globalThis.DeckImuDriveCal=onSimRobot(state,made,null,o=>({tuneTurn:o.tuneTurn}));
     const pane=A.create({box,mode:'imu'});
-    try{pane.shown(true);assert.match(box.innerHTML,/passed at 75%, could be higher/);
+    try{pane.shown(true);assert.match(box.innerHTML,/missed at 80%, kept 75%/);
       for(const fn of clicks)fn({target:{closest:s=>s==='[data-fca-higher]'?{dataset:{fcaHigher:'turn'}}:null}});
       for(let i=0;i<200&&!pane.state().running;i++)await new Promise(r=>setTimeout(r,10));
       if(!answer)for(let i=0;i<300&&state.connected;i++)await new Promise(r=>setTimeout(r,10));

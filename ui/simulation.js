@@ -7699,8 +7699,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       checkReadiness:()=>{
         if(tuningSource()!=='control-hub')return {};
         if(hubMismatch()){const issue='Torque Debug and USB report different Control Hubs. Reconnect the selected robot before tuning.';return {hub:issue,motion:issue};}
-        const {hub,motion}=window.DeckRobotHardwareTests.availability(project,window.DeckFieldAuto.chassisNow('imu'),liveTuningEvidence()?liveDebug:null,'control-hub');
-        return {hub,motion};
+        const {hub,motion,waitingForHeading}=window.DeckRobotHardwareTests.availability(project,window.DeckFieldAuto.chassisNow('imu'),liveTuningEvidence()?liveDebug:null,'control-hub');
+        return {hub,motion,waitingForHeading};
       },
       tuningPlan,openProcedure,savedChassis:()=>autoTarget().calibration?.chassis||null,tunerActive,
       resumeTorque,

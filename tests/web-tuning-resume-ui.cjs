@@ -39,8 +39,9 @@ const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='E
     page=await ctx.newPage();page.setDefaultTimeout(60000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.exposeFunction('__cut',async()=>{const gone=hub;hub=null;await gone.close();});
-    await page.goto(url);await page.click('#web-browser-store');await page.click('#drive-other');await page.fill('#drive-ip','127.0.0.1');await page.click('#other-connection');
-    await page.waitForSelector('#drive-address',{state:'hidden'});
+    await page.goto(url);await page.click('#web-browser-store');await page.click('#connect-view .hub-extras button[aria-controls]');
+    await page.fill('#drive-hub-address-ip','127.0.0.1');await page.click('#drive-hub-address-connect');
+    await page.waitForSelector('#drive-hub-address',{state:'hidden'});
     // The real General chassis tuning, its moves and readings on a simulated robot, its link the page's own.
     await page.evaluate(()=>{const I=window.DeckImuDriveCal,A=window.DeckFieldAuto,CT=window.DeckChassisTune;window.made=[];window.cutAt='xy';
       window.DeckImuDriveCal={...I,createRun:o=>{window.made.push(o);
@@ -71,8 +72,9 @@ const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='E
     await page.waitForFunction(()=>!window.__calHost.debug.running(),null,{timeout:120000});
     hub=await startWebHub({port:0});
     const notice=pane.locator('[data-fca-dropped]');await notice.waitFor({timeout:120000});
-    await pane.locator('[data-fca="carry"]:enabled').waitFor({timeout:120000});
+    // Seed the simulated pulse capabilities on the new manifest before waiting for the button they enable.
     await ready();
+    await pane.locator('[data-fca="carry"]:enabled').waitFor({timeout:120000});
     assert.equal(await notice.locator('p').innerText(),'Run All stopped at Drive encoder speed and balance because the connection to the robot dropped. Press Continue Run All to carry on from there. The robot will move again, starting with a motor check.');
     assert.deepEqual(await notice.locator('button').allInnerTexts(),['Continue Run All','Start Run All over']);
     assert.equal(await pane.locator('[data-fca="start"]').count(),1,'no second Run All button');

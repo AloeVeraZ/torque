@@ -100,7 +100,7 @@
   :is(.sim-mech-label, .cal-group-title, .cal-port-group > h4) { margin: var(--space-4) 0 var(--space-2); }
   .sim-run-timing h3 { margin: var(--space-3) 0 var(--space-2); }
   /* Text inside a button keeps the button's own colour: STOP's red, a primary's ink. */
-  :is(#sim-panel-setup, #setup-view, #calibrate-view, #export-view) :is(.hint, small):not(button *, [role=button] *) { color: var(--quiet); }
+  :is(#sim-panel-setup, #setup-view, #calibrate-view, #export-view) :is(.hint, small):not(button *, [role=button] *, [data-turn-warning] *) { color: var(--quiet); }
   :is(.cal-card, .cal-gate, .cal-mech) .button-row > :is(.primary, .secondary) { min-height: var(--h-lg); }
   .cal-mech-sim .button-row { justify-content: flex-start; }
   .cal-mech-sim .button-row > .primary { flex: none; min-width: 160px; min-height: var(--h-lg); padding: 0 20px; }

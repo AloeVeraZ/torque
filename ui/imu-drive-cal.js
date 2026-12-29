@@ -464,6 +464,9 @@
     const canceled=()=>stopPressed&&!stopReason;
 
     const sensorPrefix=`i:${o.imuName}:`;
+    const HUB_DOWN='A robot Hub is unresponsive. Wait for the Robot Controller to report that the Hub is responding again.';
+    const NO_HEADING='The IMU stopped giving fresh readings. Wait for live readings before trying again.';
+    let hubUnresponsive=false,frameSeq=0;
     let recentAcceleration=[],launchSamples=null,launchStarted=0,launchDuration=0;
     function frame(f,v){
       if(finite(f?.t)){
@@ -475,6 +478,8 @@
       }
       // A cut as a pulse ended can be heard only after its X, for a frame or two. One that was there from the start is not this run's.
       const cut=names.find(n=>v?.[`m:${n}:cut`]);if(armed||uncut)cutMotor=cut||cutMotor;uncut=!cut;
+      frameSeq++;hubUnresponsive=f?.hubUnresponsive===true;
+      if(hubUnresponsive&&armed)stop(HUB_DOWN);
       frameAt=now();const age=v?.[sensorPrefix+'age'];
       imuAt=finite(age)?frameAt-age/1000:frameAt;
       if(f?.cp?.id===pulseId)hubPulse=f.cp;
@@ -542,10 +547,31 @@
       if(!o.sim&&finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
       // An IMU reading is a little older than the frame it came in, so when every reading stops under power it runs out first.
       if(armed&&yawNow===null&&!o.sim&&frameAt!==null&&now()-frameAt>slack/2)return QUIET;
-      if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Check the IMU’s name in Setup → Configure, then run this check again.';
+      if(hubUnresponsive)return HUB_DOWN;
+      if(yawNow===null)return NO_HEADING;
       if(Math.abs(rate())>LIMITS.rateCap)return SPUN;
       if(start!==null&&Math.abs(yawNow-start)>LIMITS.awayDeg)return 'Stopped: the robot turned too far from where it started. Return it to the starting mark and check the wheel directions before retrying.';
       return null;}
+    // Wait with every output off. A previously cached yaw or a duplicate packet cannot clear
+    // a timeout. All non-heading stops, including a quiet link, still end the run.
+    async function waitForHeading(){
+      sendStop();say('Turn tuning paused. Waiting for fresh heading readings with the motors stopped.');
+      const until=now()+LIMITS.replyS;
+      let seq=frameSeq,stamp=link.values?.()?.[sensorPrefix+'attitudeTime'],good=0;
+      while(now()<until){
+        await clock.wait(20);
+        look();const problem=why(null,0);
+        if(stopPressed||problem&&problem!==NO_HEADING&&problem!==HUB_DOWN)throw end(problem);
+        if(problem){good=0;continue;}
+        if(seq===frameSeq&&!o.sim&&o.listen)continue;
+        seq=frameSeq;
+        const at=link.values?.()?.[sensorPrefix+'attitudeTime'];
+        if(finite(at)&&at===stamp)continue;
+        stamp=at;
+        if(++good>=2)return true;
+      }
+      return false;
+    }
     const encoderRole=n=>o.noEncoders?'none':o.encoderRoles?.[n]||'unknown';
     const encOf=v=>names.map(n=>v[`m:${n}:pos`]);
     const driveTicks=positions=>positions.map((p,i)=>['pod','none'].includes(encoderRole(names[i]))?NaN:p);
@@ -1433,18 +1459,27 @@
         if(o.tuneTurn){say('Tuning the turn in Torque Debug.');const job=o.tuneTurn({names:names.slice(),powers:d.ccw,axis:axisNow,sign:flip?-1:1,comp});turning=job;
           try{turnRes=await job.done;}finally{turning=null;}if(stopPressed||turnRes?.interrupted)throw end(turnRes?.problem||'Stopped.');
           // A motor cut at a high power, then a lower one that landed: the tuning dealt with it. One still cut stops the next pulse.
-          if(turnRes?.best)cutMotor=null;
+          if(turnRes?.best&&!turnRes.headingLost)cutMotor=null;
           t0=now();start=null;trace=[];if(o.yawFor)yawFn=o.yawFor(axisNow);
-          await freshReadings();
-          start=look();startT=now();paused=0;const w=why(null,0);if(w)throw end(w);}
+          if(!turnRes?.headingLost)await freshReadings();
+          start=look();startT=now();paused=0;const w=why(null,0);
+          if(w&&w!==NO_HEADING&&w!==HUB_DOWN)throw end(w);
+          if(w&&!turnRes?.headingLost)turnRes={...turnRes,headingLost:true,failedPower:null,afterTurn:true,issue:w};
+          if(turnRes?.headingLost){start=null;turnRes={...turnRes,headingRecovered:await waitForHeading()};}}
         else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
-        await trim(turners2);if(turnRes)turnRes={...turnRes,comp};
+        if(!turnRes?.headingLost)await trim(turners2);
+        if(turnRes)turnRes={...turnRes,comp};
         // After sample moves that failed, what landed is only a reading: nothing of it is saved, so no words say it was kept.
         if(movesIssue&&turnRes){turnMissed=turnRes.issue?.replace(/,? so (?:Torque stopped there and |Torque tried lower powers and |Torque )?(?:kept \d+%|no power was kept|checked \d+% again and kept it)\.(?=$| \d+% had landed)/,'.')||'';
           turnRes={...turnRes,unsaved:true,issue:[turnMissed,turnRes.best?`${pct(turnRes.best.power)} landed.`:'No power landed.','Nothing is saved until the sample moves pass and Run All is pressed again.'].filter(Boolean).join(' ')};}
         // A tuning that stopped short of 100% (issue: where, and what it kept) passed at the power it kept, once its 45° turns settled there.
         const spun=turnRes?.relative?.turns,settled=spun?.length===2&&spun.every(t=>t.settled);
-        await finish(!movesIssue&&turnRes?.best&&(turnRes.issue?settled&&CT.higher({id:'turn',run:{turn:turnRes}}):!turnRes.relative||settled)?'completed':'incomplete',{turn:turnRes,...(movesIssue?{issue:turnRes?.issue}:{})});
+        if(turnRes?.headingLost){
+          await finish('incomplete',{turn:turnRes,issue:turnRes.issue},false);
+          look();const w=why(null,0);
+          if(stopPressed||w&&w!==NO_HEADING&&w!==HUB_DOWN)throw end(w);
+          if(w)turnRes.headingRecovered=false;
+        }else await finish(!movesIssue&&turnRes?.best&&(turnRes.issue?settled&&CT.higher({id:'turn',run:{turn:turnRes}}):!turnRes.relative||settled)?'completed':'incomplete',{turn:turnRes,...(movesIssue?{issue:turnRes?.issue}:{})});
       }
       // The moves contradicted the measured directions: turn tuning keeps its own readings, and the directions are not kept.
       if(movesIssue){say('');const tuned=checks.includes('turn');return {ok:false,stopped:canceled(),faults:[],

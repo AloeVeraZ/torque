@@ -68,9 +68,9 @@
   }
   // The IMU Calibrate reads: the one Setup → Configure marks as the robot's, by its name, once the robot lists it; else the hub's own.
   const robotImuName=(manifest,readout,configured)=>manifest?.i2c?.some(d=>d.n===configured)?configured:hubImuName(manifest,readout,configured);
+  const internal=['ControlHubImuBHI260AP','LynxEmbeddedIMU'];
   function hubImuName(manifest,readout,configured){
     if(!manifest)return configured;
-    const internal=['ControlHubImuBHI260AP','LynxEmbeddedIMU'];
     const imus=(manifest.i2c||[]).filter(d=>{
       if(d.k!=='imu'||(Number.isFinite(d.h)&&d.h!==173)||(Number.isFinite(d.b)&&d.b!==0))return false;
       const row=readout.find(r=>r.name===d.n&&r.kind==='imu');
@@ -80,14 +80,43 @@
     const atHub=imus.filter(d=>d.h===173&&d.b===0);
     return known?.n||(atHub.length===1?atHub[0].n:imus.find(d=>d.n===configured)?.n)||'';
   }
+  // The RC can stream Debug over Wi-Fi while its own motor and sensor controller is offline.
+  const hubFault=manifest=>(manifest?.hubs?.length>1?'A robot hub':'The Control Hub')+
+    ' is unresponsive. Turn the robot off and back on, then wait for live readings before retrying.';
+  const indexOfImu=(manifest,name)=>manifest?.i2c?.findIndex(d=>d.n===name&&d.k==='imu')??-1;
+  function imuLabel(project,device){
+    const hub=project?.calibration?.hub,match=d=>d.kind==='imu'&&d.name===device?.n;
+    const row=hub?.readout?.find(match),configured=hub?.config?.devices?.find(match);
+    const tag=configured?.tag||row?.tag||device?.tag;
+    const address=device?.h??configured?.module?.address,bus=device?.b??configured?.bus??row?.bus;
+    // Bus 0 can also have an external device. An explicit driver takes precedence over the port.
+    if(['RevExternalImu','KauaiLabsNavxMicro'].includes(tag)||bus>0)return 'external IMU';
+    if(finite(address)&&address!==173||row?.hub&&row.hub!=='control')return 'IMU';
+    if(tag==='ControlHubImuBHI260AP'||(address===173||row?.hub==='control')&&
+      (internal.includes(tag)||!tag&&bus===0))return 'built-in Control Hub IMU';
+    return 'IMU';
+  }
+  function imuIssue(project,device,frame,index,stale){
+    const label=imuLabel(project,device),on=frame.on?.[index];
+    if(on===-1)return `Torque Debug is checking the ${label}. Wait for live readings.`;
+    // Onboard turns read their own heading and pause the regular IMU poll. Keep other tests blocked.
+    if(on!==0&&frame.tt?.fin===0)return 'Wait for the turn to finish and fresh heading readings to arrive.';
+    const issue=on===0?'is not responding':stale?'reading is over 300 ms old':'has no current heading reading';
+    const action=label==='built-in Control Hub IMU'?'Wait for fresh readings. If this continues, restart the Control Hub.':
+      'Check its readings in Setup → Debug, then try again.';
+    return `The ${label} ${issue}. ${action}`;
+  }
   function availability(project,ch,debug,source){
     const latest=debug?.latest?.(),manifest=latest?.manifest,v=debug?.values?.()||{};
     const offline=source==='simulation'?'This check needs live Control Hub readings.':source!=='control-hub'?'Connect the Control Hub to run this check.':
       !debug?.running()||!latest?.frame||!manifest?'Wait for live Torque Debug readings.':'';
     const mount=mounted(ch,project),up=ch.up||links().setupUp(mount);
-    const imu=ch.imu,imuIndex=manifest?.i2c?.findIndex(d=>d.n===imu&&d.k==='imu')??-1;
+    const imu=ch.imu,imuIndex=indexOfImu(manifest,imu);
     const stale=finite(v[`i:${imu}:age`])&&v[`i:${imu}:age`]>300;
-    const hub=offline||(imuIndex<0?'Control Hub IMU not found. Check its name and bus in Setup → Configure.':!finite(v[yawKey(imu,up.axis)])||stale||[0,-1].includes(latest.frame.on?.[imuIndex])?'The Control Hub IMU is not giving fresh readings. Check its name and bus in Setup → Configure.':'');
+    const hub=offline||(latest.frame.hubUnresponsive===true?hubFault(manifest):
+      imuIndex<0?'Torque Debug does not list the selected IMU. Check its name and bus in Setup → Configure.':
+      !finite(v[yawKey(imu,up.axis)])||stale||[0,-1].includes(latest.frame.on?.[imuIndex])?
+        imuIssue(project,manifest.i2c[imuIndex],latest.frame,imuIndex,stale):'');
     const all=wheelSetup(ch).map(m=>m.name);
     const cut=all.filter(n=>n&&v[`m:${n}:cut`]).map(n=>{
       const port=ch.motorPorts?.[n]||manifest?.motorPorts?.[manifest.motors?.indexOf(n)];
@@ -99,7 +128,7 @@
       missing.length?`This Control Hub has no motor named ${missing.join(', ')}. In Setup, open the robot this Control Hub is on, or add a new one.`:
       cut.length?`The hub’s current limit stopped ${cut.join(', ')}. Switch off drive power and turn each wheel by hand to feel for binding.`:'');
     const motion=drive||(!manifest.chassisPulse?'Torque is putting the current Torque Debug on the robot. This check can run once its readings come.':'');
-    return {manifest,frame:latest?.frame,v,mount,up,drive,motion,hub};
+    return {manifest,frame:latest?.frame,v,mount,up,drive,motion,hub,waitingForHeading:!!hub&&!offline&&imuIndex>=0&&!cut.length&&!missing.length};
   }
   function association(name,names,roles,sample){
     const counts=names.flatMap((n,i)=>finite(sample.e0[i])&&finite(sample.e1[i])?[{name:n,ticks:sample.e1[i]-sample.e0[i]}]:[]);
@@ -202,13 +231,21 @@
   }};}
   async function frames(ctx,seconds,receive,finished=()=>false,heading=true){
     let last=clock.now(),stamp=-Infinity,n=0,problem=null;
+    const index=indexOfImu(ctx.manifest,ctx.ch.imu);
     const off=ctx.debug.listen((frame,v)=>{
+      if(problem)return;
       if(!finite(frame?.t)){problem='Torque Debug sent a reading without a time.';return;}
       // A frame a little older than the last came late: skip it. Time far back is a new Torque Debug session.
       if(frame.t<=stamp){if(stamp-frame.t>=1000)problem='Torque Debug restarted on the robot. Run the check again.';return;}
-      if(frame.t-stamp>300&&n){problem='Live readings paused. Run the check again.';return;}
+      if(frame.hubUnresponsive===true){problem=hubFault(ctx.manifest);return;}
+      if(frame.t-stamp>300&&n||clock.now()-last>.3){problem='Live readings paused. Run the check again.';return;}
       stamp=frame.t;last=clock.now();n++;
-      if(heading&&Number(v?.[`i:${ctx.ch.imu}:age`])>300){problem='The IMU stopped giving fresh readings.';return;}
+      if(heading){
+        const stale=Number(v?.[`i:${ctx.ch.imu}:age`])>300;
+        if(stale||[0,-1].includes(frame.on?.[index])){
+          problem=imuIssue(ctx.project,ctx.manifest?.i2c?.[index],frame,index,stale);return;
+        }
+      }
       try{receive(frame,v);}catch(e){problem=e.message;}
     });
     try{
@@ -219,18 +256,25 @@
         if(finished())return true;
         await clock.wait(25);
       }while(clock.now()-start<seconds);
+      if(problem)throw Error(problem);
       if(!n)throw Error('No live readings came back from the robot.');
       return false;
     }finally{off();}
   }
   async function diagnostic(id,ctx,{angle=45,goal=6}={}){
     const {debug,ch,project,up,mount,wheels,roles}=ctx,names=wheels.map(m=>m.name),yaw=()=>imuCal().yawReader('hub',ch.imu,up),read=yaw();
+    const imuIndex=indexOfImu(ctx.manifest,ch.imu),device=ctx.manifest?.i2c?.[imuIndex];
+    // Older helpers suggest checking a cable even for the IMU inside the Control Hub.
+    const headingFailure=text=>/^(Stopped: )?The (heading sensor stopped (responding|answering)|IMU stopped giving readings)/i.test(text)&&
+      imuLabel(project,device)==='built-in Control Hub IMU'?imuIssue(project,device,{},imuIndex,false):text;
+    const checkHub=()=>{if(debug.latest?.()?.frame?.hubUnresponsive===true)throw Object.assign(Error(hubFault(ctx.manifest)),{aborted:true});};
+    checkHub();
     const sameRobot=ctx.sameRobot||ctx.current,link={running:sameRobot,values:()=>sameRobot()?debug.values():{},send:line=>{if(!sameRobot())return false;const sent=debug.send(line);ctx.sent?.(line);return sent;}};
     if(id==='imu-still'||id==='imu-orientation'){
       const kept=[],manual=id==='imu-orientation';
       const confirmed=await frames(ctx,manual?20:3,(frame,v)=>{
         if(manual){if(finite(v[yawKey(ch.imu,up.axis)]))kept.push({t:frame.t,v});return;}
-        const t=frame.t/1000,h=read(v,t);if(!finite(h))throw Error('The hub’s heading stopped reporting.');kept.push({t,yaw:h});
+        const t=frame.t/1000,h=read(v,t);if(!finite(h))throw Error(imuIssue(project,device,frame,imuIndex,false));kept.push({t,yaw:h});
       },()=>manual&&ctx.finished());
       if(manual){
         if(!confirmed)throw Error('The hand turn timed out. Start again and select Finish the turn.');
@@ -260,6 +304,7 @@
       // was not at rest, so another job would turn it further from where it began.
       let metrics;
       const walk=await teleop().walkPowers([Math.min(.45,gains.top)],async(top,again)=>{
+        checkHub();
         const n=Math.floor(Math.random()*1e8),command=teleop().turnLineOf({job:'check',id:n,tolerance:gains.done,turn:{...gains,top},
           heading:{kind:'hub',name:ch.imu},mount:{logo:mount.hubLogo,usb:mount.hubUsb},scale:up.sign*expected.sign,
           motors:wheels.map((w,i)=>({name:w.name,power:left[i]})),comp});
@@ -275,7 +320,7 @@
           if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle)===false)throw Error('Torque Debug did not start the turn.');
           await capture;
         }catch(e){ctx.stop();await capture.catch(()=>{});throw e;}
-        if(!reply?.result)throw Object.assign(Error((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,'')),{aborted:true});
+        if(!reply?.result)throw Object.assign(Error(headingFailure((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,''))),{aborted:true});
         metrics=turnMetrics(JSON.parse(reply.result));return metrics.turns.length<2?undefined:metrics.turns.every(t=>t.settled);
       });
       const title=catalog.find(t=>t.id===id).title,problem=metrics.turns.length<2?`${title} made one turn that did not come to rest, so Torque did not turn the robot back.`:
@@ -285,10 +330,11 @@
     }
     async function pulse(pattern,power,seconds=imuCal().pulseFor(power)){
       if(!ctx.current())throw Object.assign(Error('Tuning stopped because the connection or setup changed.'),{aborted:true});
+      checkHub();
       const run=imuCal().createRun({general:true,boundedPulse:true,pulseMax:ctx.manifest?.chassisPulseMax??.85,link,clock,listen:fn=>debug.listen(fn),names,
         robot:project?.robot,imuName:ch.imu,imuKind:'hub',yaw:yaw(),away:()=>!ctx.current()});
       ctx.setStop(run.stop);
-      try{const r=await run.sample(pattern,seconds,power);if(!r.ok)throw Object.assign(Error(r.text),{aborted:r.stopped});return r;}
+      try{const r=await run.sample(pattern,seconds,power);checkHub();if(!r.ok)throw Object.assign(Error(headingFailure(r.text)),{aborted:r.stopped});return r;}
       finally{ctx.setStop(null);}
     }
     if(id==='motor-encoder'){
@@ -577,7 +623,7 @@
         const outcome=canceled()?'aborted':'failed',problem=outcome==='aborted'?'Stopped.':e.message||String(e);
         // A check that moves the robot and was cut short (a safety guard, the link, power) holds every moving check after it;
         // only Stop pressed by a person does not, as the run ends there anyway.
-        const lines=[problem],blocksDrive=moves&&outcome!=='aborted';
+        const lines=[problem],blocksDrive=(moves||problem===hubFault(live.manifest))&&outcome!=='aborted';
         if(host.project()===project&&host.targetKey()===key)try{await host.saveResult?.(id,{...meta,outcome,problem,lines,blocksDrive},source);}
         catch{/* The error is still visible on this row. */}
         return {outcome,problem,lines,blocksDrive};
@@ -623,7 +669,10 @@
       const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
       const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
       const blocked=testBlocked(id,live,project,ch,reference);
-      if(blocked)return {outcome:powered(id)&&/current limit/.test(blocked)?'failed':'skipped',problem:blocked,lines:[blocked],blocksDrive:id==='motor-encoder'};
+      if(blocked){
+        const unresponsive=blocked===hubFault(live.manifest);
+        return {outcome:unresponsive||powered(id)&&/current limit/.test(blocked)?'failed':'skipped',problem:blocked,lines:[blocked],blocksDrive:unresponsive||id==='motor-encoder'};
+      }
       // The line test's goal: the middle of what a bounded pulse can plan.
       const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.());
       // The parent sequence also controls any in-flight sampling engine.
