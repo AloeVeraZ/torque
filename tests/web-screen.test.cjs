@@ -162,7 +162,7 @@ screenTest('the hub going away while the dialog shows it connected says so, and 
   s.usb.devices=async()=>[{serial:'A'}];
   await s.inspectUSB();
   s.usb.drop();s.usb.emit('dropped');s.usb.emit('unplugged');
-  assert.equal(s.text(),'The Control Hub disconnected. Plug it back in with USB-C; Torque connects again by itself.');
+  assert.equal(s.text(),'The Control Hub disconnected. Plug it back in with USB-C and press Connect USB.');
   s.usb.emit('plugged');await s.settle();
   assert.match(s.text(),/^Connected\./,'the dialog the student opened shows the hub again');
   s.dialog.close();await s.settle();assert.deepEqual(s.shown,['A']);
@@ -173,4 +173,11 @@ screenTest('a browser without USB says why on Connect USB, with only Done, and n
   assert.equal(await s.inspectUSB(),null);
   assert.equal(s.text(),'This browser can\'t use USB devices. Open Torque in Chrome, Edge or Opera on a computer, or in Chrome on Android. Safari and Firefox can\'t connect over USB.');
   for(const id of ['#web-retry','#web-choose','#web-release','#web-usb-permission'])assert.equal(s.ids[id].hidden,true,id);
+});
+
+screenTest('web Connect USB opens Drive immediately and a passive plug leaves Drive alone',async()=>{
+  const s=await load();s.robot.auto=()=>false;s.watchUSB(s.robot);await s.settle();
+  assert.equal(s.usb.opens,0);assert.deepEqual(s.shown,[]);
+  await s.inspectUSB(true,{driveNow:true});
+  assert.deepEqual(s.robot.presses,[true]);assert.equal(s.dialog.open,false);
 });

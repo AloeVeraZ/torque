@@ -9,7 +9,7 @@ let askAgain;
 // The software versions Connect USB shows: read only.
 const VERSIONS='getprop ro.product.model; getprop ro.controlhub.os.version; getprop ro.build.version.release; dumpsys package com.qualcomm.ftcrobotcontroller | grep versionName';
 const CONNECTED='Connected. Press Done to open the Driver Station in Drive.';
-const DROPPED='The Control Hub disconnected. Plug it back in with USB-C; Torque connects again by itself.';
+const DROPPED='The Control Hub disconnected. Plug it back in with USB-C and press Connect USB.';
 const UNANSWERED='The Control Hub is plugged in but didn\'t answer over USB. Unplug the USB-C cable from the Control Hub and plug it back in. Torque connects again by itself.';
 // Errors that aren't Torque's own (a raw browser or library error) get this, never their own words.
 const FAILED='Torque couldn’t talk to the Control Hub over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
@@ -42,7 +42,7 @@ function showUSB(device,message,code){
 let inspecting=false;
 // Connect USB (Drive and the bar's connection button): the browser's picker the first time, then the hub stays open for Drive, Setup and Calibrate.
 // Without a press (watchUSB) it never opens the picker, and opens the dialog only when the student has to do something.
-export async function inspectUSB(reuse=true,{pressed=true}={}){
+export async function inspectUSB(reuse=true,{pressed=true,driveNow=false}={}){
   const modal=$('#web-hub');
   // A press while a connect without one runs: the dialog shows it now, and that connect reports into it.
   if(inspecting){if(pressed){self=false;showUSB(null,'Connecting…');for(const id of ['#web-choose','#web-retry'])$(id).disabled=true;}return null;}
@@ -60,12 +60,13 @@ export async function inspectUSB(reuse=true,{pressed=true}={}){
     const serial=reuse&&(TorqueUsb.current()?.serial||hubs.length===1&&hubs[0].serial)||pressed&&await TorqueUsb.choose();
     // Cancel in the picker after Choose another Hub: the hub shown stays, still waiting for Done.
     if(!serial){if(pressed&&modal.open){if(before&&before.serial===TorqueUsb.current()?.serial){pending=before;modal.querySelector('p').textContent=CONNECTED;}else modal.close();}else if(modal.open)showUSB(null,'Torque can’t see the Control Hub. Plug it in with USB-C, then try again.','missing');return null;}
-    let carrier=await TorqueUsb.open(serial),said;
+    let carrier=await TorqueUsb.open(serial,pressed),said;
     // The first read can meet a link that dropped as it opened: open and read once more before saying anything.
     try{said=await carrier.shell(VERSIONS);}
-    catch(e){if(e.code!=='disconnected')throw e;carrier=await TorqueUsb.open(serial);said=await carrier.shell(VERSIONS);}
+    catch(e){if(e.code!=='disconnected')throw e;carrier=await TorqueUsb.open(serial,pressed);said=await carrier.shell(VERSIONS);}
     const [model,os,android,...pkg]=said.replace(/\r/g,'').split('\n').map(s=>s.trim());
     tries=0;
+    if(driveNow&&!modal.open){show(carrier,true);return carrier;}
     if(pressed||modal.open&&!self){
       showUSB({serial,model,os,android,rc:/^versionName=(\S+)/m.exec(pkg.join('\n'))?.[1]||''},CONNECTED);
       pending=carrier;
@@ -105,7 +106,7 @@ async function autoUSB(){
 // The runtime asks: a connect running, or a connected hub waiting for Done, still wants the hub.
 export const usbPending=()=>inspecting||!!pending;
 export const connectUSB=autoUSB;
-// At startup and on every plug, the hub connects without a press; the dialog shows a hub that went away while it showed it connected.
+// The website disables automatic Drive connections. Keep the dialog in sync on disconnect.
 export function watchUSB(r){
   robot=r||null;
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&unseen){unseen=false;void autoUSB();}});
@@ -230,7 +231,7 @@ export function setupBrowserUI({app,robot}){
   }
   $('#keep-awake').title='Keep the screen awake while this tab is visible';
   $('#robot-name').placeholder='Uses the Wi-Fi name or robot address';
-  $('#open-usb').lastChild.textContent='Connect USB';
+  for(const b of document.querySelectorAll('#open-usb,#rs-conn-usb'))b.lastChild.textContent='Connect USB';
   $('#open-usb').title='Connect to the Control Hub plugged into this computer with USB-C';
   // Chrome reserves Ctrl/Cmd + digit for selecting tabs. Keep the two shortcuts
   // in sync with both help surfaces and let Chrome handle the robot tab itself.

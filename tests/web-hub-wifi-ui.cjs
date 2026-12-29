@@ -91,7 +91,7 @@ function hub(){
       const ask=(...a)=>plugged()?window.hubDo(...a):Promise.reject(gone());
       const carrier=()=>({kind:'usb',host:'usb',id:'usb:TESTHUB',serial:'TESTHUB',http:(m,p,b)=>ask('http',m,p,b),shell:c=>ask('shell',c),push:(p,b)=>ask('push',p,new TextDecoder().decode(b)),
         robocol:async()=>{if(window.tabHeld)throw Object.assign(Error('Another Torque tab has the Control Hub. Close that tab, or use the robot there.'),{code:'tab'});const mine=new Set();return {send:b=>void window.hubHears([...b]),onPacket(fn){links.add(fn);mine.add(fn);return()=>links.delete(fn);},onClose(){},async close(){for(const fn of mine)links.delete(fn);}};}});
-      const fake={supported:true,devices:async()=>plugged()?[{serial:'TESTHUB',name:'Control Hub v1.0'}]:[],choose:async()=>{window.chosen=(window.chosen||0)+1;return null;},
+      const fake={supported:true,devices:async()=>plugged()?[{serial:'TESTHUB',name:'Control Hub v1.0'}]:[],choose:async()=>{window.chosen=(window.chosen||0)+1;return plugged()?'TESTHUB':null;},
         open:async()=>{if(!plugged())throw gone();if(!open){open=carrier();emit('opened');}return open;},current:()=>open,
         close:()=>{if(!open)return false;open=null;emit('dropped');return true;},onChange:fn=>{fns.add(fn);return()=>fns.delete(fn);}};
       Object.defineProperty(window,'TorqueUsb',{configurable:true,get:()=>module,set(v){module=Object.assign(v,fake);}});
@@ -127,11 +127,11 @@ function hub(){
     const tried=async(move,words,shotName)=>{h.moves.push(move);await join();await says(words);assert.ok(await red(),words);await sees('#hub-wifi-form');if(shotName)await shot(shotName);};
 
     // No hub: only the prompt. Closing Chrome's list without a hub says nothing.
-    await wifi();await until('plug','Plug the Control Hub into this computer');await hidden('#hub-wifi-form');await hidden('#hub-wifi-back');
-    await click('#hub-wifi-choose');await page.waitForFunction(()=>window.chosen===1);await sees('#hub-wifi-plug');await hidden('#hub-wifi-notice');await shot('plug');
-
-    // Plugged in, the test runs by itself. A robot whose app does not answer gets no form.
-    h.sick=1;await page.evaluate(()=>window.cable(true));await says('The Robot Controller app on this robot isn’t answering.');await until('cable','Did not pass.');
+    await page.waitForFunction(()=>window.chosen===1);
+    await hidden('#hub-wifi-form');await hidden('#hub-wifi-notice');
+    assert.equal(await page.locator('#hub-wifi-choose').count(),0);
+    h.sick=1;await page.evaluate(()=>window.cable(true));await wifi();
+    await page.waitForFunction(()=>window.chosen===2);await says('The Robot Controller app on this robot isn’t answering.');await until('cable','Did not pass.');
     await hidden('#hub-wifi-form');await hidden('#hub-wifi-back');await shot('test-failed');
     // Tested again it passes, once, however often the page lets go of the hub, and then the form is there.
     await click('#hub-wifi-test');await until('cable','Passed.');await sees('#hub-wifi-form');
@@ -205,9 +205,9 @@ function hub(){
     await says(`This computer can’t reach the robot at ${AT}.`);await hidden('#hub-wifi-form');await shot('on');
     h.set({ready:true});await hidden('#hub-wifi-ready');
     // With the cable out and a look at another tab, the address, its buttons and the words stay, with the way to a second hub under them. Chrome's list closed leaves them too.
-    await page.evaluate(()=>{window.cable(false);document.dispatchEvent(new Event('visibilitychange'));});await until('plug','Plug a Control Hub in with USB-C to change its Wi-Fi.');
-    await click('#hub-wifi-choose');await page.waitForFunction(()=>window.chosen===2);await page.waitForTimeout(500);
-    for(const s of ['#hub-wifi-drive','#hub-wifi-copy','#hub-wifi-choose'])await sees(s);await until('on',AT);await says(`This computer can’t reach the robot at ${AT}.`);await shot('on-unplugged');
+    await page.evaluate(()=>{window.cable(false);document.dispatchEvent(new Event('visibilitychange'));});await until('plug','Plug in the Control Hub');
+
+    for(const s of ['#hub-wifi-drive','#hub-wifi-copy','#hub-wifi-empty'])await sees(s);await until('on',AT);await says(`This computer can’t reach the robot at ${AT}.`);await shot('on-unplugged');
     assert.ok(await page.evaluate(()=>document.querySelector('#hub-wifi-on').getBoundingClientRect().bottom<=document.querySelector('#hub-wifi-plug').getBoundingClientRect().top));
     // Blocked in Chrome, that is what is said; once the robot answers the words go by themselves.
     await page.evaluate(()=>{const ask=navigator.permissions.query.bind(navigator.permissions);navigator.permissions.query=async d=>/local-network/.test(d.name)?{state:window.lan||'granted'}:ask(d);window.lan='denied';});

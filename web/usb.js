@@ -40,11 +40,26 @@ async function devices(){return manager?(await manager.getDevices()).filter(d=>i
 async function choose(){if(!manager)throw fail('unsupported',iosRobot()||'This browser can\'t use USB devices. Open Torque in Google Chrome or Microsoft Edge.');return (await manager.requestDevice({filters:[{vendorId:0x2207,productId:0x0011}]}))?.serial??null;}
 // Two presses at once share one open; opening another hub first lets go of this one.
 // While Torque is letting go to reload itself, an open still shares the hub but never cancels the let-go.
-function open(serial){if(hub?.serial===serial){hub.closing=leaving;return Promise.resolve(hub.carrier);}if(opening?.serial===serial){opening.closing=leaving;return opening.ready;}
+// Only a deliberate action requests a handoff. Background detection never
+// competes for ownership. Web Locks remains the authority across all tabs.
+let canYield=()=>false,quietUntil=0,handoff;
+try{if(manager&&typeof BroadcastChannel==='function'){
+  handoff=new BroadcastChannel('torque-usb-handoff');
+  handoff.onmessage=({data})=>{
+    if(!hub||data!==hub.serial||hub.work||opening||leaving)return;
+    // The runtime may first close an idle station. Its socket must finish
+    // closing before a subsequent request can release the device.
+    if(!canYield()||!hub||hub.busy)return;
+    quietUntil=Date.now()+4000;
+    drop(hub,true);
+  };
+}}catch{}
+function open(serial,pressed=false){if(hub?.serial===serial){hub.closing=leaving;return Promise.resolve(hub.carrier);}if(opening?.serial===serial){opening.closing=leaving;return opening.ready;}
   // A new open would be cut off mid-hello by the reload: refuse it until the page has reloaded (or the reload didn't happen).
   if(leaving)return Promise.reject(fail('leaving','Torque is reloading the page.'));
   // A let-go asked for while it opens is a flag, so a later open of the same hub cancels it.
-  const o={serial};o.ready=connect(serial,opening?.ready).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
+  if(!pressed&&Date.now()<quietUntil)return Promise.reject(fail('tab',OTHER_TAB));
+  const o={serial};o.ready=connect(serial,opening?.ready,pressed).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
 
 // Before the ADB hello, both ends of the cable are brought in step (worked out on a Control Hub with Chrome on a Mac, 2026-12-22).
 // USB numbers its packets 0 and 1 in turn. macOS starts over at every open, while the hub counts on and does not start over for
@@ -67,7 +82,7 @@ async function inStep(raw,ms){
     await write(head.buffer);await write(body);await Promise.race([answer,new Promise(ok=>setTimeout(ok,200))]);}
   await answer;
 }
-async function connect(serial,before){
+async function connect(serial,before,pressed){
   // Another hub still opening holds the lock: it opens or fails first, then is let go of like any other.
   if(before)await before.catch(()=>{});
   // A drop still closing the USB device would close it under this new connection: wait for it.
@@ -76,7 +91,21 @@ async function connect(serial,before){
   let device=await find();
   if(!device)throw fail('missing','Torque can\'t see that Control Hub. Plug it in with USB-C, then try again.');
   let release,auth;
-  if(!await new Promise(ok=>navigator.locks.request('torque-usb',{ifAvailable:true},lock=>{ok(!!lock);return lock&&new Promise(r=>{release=r;});})))throw fail('tab',OTHER_TAB);
+  const claim=()=>new Promise((ok,no)=>navigator.locks.request('torque-usb',{ifAvailable:true},lock=>{
+    ok(!!lock);return lock&&new Promise(r=>{release=r;});
+  }).catch(no));
+  if(!await claim()){
+    if(!pressed||!handoff)throw fail('tab',OTHER_TAB);
+    // Give an idle owner time to close ADB and its interface. An active
+    // owner can decline throughout. Never force the lock or retry a write.
+    for(let i=0;i<25;i++){
+      if(i%5===0)handoff.postMessage(serial);
+      await new Promise(r=>setTimeout(r,100));
+      if(leaving)throw fail('leaving','Torque is reloading the page.');
+      if(await claim())break;
+    }
+    if(!release)throw fail('tab','Another Torque tab is using this Control Hub. Wait for its work to finish or stop its session, then try again.');
+  }
   const h={serial,device,release,relay:null,starting:null,busy:0,work:0,closing:false,cuts:new Set()};
   const credentialStore=new AdbWebCredentialStore('Torque');
   // Claims the hub and says hello. A Control Hub lets anyone in (ro.adb.secure=0) and answers within a second when its link is clear.
@@ -184,9 +213,10 @@ async function connect(serial,before){
   hub=h;emit('opened');return h.carrier;
 }
 // Ends the relay (closing its shell closes its stdin, which stops it) and lets go of the hub and the tab's lock. The lock goes
-// first and each close gets a second, so a hub that is already gone can't keep the lock.
-function drop(h){if(hub===h){hub=null;emit('dropped');}return h.dropping??=(dropped=(async()=>{for(const cut of h.cuts)cut();h.release();
-  for(const end of [()=>h.relay?.kill(),()=>h.adb?.close(),()=>h.device.raw.close()])try{await within(Promise.resolve().then(end),1000,'');}catch{}})());}
+// first on disconnect. For a handoff the interface closes first so the next tab can claim it.
+function drop(h,handover=false){if(hub===h){hub=null;emit('dropped');}return h.dropping??=(dropped=(async()=>{for(const cut of h.cuts)cut();if(!handover)h.release();
+  for(const end of [()=>h.relay?.kill(),()=>h.adb?.close(),()=>h.device.raw.close()])try{await within(Promise.resolve().then(end),1000,'');}catch{}
+  if(handover)h.release();})());}
 // Setup, Calibrate and Export are all closed: let go of the hub so desktop Torque, REV Hardware Client and adb can use it.
 // Work still running on it (a configuration write, a Driver Station session) finishes first; the hub closes when it ends.
 function close(){const h=hub;
@@ -211,5 +241,5 @@ async function release(ms=15000){
 globalThis.addEventListener?.('beforeunload',e=>{if(hub?.work&&!leaving){e.preventDefault();e.returnValue=true;}});
 // A page that may be dying starts no new packet on the open links; if the person stays, sending resumes when the 1.5 s are up.
 globalThis.addEventListener?.('pagehide',()=>{left();hushUntil=Date.now()+1500;});
-export const TorqueUsb={supported:!!manager,devices,choose,open,close,release,onChange,onLeave,current:()=>hub?.carrier??null};
+export const TorqueUsb={supported:!!manager,devices,choose,open,close,release,onYield:fn=>{canYield=fn;},onChange,onLeave,current:()=>hub?.carrier??null};
 globalThis.TorqueUsb=TorqueUsb;

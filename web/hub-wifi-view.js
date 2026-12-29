@@ -162,7 +162,7 @@ export function setupHubWifi(env){
         </div>
         <div id="hub-wifi-plug" hidden>
           <p id="hub-wifi-only" hidden>This browser can’t use a USB cable. Open Torque in Chrome on a computer to change a robot’s Wi-Fi.</p>
-          <button type="button" id="hub-wifi-choose" class="primary">Choose the Control Hub</button>
+          <p id="hub-wifi-empty">Plug in the Control Hub, then reopen Set up Wi-Fi over USB-C to select it.</p>
         </div>
         <div id="hub-wifi-saved" hidden><p></p>
           <p>Before you leave for an event, press Go back to the robot’s own Wi-Fi here, switch the robot off and on, and check that your Driver Station connects to it. If your Driver Station joined <span></span> too, forget it there: at an event it may remember only the robot’s Wi-Fi (rule R711).</p>
@@ -213,7 +213,7 @@ export function setupHubWifi(env){
     const on=status?.state==='on'&&!!status.address,saved=status?.name,ready=found&&tested&&!working,form=ready&&(!saved||typing);
     // The robot is unplugged to drive it: its address stays on the page, with the way to choose a hub this site has never used under it.
     find('on').hidden=working||typing||!on;
-    find('choose').className=on?'secondary':'primary';find('plug').hidden=found;find('cable').hidden=!found||tested===null&&env.overWifi();
+    find('plug').hidden=found;find('cable').hidden=!found||tested===null&&env.overWifi();
     find('cable').lastElementChild.textContent=tested===null?'Sending to the robot and reading back.':tested?'Passed. Torque can send to this robot and read from it.':'Did not pass.';
     steps.hidden=!working;
     if(on){
@@ -314,7 +314,8 @@ export function setupHubWifi(env){
   // No hub on the cable: what was read or tested over it is over, unless it is yet to be seen (keep). The address stays.
   function gone(keep){found=typing=false;tested=null;if(!keep&&(!find('test').hidden||find('notice').dataset.read))say('');paint();}
   // Finds the hub on the cable, tests the cable, and reads where the robot is. press: Choose the Control Hub, which may open Chrome's list.
-  async function look(press=false){
+  async function look(picker=null){
+    const press=!!picker;
     if(busy){again=true;return;}
     // A tab in the background never takes the hub.
     if(document.hidden)return;
@@ -324,6 +325,12 @@ export function setupHubWifi(env){
     // What the page knows of the last hub goes only once there is another to read: Chrome's list can be closed with none picked.
     let fresh=()=>{fresh=()=>{};reaching++;status=null;tested=null;typing=false;file=silent=dead=false;if(!held){owed='';say('');}};
     try{
+      let picked;
+      if(picker){
+        try{picked=await env.usb.choose();}catch(e){if(e.name==='NotFoundError')return;picker.open=true;return say('bad',e.message);}
+        if(!picked)return;
+        picker.open=true;
+      }
       // No hub: the address and what was said of it stay, and whether this computer reaches it is asked again.
       if(!press&&!env.usb.current()&&(await env.usb.devices().catch(()=>[])).length!==1){gone(held);if(status?.state==='on'&&status.address)void reach(true);return;}
       // Drive has a robot open over Wi-Fi: the cable is left alone, as everywhere else on the site, and Drive is never closed for a test.
@@ -356,10 +363,10 @@ export function setupHubWifi(env){
         else if(finishing)say('bad',PROBLEM.rebooting());
         else if(unfinished())say('bad','The USB cable came out before Torque had finished. Press Go back to the robot’s own Wi-Fi once more to finish.');
         arrived();
-      },undefined,press);
+      },picked,press);
     }catch(e){
       // Closing Chrome's list without a hub is not a problem to report; the hub's own errors have a word for a code.
-      if(press&&typeof e.code!=='string')found=false;
+      if(!picker&&typeof e.code!=='string')say('bad',e.message);
       // Pulled while a move was being followed: the robot carries on.
       else if(working&&whyNot(e)==='cable')say('bad',PROBLEM.cable('',null,true));
       else{fresh();found=true;tested=false;say('bad',whyNot(e)==='cable'?CABLE:e.message,{test:true});}
@@ -439,7 +446,15 @@ export function setupHubWifi(env){
       say(['broken','rebuild'].includes(r.build)?'bad':text.length?'warn':'',text.join(' ')||BACK.done(n));
     });
   };
-  find('choose').onclick=()=>void look(true);find('test').onclick=()=>void look();
+  // Call WebUSB directly in the summary click, even for a paired Hub. Waiting
+  // for the details toggle or a cable read can lose Chrome's user activation.
+  for(const host of hosts)host.querySelector('summary').addEventListener('click',e=>{
+    if(host.open||!env.usb.supported||env.overWifi())return;
+    e.preventDefault();
+    if(busy)return;
+    void look(host);
+  });
+  find('test').onclick=()=>void look();
   find('copy').onclick=()=>void navigator.clipboard.writeText(status.address).then(()=>window.toast?.('Address copied.'),()=>window.toast?.('Torque could not copy the address. Select it and copy it yourself.'));
   find('drive').onclick=()=>void env.open(robot).catch(e=>say('bad',e.message));
   // A closed cable is not a pulled one: the page lets go of the hub by itself between reads.
@@ -456,7 +471,7 @@ export function setupHubWifi(env){
   const watch=new MutationObserver(seen);
   for(const host of hosts)for(let el=host;el;el=el.parentElement)watch.observe(el,{attributes:true,attributeFilter:['hidden','open']});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&shown&&!found&&!busy)void look();});
-  if(!env.usb.supported){find('only').hidden=false;find('choose').hidden=true;}
+  if(!env.usb.supported){find('only').hidden=false;find('empty').hidden=true;}
   paint();
   seen();
 }

@@ -28,7 +28,7 @@ function bundle(){
 }
 
 const UDP='  1: 0100007F:4E34 00000000:0000 07\n  2: 2B00A8C0:5194 00000000:0000 07\n',TCP_RELAY='  0: 0100007F:5195 00000000:0000 0A 0\n';
-async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast=1,userAgent}={}){
+async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast=1,userAgent,locks,BroadcastChannel}={}){
   const log=[],wire=[],sockets=[],stream=chunks=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(x);if(chunks.close!==false)c.close();}});
   let held=false,lockOk=true;const listeners={},page={};
   const raw={productName:'Control Hub v1.0',vendorId:0x2207,productId:0x0011,async close(){w.open++;log.push('raw.close');},async reset(){log.push('reset');w.stuck=0;},
@@ -63,9 +63,9 @@ async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast
     // The page's own events (beforeunload, pagehide); returns whether the Leave site prompt was asked for.
     leave(name='beforeunload'){let asked=false;page[name]?.({preventDefault(){asked=true;}});return asked;}};
   // fast shortens every timer in usb.js, for the timeouts.
-  const context={console,DOMException,addEventListener:(n,fn)=>{page[n]=fn;},setTimeout:(f,ms)=>setTimeout(f,ms/fast),clearTimeout,TextEncoder,TextDecoder,ReadableStream,WritableStream,atob,Uint8Array,
+  const context={BroadcastChannel,console,DOMException,addEventListener:(n,fn)=>{page[n]=fn;},setTimeout:(f,ms)=>setTimeout(f,ms/fast),clearTimeout,TextEncoder,TextDecoder,ReadableStream,WritableStream,atob,Uint8Array,
     navigator:{userAgent,usb:{addEventListener:(n,fn)=>{listeners[n]=fn;}},
-      locks:{request(name,opts,cb){assert.equal(name,'torque-usb');assert.equal(opts.ifAvailable,true);
+      locks:locks||{request(name,opts,cb){assert.equal(name,'torque-usb');assert.equal(opts.ifAvailable,true);
         if(held||!lockOk)return Promise.resolve(cb(null));held=true;return Promise.resolve(cb({name})).finally(()=>{held=false;});}}},
     __tango:{Adb:class {constructor(){return adb;}},AdbDaemonTransport:{authenticate:async()=>{log.push('hello');if(w.helloError)throw w.helloError();if(w.stuck)return new Promise(()=>{});return {close(){}};}},
       AdbWebCredentialStore:class {},
@@ -359,4 +359,27 @@ usbTest('Stay on the Leave site prompt stops nothing and hushes nothing',async()
   assert.equal(left,0,'nothing is stopped while the person may still choose Stay');
   assert.deepEqual(sock.written.slice(n).map(b=>[...b]),[[0,1,5]],'and the link carries on sending');
   go();await work;
+});
+
+usbTest('three tabs share the cable on request, never during work or a live session',async()=>{
+  const tabs=[];let held=false;
+  class Channel{
+    constructor(){tabs.push(this);}
+    postMessage(data){for(const tab of tabs)if(tab!==this)tab.onmessage({data});}
+  }
+  const locks={async request(name,opts,cb){if(held)return cb(null);held=true;try{return await cb({name});}finally{held=false;}}};
+  const tab=()=>world({locks,BroadcastChannel:Channel,fast:20});
+  const a=await tab(),b=await tab(),c=await tab();
+  let working=true;a.usb.onYield(()=>!working);b.usb.onYield(()=>true);
+  const hub=await a.usb.open('HUB1');
+  await assert.rejects(b.usb.open('HUB1',true),{code:'tab'});
+  assert.equal(a.usb.current(),hub);
+  working=false;
+  await assert.rejects(c.usb.open('HUB1'),{code:'tab'});
+  const link=await hub.tcp(20886);
+  await assert.rejects(c.usb.open('HUB1',true),{code:'tab'});
+  await link.close();
+  await b.usb.open('HUB1',true);assert.equal(a.usb.current(),null);
+  await c.usb.open('HUB1',true);assert.equal(b.usb.current(),null);
+  assert.equal(c.usb.current().serial,'HUB1');c.usb.close();
 });

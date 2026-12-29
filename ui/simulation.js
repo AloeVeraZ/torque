@@ -7205,7 +7205,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const sendSources=async(files,auto=false)=>{
     if(!setupConn||setupConn.mm||project.controller!=='ftc')throw Error('Connect the Control Hub first.');
     const {host,serial,ssid}=setupConn,target=calTargetKey();let r,replace={};
-    try{for(;;){r=await api.robotLink('send',{host,serial,ssid,files,replace});if(!r?.changed?.length)break;
+    try{for(;;){r=await api.robotLink('send',{host,serial,ssid,files,replace,...(auto?{auto:true}:{})});if(!r?.changed?.length)break;
         const names=r.changed.map(f=>f.file.split('/').pop()).join(' and ');
         if(auto)throw Error(`The ${names} on the robot ${r.changed.length>1?'are not ones':'is not one'} this browser sent, so Torque did not replace anything and stopped sending by itself. Press Send to robot to choose.`);
         if(!await askReplace(names,r.changed))throw Error(`You kept the ${names} on the robot.`);
