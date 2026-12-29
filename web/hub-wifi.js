@@ -1,4 +1,4 @@
-// Control Hub tools → Set up Wi-Fi over USB-C, without its screen: puts Torque's Wi-Fi helper (src/onbot/TorqueWifi.java) on a Control Hub over
+// Control Hub tools → Set up Hub Wi-Fi, without its screen: puts Torque's Wi-Fi helper (src/onbot/TorqueWifi.java) on a Control Hub over
 // the USB cable and asks it to join a Wi-Fi, try it again or forget it. c is the cable's carrier (web/usb.js) throughout.
 // THE PASSWORD is an argument on its way into the body of one POST and nothing else: never a URL, a shell command, storage, the console,
 // an error, a step or an answer.

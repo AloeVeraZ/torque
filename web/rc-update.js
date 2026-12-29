@@ -89,7 +89,7 @@ export async function update(c,{file,replace=false,serial,up,start,progress=()=>
   chosen=null;
   try{await start(c);}catch(e){throw Error(e?.code==='disconnected'?`Robot Controller ${to} is installed, but the USB connection ended before it started. Plug the Control Hub back in with USB-C, then press Update Robot Controller again.`:`Robot Controller ${to} is installed, but it has not started. Restart the robot.`);}
   const after=await c.shell(`dumpsys package ${PACKAGE}`).then(installed,()=>null);
-  // A robot saved on a Wi-Fi (Control Hub tools → Set up Wi-Fi over USB-C) may stay on its own after the app restarts with Drive open.
+  // A robot saved on a Wi-Fi (Control Hub tools → Set up Hub Wi-Fi) may stay on its own after the app restarts with Drive open.
   const wifi=await c.shell("grep '^name=' /sdcard/FIRST/settings/torque/wifi.properties 2>/dev/null").then(t=>!!t.trim(),()=>false);
   return {installed:true,versionName:after?.versionName||to,...(wifi&&{wifi})};
 }

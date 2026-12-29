@@ -287,7 +287,7 @@ const CHOOSE='Press Connect USB and choose the Control Hub.';
 // second Wi-Fi carrier for the same host would start a second poll loop on the helper's queue.
 const wifiCarriers=new Map();
 async function carrier(host,serial,press=false){if(changingWifi||updating)throw Error(BUSY_ROBOT);return shared(await rawCarrier(host,serial,press));}
-async function rawCarrier(host,serial,press){
+async function rawCarrier(host,serial,press,allowPicker=press){
   if(host!=='usb'){host=robotHost(host);
     // Said once a visit for each robot: an older Wi-Fi link drives, but only the cable updates it.
     if(!wifiCarriers.has(host)){wifiCarriers.set(host,TorqueWifi.open(host));void TorqueWifi.ping(host,1500).then(p=>{if(p.helper&&p.version<TorqueWifi.linkVersion)window.toast?.(TorqueWifi.outdated());},()=>{});}
@@ -300,11 +300,11 @@ async function rawCarrier(host,serial,press){
   if(!serial&&hubs.length===1)return TorqueUsb.open(hubs[0].serial,press);
   // Chrome lets a site use a USB device only after someone picks it once, and the picker opens only on a press. So the first
   // press that needs the robot opens it there and then; background work (relinks, timers) never does: press comes from robotLink.
-  if(TorqueUsb.supported&&press){const picked=await TorqueUsb.choose().catch(()=>null);if(picked){if(serial&&picked!==serial)throw Error(CHOOSE);return TorqueUsb.open(picked,true);}}
+  if(TorqueUsb.supported&&allowPicker){const picked=await TorqueUsb.choose().catch(()=>null);if(picked){if(serial&&picked!==serial)throw Error(CHOOSE);return TorqueUsb.open(picked,true);}}
   throw Error(!TorqueUsb.supported?NO_USB:hubs.length?CHOOSE:read('hub-seen',false)?PLUG:FIRST);
 }
-// Control Hub tools (web/hub-wifi-view.js): the hub on the cable for a short read, once Torque's Wi-Fi link is on it.
-const cable=async(task,serial,press=false)=>{if(updating)throw Error(BUSY_ROBOT);return hold(async()=>{while(linking)await linking;return task(shared(await rawCarrier('usb',serial,press)));});};
+// Control Hub tools already used Chrome’s picker. A press can request the chosen Hub from an idle tab, even after the form sat open, without asking the user to pick again.
+const cable=async(task,serial,press=false)=>{if(updating)throw Error(BUSY_ROBOT);return hold(async()=>{while(linking)await linking;return task(shared(await rawCarrier('usb',serial,press,false)));});};
 // CHANGES THE ROBOT'S WI-FI, so it is alone on the robot: Drive's Driver Station, Torque Debug and the Servo Test end first, reads and
 // writes on their way finish, and carrier() and show() refuse everything else until it is over.
 let changingWifi=false;
@@ -318,7 +318,7 @@ async function alone(task,serial){
     while(linking)await linking;await window.TorqueLeaving({alone:true});
     // Longer than a build of the robot's code, which Setup may have just begun (45 s on a Control Hub).
     for(const end=Date.now()+90000;holds>0;){if(Date.now()>end)throw Error(BUSY_ROBOT);await delay(100);}
-    return await hold(async()=>task(shared(await rawCarrier('usb',serial))));
+    return await hold(async()=>task(shared(await rawCarrier('usb',serial,true,false))));
   }finally{changingWifi=false;}
 }
 // The Robot Controller app listens for Driver Stations on UDP 20884 (:5194) at the hub's own address, as src/robot-link.cjs.

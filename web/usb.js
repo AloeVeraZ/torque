@@ -54,12 +54,14 @@ try{if(manager&&typeof BroadcastChannel==='function'){
     drop(hub,true);
   };
 }}catch{}
-function open(serial,pressed=false){if(hub?.serial===serial){hub.closing=leaving;return Promise.resolve(hub.carrier);}if(opening?.serial===serial){opening.closing=leaving;return opening.ready;}
+function open(serial,pressed=false){if(hub?.serial===serial){hub.closing=leaving;return Promise.resolve(hub.carrier);}
+  // A click during a background open upgrades that same attempt to a user request.
+  if(opening?.serial===serial){opening.closing=leaving;opening.pressed||=pressed;return opening.ready;}
   // A new open would be cut off mid-hello by the reload: refuse it until the page has reloaded (or the reload didn't happen).
   if(leaving)return Promise.reject(fail('leaving','Torque is reloading the page.'));
   // A let-go asked for while it opens is a flag, so a later open of the same hub cancels it.
   if(!pressed&&Date.now()<quietUntil)return Promise.reject(fail('tab',OTHER_TAB));
-  const o={serial};o.ready=connect(serial,opening?.ready,pressed).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
+  const o={serial,pressed};o.ready=connect(o,opening?.ready).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
 
 // Before the ADB hello, both ends of the cable are brought in step (worked out on a Control Hub with Chrome on a Mac, 2026-12-22).
 // USB numbers its packets 0 and 1 in turn. macOS starts over at every open, while the hub counts on and does not start over for
@@ -82,7 +84,8 @@ async function inStep(raw,ms){
     await write(head.buffer);await write(body);await Promise.race([answer,new Promise(ok=>setTimeout(ok,200))]);}
   await answer;
 }
-async function connect(serial,before,pressed){
+async function connect(request,before){
+  const {serial}=request;
   // Another hub still opening holds the lock: it opens or fails first, then is let go of like any other.
   if(before)await before.catch(()=>{});
   // A drop still closing the USB device would close it under this new connection: wait for it.
@@ -95,7 +98,7 @@ async function connect(serial,before,pressed){
     ok(!!lock);return lock&&new Promise(r=>{release=r;});
   }).catch(no));
   if(!await claim()){
-    if(!pressed||!handoff)throw fail('tab',OTHER_TAB);
+    if(!request.pressed||!handoff)throw fail('tab',OTHER_TAB);
     // Give an idle owner time to close ADB and its interface. An active
     // owner can decline throughout. Never force the lock or retry a write.
     for(let i=0;i<25;i++){
@@ -108,11 +111,27 @@ async function connect(serial,before,pressed){
   }
   const h={serial,device,release,relay:null,starting:null,busy:0,work:0,closing:false,cuts:new Set()};
   const credentialStore=new AdbWebCredentialStore('Torque');
-  // Claims the hub and says hello. A Control Hub lets anyone in (ro.adb.secure=0) and answers within a second when its link is clear.
+  // Chrome or ADB can still be releasing the interface when the picker closes.
+  // Hold our tab lock, close each failed handle and retry only the USB claim,
+  // before sending any packets. Passive reads never wait for another program.
+  let retries=0,until=0;
   const hello=async ms=>{const {raw}=device;
-    try{await raw.open();if(!raw.configuration)await raw.selectConfiguration(raw.configurations[0].configurationValue);await raw.claimInterface(adbOf(raw).interfaceNumber);}
-    // On Windows, Chrome answers Access denied (SecurityError) when adb, desktop Torque or REV Hardware Client holds the hub.
-    catch(e){throw ['SecurityError','NetworkError'].includes(e?.name)?fail('busy',windows()?BUSY_WINDOWS:BUSY):e?.name==='NotFoundError'?fail('disconnected',GONE):e;}
+    for(;;){
+      try{await raw.open();if(!raw.configuration)await raw.selectConfiguration(raw.configurations[0].configurationValue);await raw.claimInterface(adbOf(raw).interfaceNumber);break;}
+      catch(e){
+        if(e?.name==='NotFoundError')throw fail('disconnected',GONE);
+        // On Windows a refused claim can also be a SecurityError.
+        if(!['SecurityError','NetworkError'].includes(e?.name))throw e;
+        const busy=fail('busy',windows()?BUSY_WINDOWS:BUSY);
+        until||=Date.now()+2500;
+        if(!request.pressed||request.closing||retries++>=10||Date.now()>=until)throw busy;
+        try{await within(raw.close(),1000,'');}catch{throw busy;}
+        await new Promise(r=>setTimeout(r,250));
+        if(leaving||hushed())throw fail('leaving','Torque is reloading the page.');
+        if(request.closing)throw busy;
+        if((await find())?.raw!==raw)throw fail('disconnected',GONE);
+      }
+    }
     await within(inStep(raw,ms),ms,STUCK);const connection=await device.connect();
     auth=AdbDaemonTransport.authenticate({serial,connection,credentialStore});return within(auth,ms,STUCK);};
   try{let transport;
@@ -128,7 +147,7 @@ async function connect(serial,before,pressed){
       if(!device)throw fail('disconnected',GONE);
       h.device=device;transport=await hello(reset?15000:4000);}
     h.adb=new Adb(transport);}
-  catch(e){release();auth?.then(t=>t.close(),()=>{});try{await within(device?.raw.close(),1000,'');}catch{}throw typeof e?.code==='string'?e:e?.message===STUCK?fail('unanswered',STUCK):fail('usb',OPEN_FAILED);}
+  catch(e){auth?.then(t=>t.close(),()=>{});try{await within(device?.raw.close(),1000,'');}catch{}release();throw typeof e?.code==='string'?e:e?.message===STUCK?fail('unanswered',STUCK):fail('usb',OPEN_FAILED);}
   // The ADB link ending without a USB disconnect (or while this was still opening) drops the hub too, so the next press starts clean.
   const ended=()=>{h.gone=true;if(hub===h)drop(h);};h.adb.disconnected.then(ended,ended);
   const adb=()=>{if(hub!==h)throw fail('disconnected',GONE);return h.adb;};

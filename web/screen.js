@@ -172,12 +172,12 @@ export function setupBrowserUI({app,robot}){
   $('#menu-files').insertAdjacentHTML('beforeend',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
   $('#menu-files').insertAdjacentHTML('beforeend',`
-    <button role="menuitem" id="web-wifi-setup"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Set up Wi-Fi over USB-C</button>`);
+    <button role="menuitem" id="web-wifi-setup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Set up Hub Wi-Fi</button>`);
   for(const host of document.querySelectorAll('.hub-extras')){
     host.insertAdjacentHTML('beforeend',`
       <div class="wifi-actions">
-        <details class="wifi-tool wifi-setup"><summary class="secondary" aria-controls="hub-wifi">Set up Wi-Fi over USB-C</summary></details>
-        <details class="wifi-tool wifi-disconnect"><summary class="secondary" aria-controls="hub-wifi">Disconnect Hub from Wi-Fi</summary></details>
+        <button type="button" class="secondary wifi-tool wifi-setup" aria-haspopup="dialog" aria-controls="hub-wifi">Set up Hub Wi-Fi</button>
+        <button type="button" class="secondary wifi-tool wifi-disconnect" aria-haspopup="dialog" aria-controls="hub-wifi">Disconnect Hub from Wi-Fi</button>
       </div>`);
   }
   $('#web-wifi-setup').onclick=()=>{
@@ -186,9 +186,8 @@ export function setupBrowserUI({app,robot}){
     $('#sim-setup-step-connect').click();
     $('.setup-connect .hardware-picker [data-device="hub"]').click();
     const tool=$('.setup-connect .wifi-setup');
-    if(!tool.open)tool.querySelector('summary').click();
-    tool.querySelector('summary').focus();
-    tool.scrollIntoView({block:'center'});
+    tool.focus();
+    tool.click();
   };
   const actions=document.createElement('div');
   actions.className='robot-actions';

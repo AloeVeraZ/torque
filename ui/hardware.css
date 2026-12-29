@@ -65,8 +65,7 @@
 
 .hub-extras,.robot-side {display:grid;gap:14px;min-width:0}
 .hub-extras,#rs-conn-mm {margin-top:12px}
-.hub-extras > button,.hub-extras .wifi-tool > summary,#rs-conn-mm {box-sizing:border-box;width:100%;min-height:44px}
-.hub-extras .wifi-tool > summary {display:flex;align-items:center;justify-content:center;cursor:pointer}
+.hub-extras > button,#rs-conn-mm {box-sizing:border-box;width:100%;min-height:44px}
 .hub-extras .robot-address div {flex-wrap:nowrap}
 .setup-connect .hub-extras .robot-address input {margin:0}
 .hub-extras .robot-address button {flex:none}

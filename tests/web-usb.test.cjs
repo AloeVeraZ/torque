@@ -160,6 +160,56 @@ usbTest('a busy cable names the programs to quit and lets go of the lock',async(
   w.busy=false;assert.equal((await w.usb.open('HUB1')).serial,'HUB1');
 });
 
+usbTest('a click during a passive open retries a busy interface before the first USB transfer',async()=>{
+  const w=await world({fast:20});
+  const claim=w.raw.claimInterface;
+  let clicked,attempts=0;
+  w.raw.claimInterface=async n=>{
+    assert.ok(w.held,'the tab keeps its lock');
+    assert.equal(w.open,attempts,'the last handle has been closed');
+    if(!attempts)clicked=w.usb.open('HUB1',true);
+    if(++attempts<=2)throw new DOMException('Busy',attempts===1?'NetworkError':'SecurityError');
+    await claim(n);
+  };
+  const passive=w.usb.open('HUB1'),hub=await passive;
+  assert.equal(clicked,passive);
+  assert.equal(hub.serial,'HUB1');
+  assert.deepEqual(w.wire.slice(0,4),['open','open','open','claim 0']);
+  assert.deepEqual(w.log,['raw.close','raw.close','connect','hello']);
+  await hub.close();
+});
+
+usbTest('only explicit opens retry, within a budget, and a permanent busy never sends a packet',async()=>{
+  const w=await world({busy:true,fast:50});
+  await assert.rejects(w.usb.open('HUB1'),{code:'busy'});
+  assert.deepEqual(w.wire,['open']);
+  w.wire.length=0;
+  await assert.rejects(w.usb.open('HUB1',true),{code:'busy'});
+  assert.ok(w.wire.length>1&&w.wire.length<=11);
+  assert.ok(w.wire.every(event=>event==='open'));
+  assert.equal(w.held,false);
+});
+
+usbTest('a busy retry stops if the selected device goes away or the page starts leaving',async()=>{
+  for(const reason of ['disconnected','leaving']){
+    const w=await world({busy:true,fast:10});
+    const open=w.usb.open('HUB1',true);
+    await tick();
+    if(reason==='disconnected')w.devices=[];else void w.usb.release();
+    await assert.rejects(open,{code:reason});
+    assert.deepEqual(w.wire,['open']);
+    assert.equal(w.held,false);
+  }
+});
+
+usbTest('an error after claiming USB does not replay the handshake even on a click',async()=>{
+  const w=await world({fast:10});
+  w.helloError=()=>new DOMException('Access denied','NetworkError');
+  await assert.rejects(w.usb.open('HUB1',true),{code:'usb'});
+  assert.deepEqual(w.log,['connect','hello','raw.close']);
+  assert.equal(w.held,false);
+});
+
 usbTest('another tab holding the hub is refused before the cable is touched',async()=>{
   const w=await world();w.otherTab();
   await assert.rejects(w.usb.open('HUB1'),e=>e.code==='tab'&&/Another Torque tab/.test(e.message));

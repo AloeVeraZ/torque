@@ -110,17 +110,24 @@
   #station-frame {position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
   #station-frame[hidden] {display:none}
 }
-/* Drive and Setup → Control Hub tools (web/hub-wifi-view.js): one pane of rows that scrolls with the page, read at a line's length. */
+/* Drive and Setup → Control Hub tools (web/hub-wifi-view.js): USB picker followed by a single dialog. */
 @layer features {
   .wifi-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px}
-  .wifi-actions .wifi-tool > summary {height:100%;white-space:normal;text-align:center;line-height:1.3;padding:8px;overflow-wrap:anywhere}
-  .wifi-actions .wifi-tool[open] > summary {--face:var(--btn-picked);--edge:var(--muted)}
-  .wifi-actions #hub-wifi {grid-column:1/-1;min-width:0}
+  .wifi-actions .wifi-tool {white-space:normal;min-width:0;min-height:44px;line-height:1.3;padding:8px;overflow-wrap:anywhere}
   @media(max-width:560px){
     .wifi-actions {column-gap:6px}
-    .wifi-actions .wifi-tool > summary {font-size:13px;padding:6px 4px}
+    .wifi-actions .wifi-tool {font-size:13px;padding:6px 4px}
   }
-  #hub-wifi .settings-group-body {max-width:38rem}
+  #hub-wifi {width:min(34rem,94vw);max-height:90dvh;overflow-wrap:anywhere;overscroll-behavior:contain}
+  #hub-wifi .hub-wifi-title {display:flex;align-items:center;justify-content:space-between;gap:12px}
+  #hub-wifi h2 {margin:0}
+  #hub-wifi-close {flex:none}
+  #hub-wifi label {display:block;font-weight:600;margin:var(--space-3) 0 var(--space-2)}
+  #hub-wifi :is(input,button) {min-height:44px}
+  #hub-wifi-form .primary {width:100%}
+  #hub-wifi #hub-wifi-form p {font-size:var(--text-sm)}
+  #hub-wifi #hub-wifi-on {padding-block:var(--space-2)}
+  #hub-wifi-form:not([hidden]) ~ #hub-wifi-on {border-top:1px solid var(--line)}
   /* A notice scrolled into view stops below the sticky bar, not behind it (Calibrate's field camera notice too). */
   #hub-wifi-notice,[data-fca-said] {scroll-margin-block-start:calc(var(--bar-height) + var(--space-3))}
   #hub-wifi p {margin:0;overflow-wrap:anywhere}
@@ -143,9 +150,6 @@
   #hub-wifi-on output {display:block;margin-block:var(--space-2);font-size:var(--display-lg);overflow-wrap:anywhere;user-select:text}
   #hub-wifi-form label:first-child {margin-top:0}
   #hub-wifi :is(#hub-wifi-saved,#hub-wifi-form):not([hidden]) ~ #hub-wifi-back {padding-top:var(--space-4);border-top:1px solid var(--line)}
-}
-@layer system {
-  body.driver-station .wifi-actions .wifi-tool[open] > summary {margin-bottom:0}
 }
 /* Setup → Hubs: another Driver Station has the robot (web/takeover.js). */
 @layer features {
