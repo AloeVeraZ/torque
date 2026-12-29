@@ -2,7 +2,6 @@
 // Real Chrome, isolated profile, no access to robot devices or hosts. Build before running.
 const {env}=require('./no-robot.cjs');
 const {isolate}=require('./fixtures/web-browser.cjs');
-const {chooseCalibrationDemo}=require('./fixtures/calibration-navigation.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
 const {serve}=require('../tools/web.cjs');
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
@@ -97,7 +96,7 @@ fs.mkdirSync(results,{recursive:true});
     // Unplugging lets go of the hub, so Setup later sees no hub on the cable.
     await page.evaluate(()=>{navigator.usb.getDevices=async()=>[];const e=new Event('disconnect');e.device=window.testHub;navigator.usb.dispatchEvent(e);});
     await page.waitForFunction(()=>!window.testHub.opened);
-    await click('#network-chip');await until('#wifi-summary','finds the robot by itself');await until('#robot-link-status','Plug in the Control Hub');await click('#network-chip');
+    await click('#network-chip');await until('#wifi-summary','press Connect over Wi-Fi in Setup → Connect');await until('#robot-link-status','Plug in the Control Hub');await click('#network-chip');
     await click('#controller-1');await click('#input-source [data-source=keyboard]');
     await page.keyboard.down('w');await page.waitForFunction(async()=>((await window.deck.controllerInfo()).readings[0]?.axes[1]||0)<0);
     await page.keyboard.up('w');await click('#controller-done');
@@ -155,7 +154,10 @@ fs.mkdirSync(results,{recursive:true});
     }
     await click('#calibrate-tab');await page.locator('#cal-gate').waitFor();
     assert.equal(await page.locator('#cal-imucal [data-fca-problem]').filter({hasText:'Connect the selected robot'}).count(),0);
-    await chooseCalibrationDemo(page);await page.locator('#calibrate-view [data-sample-banner]').waitFor();await shot('calibrate');
+    // After unplugging, Calibrate requires live hardware even for the starter preset.
+    await until('#cal-gate','Connect your Control Hub by USB-C or over Wi-Fi');
+    assert.equal(await page.isVisible('#calibrate-view [data-sample-banner]'),false);
+    await page.locator('#cal-reconnect').waitFor();await shot('calibrate');
     await click('#simulate-tab');
     await until('#sim-plan-status','Route ready');
     await click('[data-tab=run]');await page.selectOption('#sim-speed','4');await click('#sim-run');
@@ -185,7 +187,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.ok(await page.locator('[data-mm-servo-name]').first().evaluate(e=>e.clientWidth>=160));
     await shot('motion-module');
     assert.deepEqual(errors,[]);
-    console.log('PASS: Chrome gate, menu navigation, USB picker, busy and recovered hub, keyboard, offline reload, library, console link, project round trip, XML, STEP import, programmers, simulated calibration, run, video editor, path and Java export, hardware.py edit.');
+    console.log('PASS: Chrome gate, menu navigation, USB picker, busy and recovered hub, keyboard, offline reload, library, console link, project round trip, XML, STEP import, programmers, offline calibration gate, run, video editor, path and Java export, hardware.py edit.');
   }catch(error){
     if(page&&!page.isClosed()){
       await page.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});

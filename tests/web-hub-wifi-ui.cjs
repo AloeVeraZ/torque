@@ -219,7 +219,7 @@ async function run(disconnect){
       'Restarting the Robot Controller app.','Leaving the robot’s own Wi-Fi.',`Joining ${NAME}.`,'Going back to the robot’s own Wi-Fi.']);
     assert.ok(await red());assert.equal(await page.inputValue('#hub-wifi-password'),'');assert.equal(await page.inputValue('#hub-wifi-name'),NAME);
     assert.ok(await offered(),'the helper is on the hub now');await shot('wrong-password');
-    await until('back','This also takes the helper off, builds your code, and may restart the Robot Controller app or the Control Hub.');
+    await until('back','Torque removes the auto-join helper and rebuilds OnBot Java. Keep USB-C connected until this finishes. The Hub may restart.');
     await page.waitForFunction(()=>document.activeElement?.id==='hub-wifi-password');
 
     await tried(failed('not-found',['Lab 2','A very long Wi-Fi name, 32 bytes']),'The robot sees: Lab 2, A very long Wi-Fi name, 32 bytes.','not-found');
