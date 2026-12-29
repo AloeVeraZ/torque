@@ -560,3 +560,24 @@ test('a stalled sensor read recovers inside the chassis deadline without splicin
   assert.deepEqual(lines,[{deck:'debug'},{t:42,cp:{done:true}}]);
   assert.deepEqual(commands,['A\t1\n']);
 });
+
+test('Debug limits extra station reads while a STOP still leaves immediately',async()=>{
+  const c=(await load()).open('192.168.43.1'),reads=[],writes=[];
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":5}');
+    if(u.pathname==='/torque/debug')return reply(200,Uint8Array.of(10));
+    if(init.body.length)writes.push([...init.body]);
+    else reads.push(performance.now());
+    await wait(2);
+    return reply(200);
+  });
+  const debug=await c.tcp(20886),station=await c.robocol();
+  try{
+    await wait(30);
+    station.send(Uint8Array.of(4,0));
+    assert.deepEqual(writes,[[0,2,4,0]]);
+    await wait(140);
+    assert.ok(reads.length>=3);
+    assert.ok(reads[2]-reads[1]>=110);
+  }finally{await station.close();await debug.close();}
+});

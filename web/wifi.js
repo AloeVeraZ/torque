@@ -104,6 +104,7 @@ function open(host){
     catch(e){throw Object.assign(Error(await lost(host)),e.name==='TimeoutError'?{code:'timeout'}:e.name==='TypeError'?{code:'lost'}:{});}
   }
   // Long-poll Robocol: each POST carries framed packets out and its reply framed packets in. It carries driving, so it can move the robot.
+  let debugLinks=0;
   async function robocol(){
     const at=`${url}/torque/robocol?s=${station(host)}`,listeners=new Set(),ends=new Set(),stop=new AbortController();
     const free=await claim(host);
@@ -144,7 +145,14 @@ function open(host){
     // code 'lost': simply no answer, which web/station.js tells from a reason worth showing.
     try{await post(true);}catch(e){free();if(!silent(e))throw e;const why=await blocked();throw why?Error(why):Object.assign(Error(unreachable(host)),{code:'lost'});}
     rushes.add(rush);
-    (async()=>{let fails=0,why;while(!closed){try{await post();fails=0;}catch(e){why=silent(e)?undefined:e?.message;if(closed||++fails>=3)break;await sleep(100);}}if(!closed)end(why);})();
+    // Every reply closes a TCP connection on Link v5. During Debug the station
+    // already drains incoming packets with each heartbeat. Pace only the extra
+    // empty reads. Sends (including STOP) still flush immediately.
+    (async()=>{let fails=0,why;while(!closed){try{
+      const began=performance.now();
+      await post();fails=0;
+      if(debugLinks&&!closed)await sleep(Math.max(0,120-(performance.now()-began)));
+    }catch(e){why=silent(e)?undefined:e?.message;if(closed||++fails>=3)break;await sleep(100);}}if(!closed)end(why);})();
     return {
       send(bytes){if(closed)return;out.push({bytes,at:performance.now()});if(leaving)rush();else flush();},
       onPacket(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
@@ -160,7 +168,7 @@ function open(host){
     const free=await claim(host);
     const at=`${url}/torque/debug?s=${station(host)}&c=${conns=Math.max(conns+1,Date.now())}`,heard=new Set(),ends=new Set(),stop=new AbortController();
     let out=[],early=[],closed=false,sending=false,fails=0,writing=null;
-    const end=()=>{if(closed)return;closed=true;stop.abort();heard.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
+    const end=()=>{if(closed)return;closed=true;debugLinks--;stop.abort();heard.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
     // As the page goes: what is waiting leaves at once. A write still out may reach the helper after it, so a STOP among it is sent
     // once more when that write has answered: X always lands last, and should the page be gone first, the hub's 300 ms watchdog ends it.
     const rush=()=>{if(closed||!out.length)return;const all=join(out);out=[];const send=body=>fetch(at,{...local(host),method:'POST',body,keepalive:true}).catch(()=>{});
@@ -193,8 +201,9 @@ function open(host){
       }
     };
     let began=Date.now();
+    debugLinks++;
     try{await post();}
-    catch(e){free();
+    catch(e){if(!closed){debugLinks--;free();}
       // An older helper lacks the route and the RC's own answer has no CORS header, so fetch throws as if nothing answered.
       if(e.name==='TypeError'){const p=await ping(host);if(p.helper&&p.version<3)throw Object.assign(Error(oldLink()),{code:'old-link'});throw Error(await lost(host));}
       if(e.name==='TimeoutError')throw Error(await lost(host));
@@ -216,7 +225,9 @@ function open(host){
     // A lost chunk can split a JSON line. Discard both fragments instead
     // of letting two partial sensor reports splice into a valid reading.
     (async()=>{while(!closed){
-      await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();
+      // Modern links buffer timestamped samples independently of the poll.
+      // Leave v3 at its original cadence since reads also carry its heartbeat.
+      await sleep(Math.max(0,(fast&&streaming?80:40)-(Date.now()-began)));if(closed)break;began=Date.now();
       try{await post(beside(),streaming?500:3000);fails=0;}
       catch{
         if(closed||++fails>=4)break;
