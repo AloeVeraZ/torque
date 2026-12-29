@@ -156,3 +156,11 @@
   #rs-held > div {display:grid;justify-items:start;gap:var(--space-3);min-width:0;flex:1}
   #rs-held p {margin:0;color:inherit;overflow-wrap:anywhere}
 }
+
+@layer features {
+  #hub-reset p {margin-block:var(--space-3)}
+  #hub-reset-device {font-weight:600}
+  #hub-reset-status {color:var(--text);font-weight:500}
+  #hub-reset .button-row {margin-top:var(--space-4);justify-content:flex-end}
+  #hub-reset button {height:auto;min-height:44px;white-space:normal}
+}

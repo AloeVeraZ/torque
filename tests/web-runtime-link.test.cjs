@@ -9,13 +9,13 @@ let code;
 function bundle(){
   // Every import of runtime.js but robot-addresses and sim-geometry is a stand-in read from the test's globals.
   const stubs={'./resume.js':'export const createResume=()=>({navigate(){},mount(){}});','./robot-names.js':'export const askSetupName=0,nameKey=0,nameProblem=0;',
-    './network.js':'export const setupNetwork=()=>{};','./hub-wifi-view.js':'export const setupHubWifi=o=>{globalThis.__hubWifi=o;};','./controllers.js':'export const controllers=o=>{globalThis.__controllers=o;return {station:{input:()=>({}),onInput:()=>()=>{},key(){},release(){},capture(){},block(){globalThis.__log.push("block");}},controllerInfo:1};};',
+    './network.js':'export const setupNetwork=()=>{};','./hub-reset-view.js':'export const setupHubReset=o=>{globalThis.__reset=o;};','./hub-wifi-view.js':'export const setupHubWifi=o=>{globalThis.__hubWifi=o;};','./controllers.js':'export const controllers=o=>{globalThis.__controllers=o;return {station:{input:()=>({}),onInput:()=>()=>{},key(){},release(){},capture(){},block(){globalThis.__log.push("block");}},controllerInfo:1};};',
     './screen.js':'export const setupBrowserUI=o=>{globalThis.__ui=o;},inspectUSB=()=>{globalThis.__log.push("inspect");return null;},offline={},programmerButton=()=>{},'+
       'connectUSB=()=>{globalThis.__log.push("connectUSB");},usbPending=()=>!!globalThis.__pending;',
     './own.js':['debugCurrent','debugIdle','send','runDebug','debugGuard','usbCrashes','debugName','debugSource','buildProblem',
       'servoTestName','servoTestSource','servoTestCurrent','servoPlanText','servoPlan','runServoTest','switchOff'].map(n=>`export const ${n}=(...a)=>globalThis.__own.${n}(...a);`).join('')+
       'export const DEBUG_FILE="TorqueDebug.java",RETIRED_FILES=[],SERVO_TEST_FILE="TorqueServoTest.java";',
-    './usb.js':'export const TorqueUsb=globalThis.__usb;','./rc-update.js':'export const update=(c,o)=>globalThis.__update(c,o);','./driver-hub.js':'export const driverHub={};','./wifi-link.js':'export const putWifiLink=(c,o)=>globalThis.__put?globalThis.__put(c,o):Promise.resolve(false);','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
+    './usb.js':'export const TorqueUsb=globalThis.__usb;','./rc-update.js':'export const update=(c,o)=>globalThis.__update(c,o);','./driver-hub.js':'export const driverHub={};','./wifi-link.js':'export const idle=async()=>globalThis.__idle,putWifiLink=(c,o)=>globalThis.__put?globalThis.__put(c,o):Promise.resolve(false);','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
     '../ui/ftc/robot-wire.js':'export default globalThis.__wire;','../ui/ftc/robot-config.js':'export default globalThis.DeckRobotConfig;'};
   const plugin={name:'stubs',setup(b){
     // robot-wire.js is stood in for wherever it is imported (web/station.js too); the rest only from runtime.js.
@@ -1014,4 +1014,30 @@ linkTest('a robot overwrite requires a recoverable folder backup or an explicit 
   await assert.rejects(send(),/save a backup/);
   await assert.rejects(w.deck.themes('export-colour',{name:'Trial',text:'{}'}),/Saving is off/);
   assert.equal(writes,1);
+});
+
+linkTest('a factory reset keeps one USB Hub and blocks concurrent robot work until it ends',async()=>{
+  const w=await world({udp:'sl local_address rem_address\n'+UP}),{withHub}=w.context.__reset;
+  await withHub('HUB1',async(c,stopped)=>{
+    assert.equal(c,w.usb);assert.equal(w.yieldUsb(),false);
+    assert.match(w.context.TorqueWriting(),/factory reset/);
+    await assert.rejects(w.link('read-usb'),/busy/);
+    await assert.rejects(withHub('HUB1',async()=>assert.fail()),/busy/);
+    await assert.rejects(w.context.__hubWifi.cable(async()=>assert.fail(),'HUB1',true),/busy/);
+    w.context.__idle=false;await assert.rejects(stopped(),/op mode/);
+    w.context.__idle=true;await stopped();
+    w.udp='';await assert.rejects(stopped(),/cannot verify/);
+  });
+  assert.equal(w.context.TorqueWriting(),'');
+  assert.equal(w.yieldUsb(),true);
+  assert.equal(w.log.includes('choose'),false);
+  await assert.rejects(withHub('OTHER',async()=>assert.fail()),/choose/i);
+});
+linkTest('Drive and an active calibration keep the Hub out of the reset flow',async()=>{
+  const w=await world();w.current='HUB1';
+  const request=()=>w.context.__reset.withHub('HUB1',async()=>assert.fail('opened the reset flow'));
+  await w.robot.show(w.usb,{pressed:true});await assert.rejects(request(),/Close robot/);await w.deck.close();
+  await w.deck.page('setup');await w.link('debug-start',{host:'usb',session:'tuning'});
+  await assert.rejects(request(),/busy/);
+  w.usbChange({why:'unplugged'});
 });

@@ -224,6 +224,17 @@ includes files from the Hub such as robot code and configuration. A Torque proje
 exported XML file cannot restore that entire collection. Full Hub backup, restore and
 recovery of a Hub that cannot boot are unavailable in this preview.
 
+### Control Hub factory reset
+
+**⋮ → Control Hub factory reset** requests an Android factory data reset on a REV Control Hub v1.0 over USB-C. This erases the Hub’s user data including configurations, programs, installed apps and saved networks. The installed OS and firmware versions stay in place. Back up Hub files with the [REV Hardware Client](https://docs.revrobotics.com/rev-hardware-client/duo/control-hub) first. Torque’s local projects stay on your computer.
+
+1. Stop the robot, close it in Drive and disconnect other Driver Stations. Keep battery power connected.
+2. Select **Choose Control Hub** and check the serial number against the intended device.
+3. Acknowledge the warning and press **Start 10-second countdown**. Choose **Cancel** during the countdown to stop it.
+4. Keep the Hub powered while it restarts. Reconnect and check the Hub before using it. You may need to reinstall the [Robot Controller app](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/rc_app/Updating-the-RC-App.html) and restore your configuration.
+
+Torque checks the English Android 7.1 Settings screens. If a screen is unfamiliar or locked, Torque stops. A sent request does not verify that Android finished erasing the Hub. To remove only a home network, use **Disconnect Hub from Wi-Fi** instead.
+
 ## Other hardware
 
 **Settings → About → Device support** checks which features Chrome exposes to Torque, including policy restrictions when visible. The list does not request a device or verify its connection.

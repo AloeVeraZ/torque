@@ -172,7 +172,8 @@ export function setupBrowserUI({app,robot}){
   $('#menu-files').insertAdjacentHTML('beforeend',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
   $('#menu-files').insertAdjacentHTML('beforeend',`
-    <button role="menuitem" id="web-wifi-setup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Set up Hub Wi-Fi</button>`);
+    <button role="menuitem" id="web-wifi-setup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Set up Hub Wi-Fi</button>
+    <button role="menuitem" id="web-hub-reset" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-arrows-clockwise"/></svg>Control Hub factory reset</button>`);
   for(const host of document.querySelectorAll('.hub-extras')){
     host.insertAdjacentHTML('beforeend',`
       <div class="wifi-actions">
