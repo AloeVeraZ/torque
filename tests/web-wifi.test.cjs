@@ -519,3 +519,23 @@ test('an answer cut off halfway is said and marked as one that never came',async
     fake(()=>({ok:true,status:200,text:async()=>{throw Object.assign(Error('terminated'),{name});}}));
     await assert.rejects(c.http('GET','/java/build/log'),e=>e.code===code&&/could not reach the robot/.test(e.message));}
 });
+
+test('a stalled poll and send leave room for a fresh Driver Station heartbeat before the 2 s disconnect',async t=>{
+  const R=require('../ui/ftc/robocol.js'),W=await fresh(),sent=[];
+  let first=true;
+  fake((u,{body,signal})=>{
+    if(first){first=false;return reply(200);}
+    if(body.length){
+      const packets=Array.from(require('../ui/ftc/robot-wire.js').unframe(body)[0],p=>R.decode(p));
+      sent.push(...packets);
+      if(sent.length>1)return reply(200);
+    }
+    return new Promise((ok,no)=>signal.addEventListener('abort',()=>no(signal.reason)));
+  });
+  const link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());
+  link.send(R.encodeHeartbeat({seq:1}));
+  await wait(150);
+  link.send(R.encodeHeartbeat({seq:2}));
+  await wait(900);
+  assert.deepEqual(sent.map(p=>p.seq),[1,2]);
+});

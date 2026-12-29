@@ -197,6 +197,11 @@ ownTest('runDebug: a team op mode running is refused, and a robot without Torque
   await assert.rejects(own.runDebug(hub({ds:station({opModes:['TeamAuto','Torque_2026-12-14_Debug'],running:'TeamAuto'})})).ended,/“TeamAuto” is running on the robot\. Stop it first\./);
   await assert.rejects(own.runDebug(hub({ds:station({opModes:['TeamAuto']})})).ended,/has no Torque Debug op mode yet/);
 });
+ownTest('runDebug: a missing list does not ask Calibrate to reinstall Torque Debug',async()=>{
+  const own=await load(),h=hub({ds:station({list:false})});
+  await assert.rejects(own.runDebug(h,{timeout:30}).ended,/did not list its op modes/);
+  assert.deepEqual(h.ds.sentCmds,[]);
+});
 ownTest('runDebug: old-link and disconnected stop at once with that error',async()=>{
   const own=await load();
   for(const code of ['old-link','disconnected']){const h=hub({tcpError:code,ds:station({opModes:['Torque_2026-12-14_Debug']})}),began=Date.now();

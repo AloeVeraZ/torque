@@ -206,7 +206,8 @@ export function runDebug(c,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},lim
     if(ds?.connected()&&(began||ds.state.opModeState!=='stopped'&&isDebugOpMode({name:ds.state.activeOpMode})))ds.stopOpMode();};
   const ended=Wire.session(c,async({ds,until,sent})=>{dsNow=ds;
     const step=(test,ms,message)=>Promise.race([until(test,ms,message),done]);
-    await step(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});if(stopping){if(confirmStop)throw Error('Torque Debug stopped before the robot could confirm its state.');return done;}
+    // A list timeout is not evidence of a missing build. Only a received list can trigger reinstall.
+    await step(s=>s.opModes.length,timeout,'The robot did not list its op modes. Try connecting again.');if(stopping){if(confirmStop)throw Error('Torque Debug stopped before the robot could confirm its state.');return done;}
     const mode=(opMode?ds.state.opModes.find(m=>m.name===opMode):ds.state.opModes.find(isDebugOpMode))?.name;if(!mode)throw Error('The robot has no Torque Debug op mode yet. Put Torque Debug on the robot first.');
     if(ds.state.opModeState!=='stopped'&&ds.state.activeOpMode!==mode){if(!isDebugOpMode({name:ds.state.activeOpMode}))throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);
       ds.stopOpMode();await step(s=>s.opModeState==='stopped',5000,'The robot did not stop the Torque Debug it was running.');}

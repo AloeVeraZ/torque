@@ -118,12 +118,21 @@ function open(host){
     // 200 ms (ui/ftc/robocol.js), and its copies joined into one body were refused together.
     const take=()=>{let n=0,i=0;const all=waiting();while(i<all&&(!i||n+out[i].bytes.length+2<=POST_MAX))n+=out[i++].bytes.length+2;return join(out.splice(0,i).map(p=>frame(p.bytes)));};
     const rush=()=>{while(!closed&&waiting()){const body=take();fetch(at,{...local(host),method:'POST',body,keepalive:body.length<=KEEP_MAX}).catch(()=>{});}};
-    const post=async()=>{
+    const post=async(initial=false)=>{
       const body=take();
+      // The helper holds polls for 200 ms. If both requests hang for 3 s the RC drops the
+      // station after 2 s. Free a slot early for fresh traffic, only on empty polls and
+      // heartbeat-only batches. Never replay a timed-out packet or shorten a command.
+      let timeout=3000;
+      if(!initial){
+        let i=0;
+        while(i<body.length&&body[i+2]===1)i+=2+(body[i]<<8|body[i+1]);
+        if(i===body.length)timeout=600;
+      }
       // keepalive: a Driver Station STOP written as the tab closes still leaves. Only for a small body: Chrome refuses
       // keepalive bodies over 64 KB in flight together, and a large one would take a STOP's place.
       let r;if(body.length)carrying++;
-      try{r=await fetch(at,{...local(host),method:'POST',body,keepalive:body.length<=KEEP_MAX,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});}finally{if(body.length)carrying--;}
+      try{r=await fetch(at,{...local(host),method:'POST',body,keepalive:body.length<=KEEP_MAX,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(timeout)])});}finally{if(body.length)carrying--;}
       if(r.status===409)throw Object.assign(Error((await r.text().catch(()=>'')).trim()||'Another Driver Station is using Torque\'s Wi-Fi link on this robot.'),{code:'held'}); // the helper says why: the USB cable has the robot, or another station does
       if(!r.ok)throw r.status===404?Error(missing()):Object.assign(Error(unreachable(host)),{code:'lost'});
       for(const p of unframe(new Uint8Array(await r.arrayBuffer())))for(const fn of [...listeners])fn(p);
@@ -133,7 +142,7 @@ function open(host){
     // The browser's own words for a robot that did not answer; it says nothing a student can use.
     const silent=e=>['TypeError','TimeoutError'].includes(e?.name);
     // code 'lost': simply no answer, which web/station.js tells from a reason worth showing.
-    try{await post();}catch(e){free();if(!silent(e))throw e;const why=await blocked();throw why?Error(why):Object.assign(Error(unreachable(host)),{code:'lost'});}
+    try{await post(true);}catch(e){free();if(!silent(e))throw e;const why=await blocked();throw why?Error(why):Object.assign(Error(unreachable(host)),{code:'lost'});}
     rushes.add(rush);
     (async()=>{let fails=0,why;while(!closed){try{await post();fails=0;}catch(e){why=silent(e)?undefined:e?.message;if(closed||++fails>=3)break;await sleep(100);}}if(!closed)end(why);})();
     return {

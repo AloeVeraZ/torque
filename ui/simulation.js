@@ -3747,7 +3747,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(want&&!live){if(hubLive?.linking)text='Torque is putting its Wi-Fi link on this robot first. Torque Debug starts when that is done, in about a minute.';
       else if(failed&&!doing){text=sentence(calAutoText||debugAuto.hold);kind='bad';}
       else if(s.installing)text='Putting Torque Debug on the robot. The first build takes about a minute…';
-      else if(doing)text='Starting Torque Debug on the robot…';
+      else if(doing)text=liveDebug.ready()?'Starting the installed copy of Torque Debug…':'Checking the robot for Torque Debug…';
       else text='Waiting for the robot to be ready…';}
     setHidden(b,!text);b.classList.toggle('warn',kind==='warn');b.classList.toggle('bad',kind==='bad');const p=b.querySelector('[data-banner-text]');if(p.textContent!==text)p.textContent=text;
     setHidden(b.querySelector('[data-banner-retry]'),kind!=='bad');
