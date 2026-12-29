@@ -1088,6 +1088,13 @@ test('after a reload a single check that dropped still says so',async()=>{
     assert.match(h.box.innerHTML,/<p class="notice warn" role="alert" data-fca-said>Drive directions and IMU orientation stopped because the connection to the robot dropped\. Press Run again beside it to run it again\.<\/p>/);
   },{start:single('directions')});
 });
+test('a saved pulse with late telemetry names the missing readings when resumed',async()=>{
+  await cutAll('xy',async h=>{
+    h.state.rows.rows.xy.issue='Test pulse 5 of 6. Stopped: live readings from Torque Debug stopped.';
+    h.reload();
+    assert.match(h.box.innerHTML,/Run All stopped at Drive encoder speed and balance because live readings from Torque Debug did not arrive in time/);
+  });
+});
 test('a page closed in the middle of a check says it was interrupted',async()=>{
   await cutAll('xy',async h=>{
     const row=h.state.rows.rows.xy;row.issue='This check was interrupted before Torque saved a result. Reconnect and run it again.';h.reload();

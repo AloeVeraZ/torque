@@ -539,3 +539,24 @@ test('a stalled poll and send leave room for a fresh Driver Station heartbeat be
   await wait(900);
   assert.deepEqual(sent.map(p=>p.seq),[1,2]);
 });
+
+test('a stalled sensor read recovers inside the chassis deadline without splicing JSON or repeating a pulse',async t=>{
+  const W=await fresh(),encoder=new TextEncoder(),decoder=new TextDecoder(),commands=[];
+  let polls=0,received='';
+  fake((u,{body,signal})=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":5}');
+    if(body.length){commands.push(decoder.decode(body));return reply(200);}
+    switch(++polls){
+      case 1:return reply(200,encoder.encode('{"deck":"debug"}\n{"t":1'));
+      case 3:return reply(200,encoder.encode('999}\n{"t":42,"cp":{"done":true}}\n'));
+      default:return new Promise((ok,no)=>signal.addEventListener('abort',()=>no(signal.reason)));
+    }
+  });
+  const link=await W.open('192.168.43.1').tcp(20886);t.after(()=>link.close());
+  link.onData(bytes=>{received+=decoder.decode(bytes);});
+  await link.write(encoder.encode('A\t1\n'));
+  await wait(1250);
+  const lines=received.split('\n').flatMap(s=>{try{return [JSON.parse(s)];}catch{return [];}});
+  assert.deepEqual(lines,[{deck:'debug'},{t:42,cp:{done:true}}]);
+  assert.deepEqual(commands,['A\t1\n']);
+});

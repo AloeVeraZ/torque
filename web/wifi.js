@@ -168,12 +168,29 @@ function open(host){
       if(writing&&/(^|\n)X\n/.test(new TextDecoder().decode(all)))writing.catch(()=>{}).then(()=>send(new TextEncoder().encode('X\n')));};
     // Bytes before anyone listens (the manifest can ride the first answer) wait for the first listener.
     const hand=bytes=>{if(!bytes.length)return;if(!heard.size)early.push(bytes);else for(const fn of [...heard])fn(bytes);};
-    const post=async(body=new Uint8Array())=>{
+    let streaming=false,resync=false,partial=null;
+    const post=async(body=new Uint8Array(),timeout=3000)=>{
       // A write is keepalive: one still out when the page goes is not cut off before the X that follows it.
-      const r=await fetch(at,{...local(host),method:'POST',body,...(body.length?{keepalive:true}:{}),signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});
+      const r=await fetch(at,{...local(host),method:'POST',body,...(body.length?{keepalive:true}:{}),signal:AbortSignal.any([stop.signal,AbortSignal.timeout(timeout)])});
       if(r.status===410){end();throw Error('Torque Debug ended.');}
       if(!r.ok)throw Object.assign(Error((await r.text().catch(()=>'')).trim()),{status:r.status});
-      hand(new Uint8Array(await r.arrayBuffer()));
+      let bytes=new Uint8Array(await r.arrayBuffer());
+      if(bytes.length){
+        if(resync){
+          const nl=bytes.indexOf(10);
+          if(nl<0)return;
+          bytes=bytes.subarray(nl+1);resync=false;
+        }
+        // Keep unfinished lines here once the manifest has arrived, so
+        // a lost poll can discard a fragment before it reaches the parser.
+        if(!streaming&&!bytes.includes(10))return hand(bytes);
+        streaming=true;
+        if(partial)bytes=join([partial,bytes]);
+        const boundary=bytes.lastIndexOf(10)+1;
+        partial=boundary===bytes.length?null:bytes.slice(boundary);
+        if(partial?.length>1e6){partial=null;resync=true;}
+        hand(bytes.subarray(0,boundary));
+      }
     };
     let began=Date.now();
     try{await post();}
@@ -193,9 +210,20 @@ function open(host){
     // carries the heartbeat: the hub hears one about every 40 ms however slow that write is. Never while a STOP is out or waiting, so a
     // stalled STOP lets the hub go quiet and its watchdog stop the robot.
     const BEATS=/^(P\n)+$/,BEAT=Uint8Array.from([80,10]),beside=()=>!fast&&sending&&!stopping&&!out.some(hasX)?BEAT:undefined;
-    // One poll at a time, each at least 40 ms after the last began. A failure is tried again after 150, 300 and 600 ms, well inside
-    // the 3 s the helper holds a silent link; a fourth in a row, or 410, closes the link.
-    (async()=>{while(!closed){await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();try{await post(beside());fails=0;}catch{if(closed||++fails>=4)break;await sleep(150<<(fails-1));}}end();})();
+    // The helper holds a read for up to 200 ms. A single stalled 3 s
+    // read used to outlast calibration's 2 s deadline for a timed pulse.
+    // Once streaming, retry reads only. Never replay an actuator command.
+    // A lost chunk can split a JSON line. Discard both fragments instead
+    // of letting two partial sensor reports splice into a valid reading.
+    (async()=>{while(!closed){
+      await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();
+      try{await post(beside(),streaming?500:3000);fails=0;}
+      catch{
+        if(closed||++fails>=4)break;
+        if(streaming){partial=null;resync=true;}
+        await sleep(150<<(fails-1));
+      }
+    }end();})();
     // Writes don't wait for the poll: one out at a time, and bytes written meanwhile go together in the next, in order, in parts the
     // helper takes (MAX_DEBUG_BODY). A write that fails ends the link, as over USB: a lost stop is never left unsent while beats go on.
     // Heartbeats alone carry no command, so one that is lost counts as a poll that failed, and the next one goes. While the robot tunes

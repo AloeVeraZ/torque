@@ -1221,7 +1221,12 @@
       for(const [id,check] of Object.entries(FOR_PHASE)){const status={done:'completed',incomplete:'incomplete',skipped:'unavailable'}[rows[id]?.state];if(status&&!selected.includes(check))results[check]=status;}
       for(const [key,id] of Object.entries({still:'checks',straight:'moves',turn:'turn',wheelMap:'corners'}))if(results[FOR_PHASE[id]]&&rows[id].run?.[key])carry[key]=rows[id].run[key];
       return carry;}
-    const whyCut=id=>checkpoint.rows[id].issue?.startsWith(INTERRUPTED)?'it was interrupted':'the connection to the robot dropped';
+    const whyCut=id=>{
+      const issue=checkpoint.rows[id].issue||'';
+      if(issue.startsWith(INTERRUPTED))return 'it was interrupted';
+      if(issue.includes('live readings from Torque Debug stopped'))return 'live readings from Torque Debug did not arrive in time';
+      return 'the connection to the robot dropped';
+    };
     // Where the cut run stopped and the two ways on, first under the title.
     function droppedNotice(why){
       const plan=continuePlan();if(!plan)return '';
