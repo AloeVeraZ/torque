@@ -1237,6 +1237,7 @@ test('heading loss without a landed power leaves turn tuning incomplete and untu
   const {r}=await lostTurnHeading({recover:false,landed:false});
   assert.ok(r.ok,r.text);assert.equal(r.checkResults.turn,'incomplete');assert.equal(r.turn.best,null);
   assert.equal(r.turn.headingRecovered,false);assert.equal(r.evidence.heading.tuned,false);
+  assert.doesNotMatch(r.health.reasons.join(' '),/slide on this floor|a wheel drags/);
 });
 test('Stop while the Hub reports heading loss still cancels the run',async()=>{
   const {r,stops,saved}=await lostTurnHeading({recover:true,stop:true});

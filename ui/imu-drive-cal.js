@@ -1502,7 +1502,9 @@
       // A continued run whose directions swapped motors before the drop: that swap was verified then.
       const swappedBefore=!!o.carry&&!measureDirections&&names.some((n,i)=>n!==o.names[i]);
       const turnDeg=[...turns.cw,...turns.ccw].reduce((a,b)=>a+Math.abs(b),0)/(turns.cw.length+turns.ccw.length);
-      const score=CT.healthScore({motors:health.motors,straight,turnDeg,turn:turnRes?{ok:!!turnRes.best,worst:turnRes.best?.worst??turnRes.rounds?.at(-1)?.worst,tolerance:turnRes.tolerance}:null});
+      // No completed turn before a sensor outage gives no evidence of overshoot or wheel drag.
+      const ratedTurn=turnRes?.headingLost&&!turnRes.best?null:turnRes;
+      const score=CT.healthScore({motors:health.motors,straight,turnDeg,turn:ratedTurn?{ok:!!ratedTurn.best,worst:ratedTurn.best?.worst??ratedTurn.rounds?.at(-1)?.worst,tolerance:ratedTurn.tolerance}:null});
       const lateral=!wheelMap&&!measureDirections&&directionRecord.lateralCheck!=='left'?'right':'left';
       const measured={encoders:encoderEvidence,wheels:Object.fromEntries(SLOTS.map((s,i)=>[s.key,{name:names[i],driveSign:d.signs[i],movedBy:health.motors[names[i]].movedBy}])),
         heading:{axis:axisNow,still:still0,turns:{clockwise:turns.cw,counterClockwise:turns.ccw},...(checks.includes('turn')||turnRes?{tuned:!!turnRes?.best}:{})},
