@@ -770,7 +770,7 @@
   // Every odometry check passed and agreed: a device reading with no mismatch, a marked check within tolerance.
   const odometryAgreed=r=>!!r?.checks?.length&&r.checks.every(c=>c.kind?c.grade!=='mismatch':c.agrees===true);
   function odometryLines(result){
-    if(!result?.ok)return [];
+    if(!result?.checks?.length)return [];
     const report=result.checks.map(c=>{
       if(c.kind||c.automatic)return {changed:false,text:c.detail};
       const where=c.axis==='stationary'?'At rest':c.axis==='heading'?'Marked turn':`${c.axis==='forward'?'Forward axis':'Strafe axis'} (${c.direction<0?'negative':'positive'})`;
@@ -1023,9 +1023,11 @@
     // What Run All runs and the list shows: the checks that fit the sensors in the robot's configuration (IMU().applicableChecks).
     function fullPlan(){
       const ch=H().chassis?.('imu'),module=ch?.imuKind==='module',plan=module?null:H().diagnostics?.();
+      // A pod can occupy a drive encoder port. Use marked travel by hand in that case.
+      const handOdometry=ch?.driveEncoders===false&&plan?.localizer?.some(s=>s.id==='odo-travel');
       // A MotionModule's IMU is known only while its live readings come, so its rows stay and the start checks refuse without it.
       return {checks:IMU().applicableChecks(module?{driveEncoders:false}:ch||{}),
-        tests:plan?.tests?.filter(id=>testIds().includes(id))||[],odometry:[...plan?.devices||[],...plan?.localizer||[]].map(s=>s.id)};
+        handOdometry,tests:plan?.tests?.filter(id=>testIds().includes(id)&&!(handOdometry&&id==='odometry-line'))||[],odometry:[...plan?.devices||[],...plan?.localizer||[]].map(s=>s.id)};
     }
     // Chassis tuning comes in two parts: what the drive motors and the IMU alone can check (Run All), then, only when
     // Setup → Configure has an odometry sensor, the rows that read it (its own Run). The straight-line check runs in part two
@@ -1036,6 +1038,7 @@
     }
     // What each part's button runs. Part two drives the moves the odometry row needs and reads the sensor through them.
     function sectionPlan(second){const p=fullPlan(),two=secondIds(p),tests=p.tests.filter(t=>two.has('test:'+t)===second);
+      if(second&&p.handOdometry)return {checks:[],tests:[],odometry:p.odometry};
       if(!second)return {checks:p.checks,tests,odometry:two.size?[]:p.odometry};
       return {checks:['imu-still','motor-encoder','wheel-map','directions','sample-moves'].filter(c=>p.checks.includes(c)),tests,odometry:p.odometry};
     }
@@ -1047,13 +1050,13 @@
     const TURN_ADVICE='Check that the wheels turn freely and the floor does not let them slip, then run this check again.';
     // saving: the rows as they are stored, without the words a waiting Run All adds on screen.
     function phaseRows(saving=false){const base=TUNE()?.PHASES||[],failed=result&&!result.ok&&!running,single=!!lastOptions.single,L=single||restored?listOptions:lastOptions;
-      const plan=(running||result)&&!single?lastOptions:fullPlan();
+      const current=fullPlan(),plan=(running||result)&&!single?lastOptions:current;
       // Every row of both parts stays listed while either part runs.
-      const tests=[...new Set([...fullPlan().tests,...(plan.tests||[]),...(L.tests||[])])].filter(id=>testIds().includes(id)).map(t=>({id:'test:'+t,label:testTitle(t),test:t}));
+      const tests=[...new Set([...current.tests,...(plan.tests||[]),...(L.tests||[])])].filter(id=>testIds().includes(id)&&!(current.handOdometry&&id==='odometry-line')).map(t=>({id:'test:'+t,label:testTitle(t),test:t}));
       // Current Setup determines the sensor rows even if an older file contains other modules.
-      const sensors=!manual&&H().diagnostics?fullPlan().odometry:[...(plan.odometry||[]),...(L.odometry||[])],passive=sensors.some(passiveSensor),marked=sensors.some(id=>!passiveSensor(id));
-      const two=secondIds();
-      const fits=fullPlan().checks,P=[...base.slice(0,-1).filter(x=>!FOR_PHASE[x.id]||fits.includes(FOR_PHASE[x.id])),...(passive?[{id:'devices',label:'Installed sensor readings'}]:[]),
+      const sensors=!manual&&H().diagnostics?current.odometry:[...(plan.odometry||[]),...(L.odometry||[])],passive=sensors.some(passiveSensor),marked=sensors.some(id=>!passiveSensor(id));
+      const two=secondIds(current);
+      const fits=current.checks,P=[...base.slice(0,-1).filter(x=>!FOR_PHASE[x.id]||fits.includes(FOR_PHASE[x.id])),...(passive?[{id:'devices',label:'Installed sensor readings'}]:[]),
         ...(marked?[{id:'odometry',label:localizerLabel()}]:[]),...tests,...base.slice(-1)];
       // A held Run All tries only what does not move the robot; the other rows keep what they had.
       const inRun=x=>!single&&!lastOptions.held?!(lastOptions.all&&two.has(x.id)):!!(running||result)&&(FOR_PHASE[x.id]?!!lastOptions.checks?.includes(FOR_PHASE[x.id]):x.test?!!lastOptions.tests?.includes(x.test):
@@ -1155,9 +1158,13 @@
       let why='';
       const item=(x,i)=>{
         const turn=x.id==='turn'&&x.run?.turn;
-        const miss=x.state==='done'&&turn?.best&&/(?:missed|dropped twice) at (\d+)%/.exec(turn.issue)?.[1];
-        const warning=turn&&(turn.headingLost&&x.state==='incomplete'||miss>Math.round(turn.best?.power*100));
-        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):warning&&miss?`missed at ${miss}%, kept ${Math.round(turn.best.power*100)}%`:['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):x.state==='done'&&TUNE().higher(x)?TUNE().higherWords(TUNE().higher(x)):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().needsConnection,
+        const higher=x.state==='done'&&TUNE().higher(x);
+        const missedTurn=turn?.best&&/(?:missed at |dropped twice at |landed )(\d+)%/.exec(turn.issue)?.[1];
+        const miss=x.state==='done'&&(missedTurn||(!turn&&higher&&Math.round(higher.next*100)));
+        const kept=Math.round((turn?.best?.power||higher?.kept)*100);
+        const line=x.id==='test:odometry-line'&&x.state==='done'&&x.run?.tests?.find(t=>t.id==='odometry-line')?.readings;
+        const warning=turn?.headingLost&&x.state==='incomplete'||miss>kept||line?.fallback;
+        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):line?.fallback?`missed pass ${line.pairs.length}, kept pass ${line.bestPass}`:warning&&miss?`missed at ${miss}%, kept ${kept}%`:['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):higher?TUNE().higherWords(higher):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().needsConnection,
           saved=offline&&HISTORY().recheck(x.id,x),
           verb=saved?'Recheck saved readings':['todo','blocked'].includes(x.state)?'Run':'Run again';
         const reason=saved||running?'':unavailable||(['checks','devices','test:imu-still','test:imu-orientation'].includes(x.id)?readiness.hub:readiness.motion)||
@@ -1172,16 +1179,23 @@
       const first=rows.filter(r=>!r.second),second=rows.filter(r=>r.second),items=first.map(item).join(''),more=second.map(item).join('');
       const sensor=H().diagnostics?.()?.localizer?.[0]?.deviceTitle||'the odometry sensor';
       const part2=second.length?`<h3 data-fca-part="odometry">${second.some(r=>r.id==='devices')?'Odometry and other sensors':'Odometry'}</h3>
-        <p class="hint">Run odometry checks drives the robot through the moves above and compares them with what ${esc(sensor)} reads.</p>${runs.odometry||''}<ol class="cal-phase-list">${more}</ol>`:'';
+        <p class="hint">${fullPlan().handOdometry?'Move the robot by hand between the marks in all four directions and turn it around its center. Torque reads the tracking wheels with the motors off.':`Run odometry checks drives the robot through the moves above and compares them with what ${esc(sensor)} reads. Use Manual tuning → Check against marks to measure absolute distance.`}</p>${runs.odometry||''}<ol class="cal-phase-list">${more}</ol>`:'';
       return `<div data-fca-phases><h3 data-fca-part="drive">${second.length?'Drive motors and IMU':'Checks for this run'}</h3>${why&&!said.includes(why)?`<div class="notice warn cal-wait"><p>${esc(why)}</p></div>`:''}${runs.all||''}<ol class="cal-phase-list">${items}</ol>${part2}${(restored||result)&&!running?'<p class="hint" data-fca-detail-hint>Select a check to see its readings or troubleshoot a problem.</p>':''}</div>`;}
+    function diagnosticPrerequisites(tests){
+      if(tests.every(t=>['imu-still','motor-encoder'].includes(t)))return [];
+      const ch=H().chassis?.(mode())||{},names=SLOTS.map(s=>ch.guess?.[s.key]);
+      const directions=H().reusableChecks?.()?.directions;
+      // The fresh motor check still verifies that the saved directions match this robot.
+      return ['imu-still','motor-encoder',...(IMU().validReusableCheck('directions',directions,names,ch.encoderRoles)?[]:['directions'])];
+    }
     // One check again, with the checks it needs that have no saved result.
     function rerun(id){
       if(id.startsWith('test:')&&!testIds().includes(id.slice(5))){problem='This check runs from Guided drive, with the wheels on a stand.';paint();return;}
       const test=id.startsWith('test:')?id.slice(5):null;
-      const check=FOR_PHASE[id],options=test?{checks:['imu-still','motor-encoder'].includes(test)?[]:['imu-still','motor-encoder','directions'],tests:[test],reused:{directions:true}}:
+      const check=FOR_PHASE[id],options=test?{checks:diagnosticPrerequisites([test]),tests:[test],reused:{directions:true}}:
         check?{checks:[check],reused:{'motor-encoder':true,directions:true},withMissing:true,focus:id}:
         id==='devices'?{checks:[],odometry:fullPlan().odometry.filter(passiveSensor)}:
-        id==='odometry'?{checks:['imu-still','motor-encoder','wheel-map','directions','sample-moves'].filter(c=>fullPlan().checks.includes(c)),odometry:fullPlan().odometry.filter(k=>!passiveSensor(k))}:null;
+        id==='odometry'?{checks:sectionPlan(true).checks,odometry:fullPlan().odometry.filter(k=>!passiveSensor(k))}:null;
       if(!options||options.odometry&&!options.odometry.length)return;
       if(choice().needsConnection){
         const row=phaseRows().find(r=>r.id===id),review=HISTORY().recheck(id,row);
@@ -1228,7 +1242,7 @@
       // Cut in the floor checks: the settings were written before them, so nothing is carried into a run that would write them again.
       // A check run alone since then ('again') is made again beside them.
       if(at.startsWith('test:')&&checks.every(c=>rows[phaseOf(c)]?.dropped==='again'))
-        return {at,all:true,continued:true,checks:[...new Set([...(tests.every(t=>['imu-still','motor-encoder'].includes(t))?[]:['imu-still','motor-encoder','directions']),...checks])],tests,reused:{directions:true},...(checks.length?{withMissing:true}:{})};
+        return {at,all:true,continued:true,checks:[...new Set([...diagnosticPrerequisites(tests),...checks])],tests,reused:{directions:true},...(checks.length?{withMissing:true}:{})};
       // Without saved drive directions (the wiring changed), every check from the wheels on is made again.
       const names=SLOTS.map(s=>H().chassis?.(mode())?.guess?.[s.key]);
       if(!IMU().validReusableCheck('directions',H().reusableChecks?.()?.directions,names))checks=plan.checks.filter(c=>c!=='imu-still'||!finishedRow('checks'));
@@ -1598,7 +1612,7 @@
         saved:sim?'':rec?`Torque saved this robot’s settings${finite(Date.parse(rec.at))?` on ${day(Date.parse(rec.at))}`:''}. The TeleOp in Export already uses them. For your own code, press Save the values for your code beside this report and read them from TorqueCalibration.java.`:'Torque has not saved settings for this robot yet. Run All saves them once its driving checks pass.'}));}
 
     // floorTests: driving checks follow without another prompt, so this one asks for their 3 ft on every side.
-    function confirmFloorSpace(checkId,floorTests,turns,step){
+    function confirmFloorSpace(checkId,driveLine,turns,step){
       const movements={
         'motor-encoder':'Each motor runs in both directions. The chassis can move as the wheels turn.',
         'wheel-map':'The robot turns and slides to identify which motor drives each wheel.',
@@ -1610,7 +1624,7 @@
       const title=checkId==='observer'?'Verify wheel directions':IMU().CHECKS.find(c=>c.id===checkId)?.label||'Run All';
       const dialog=box.ownerDocument.createElement('dialog');
       dialog.dataset.fcaClearance='';dialog.setAttribute('aria-labelledby','fca-clearance-title');
-      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>${floorTests?'Put the robot on the floor with at least 1.5 ft clear on every side. It turns on the spot and drives a few inches each way.':'Put the robot on the floor with at least 1.5 ft clear on every side. It turns on the spot and drives a few inches each way.'}</p>
+      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>Put the robot on the floor with at least 1.5 ft clear on every side. It turns on the spot and drives a few inches each way.${driveLine?' The straight-line check makes three short round trips at up to 25% power. It adjusts wheel power and travel using the drive encoders and IMU.':''}</p>
         <p>${esc(movements[checkId]||'The robot will turn, drive, and slide during tuning.')} Motor power can reach 100%. Keep everyone clear and stay beside Stop.</p>
         ${turns?`<p>${step?'':'Torque keeps the turn tuning’s progress in a file on the robot and removes it once the result is saved. '}If the connection drops during turn tuning, the robot starts turning again by itself when it comes back, so stay clear until the run ends.</p>`:''}
         <form method="dialog" class="button-row"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="primary" value="run">Space is clear · start</button></form>`;
@@ -1699,7 +1713,7 @@
       {const send=link.send;link.send=line=>{const sent=send(line);show({send:line});return sent;};}
       if(imuOnly&&powered&&pick.kind==='robot'&&box.ownerDocument){
         const only=options.continued?null:guided()?'observer':options.checks?.length===1?options.checks[0]:tests.length&&!options.all?'directions':null;
-        if(!await confirmFloorSpace(only,tests.some(id=>!['imu-still','motor-encoder'].includes(id)),keepsTurn&&selected.checks.includes('turn'),options.step))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
+        if(!await confirmFloorSpace(only,tests.includes('odometry-line')&&H().diagnostics?.()?.driveLine,keepsTurn&&selected.checks.includes('turn'),options.step))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
         floorCleared=true;
         if(!shown||!sameTarget()||!link.running()||choice().kind!=='robot'||H().tunerActive?.()||H().checkReadiness?.()?.motion)
           return refuse('The robot connection or setup changed. Check it and start again.');
@@ -2082,6 +2096,8 @@
             phaseStates.odometry='skipped';
             phaseIssues.odometry='Connect the robot to measure its position sensor. Simulation cannot verify wiring.';
           }else if(!reading?.ok){
+            // Show each rejected pass without treating its settings as a calibration.
+            if(reading?.checks?.length)out.odometry={...reading,candidate:null,checks:[...(optionalResult?.checks||[]),...reading.checks]};
             phaseStates.odometry='failed';
             phaseIssues.odometry=reading?.text||'Odometry readings were unavailable. Check the sensor and its cable in Setup → Configure.';
           }else{
@@ -2089,13 +2105,13 @@
             optionalResult=out.odometry={...reading,checks:[...(optionalResult?.checks||[]),...reading.checks]};
             if(reading.candidate)out.applyOdometry=!deviceProblems.length&&odometryAgreed(optionalResult);
           }
-          await saveRow('odometry',phaseStates.odometry||'done',{odometry:reading},phaseIssues.odometry);
+          await saveRow('odometry',phaseStates.odometry||'done',{odometry:reading&&!reading.ok?{...reading,candidate:null}:reading},phaseIssues.odometry);
         }
         if(!autoOdo&&(out.ok||independentOnly)&&!out.stopped&&marked.length&&current()){
           enterPhase('odometry');H().runView?.({phase:'odometry'});
           const phases=box.querySelector('[data-fca-phases]');if(phases)phases.outerHTML=phaseList();
           saying('Checking odometry against the floor marks.');
-          const pulse=independentOnly?undefined:odometryPulse(out);
+          const pulse=independentOnly||ch.driveEncoders===false?undefined:odometryPulse(out);
           const reference=source==='control-hub'&&pulse?H().verifiedDriveReference?.():null;
           const poweredReference=odometryPulsePlan(reference,wheelEvidence(out),wheelEvidence(null));
           const passiveReadings=optionalResult?.checks||[];

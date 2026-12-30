@@ -594,7 +594,7 @@
         log.push({kicked:Math.round(kick)});await calm();}}}
     // After a stop for turning too fast: the reading that stopped it can still be the latest one, so the heading starts again after it.
     async function calm(){await clock.wait(LIMITS.rateS*1000);trace=[];await settle(LIMITS.settleS*2);}
-    async function pulseOnce(pattern,seconds,power,{climb=false,trace:keep=false}={}){await freshReadings();const y0=look();if(y0===null)throw end(why(null,0)||'The IMU gives no reading.');
+    async function pulseOnce(pattern,seconds,power,{climb=false,trace:keep=false,line:hold,retryDisconnect=true}={}){await freshReadings();const y0=look();if(y0===null)throw end(why(null,0)||'The IMU gives no reading.');
       let s0=now();const first=s0,initial=link.values?.()||{},tr=[],commanded=powersOf(pattern,power);
       let e0=encOf(initial),e1,stopped=null,moved=null,cutRan=0;
       const top=Math.max(...commanded.map(Math.abs)),amps=names.map(()=>[]),idle=[],current={};
@@ -626,7 +626,8 @@
           if([target,...names].some(n=>/[\t\r\n]/.test(n)))throw end('Check the motor and heading sensor names in Setup → Configure.');
           for(let tries=1;;tries++){
             hubPulse=null;
-            const line=['A',++pulseId,Math.round(seconds*1000),target,...names.flatMap((n,i)=>[n,powerOf[i]])].join('\t');
+            const steering=hold?['line',hold.axis,hold.sign,hold.error,hold.goal,...hold.scales]:[];
+            const line=['A',++pulseId,Math.round(seconds*1000),target,...names.flatMap((n,i)=>[n,powerOf[i]]),...steering].join('\t');
             if(await link.send(line)===false)throw end('Stopped: Torque Debug did not receive the pulse.');
             while(!hubPulse?.done){look(LIMITS.replyS);const w=why(s0,seconds,LIMITS.replyS);if(w)throw end(w);
               if(single<0&&hubPulse)readPowered();
@@ -638,7 +639,7 @@
             // already drove comes off this pulse's allowance, so the tries together never drive past the clear area. A motor
             // cut by its current limit, a Stop or a lost link is never retried.
             const used=now()-s0,left=o.general?seconds-used:seconds;
-            if(!cut&&hubPulse.problem==='Torque Debug disconnected.'&&tries<LIMITS.pulseTries&&!stopPressed&&link.running?.()&&left>=.02){
+            if(retryDisconnect&&!cut&&hubPulse.problem==='Torque Debug disconnected.'&&tries<LIMITS.pulseTries&&!stopPressed&&link.running?.()&&left>=.02){
               sendStop();await clock.wait(250);await freshReadings();
               look();const w=why(null,0);if(w)throw end(w);armed=true;
               // How long the cut pulse drove (the hub's last sample, else the time it took), so the return pulse brings it all back.
@@ -651,6 +652,12 @@
             throw end(cut?cutReason(cut):`Stopped: ${hubPulse.problem}`);
           }
           if(!Array.isArray(hubPulse.samples)||hubPulse.samples.length<2)throw end('Stopped: no samples came back from the chassis pulse.');
+          if(hold){
+            const report=hubPulse.line,duration=hubPulse.samples.at(-1)?.[0];
+            if(![report?.distance,report?.turn,report?.correction,duration].every(finite)||typeof report.reached!=='boolean'||
+              duration<=0||duration>seconds+LIMITS.capS||report.correction<0||report.correction>.251)
+              throw end('Stopped: the Hub did not confirm the straight-line correction.');
+          }
           const positions=row=>names.map((_,i)=>finite(row?.[i+1])?row[i+1]:NaN);
           e0=positions(hubPulse.samples[0]);e1=positions(hubPulse.samples.at(-1));
           const c=hubPulse.current;
@@ -679,7 +686,7 @@
       }
       const powered=launchSamples||[];launchSamples=null;
       if(stopped)throw end(stopped);
-      const ran=o.boundedPulse?seconds+cutRan:now()-s0;
+      const ran=hold?hubPulse.samples.at(-1)[0]:o.boundedPulse?seconds+cutRan:now()-s0;
       await settle(settleFor(top));const y1=look(),took=now()-first;if(y1===null)throw end('The IMU stopped giving readings.');
       if(climb)moved=movedBy(pattern,y0,e0,e1)||moved;
       if(single>=0){
@@ -688,6 +695,7 @@
         current[names[single]]={...measured,idle,during,idleAmps:median(idle),samples:during.length};
       }
       const r={jolt:joltSince(first),dYaw:corrected(y1-y0,took,o.still||still),seconds:took,ran,moved,e0,e1,...(keep?{trace:tr}:{}),current,amps:Object.fromEntries(names.map((n,i)=>[n,median(amps[i])]))};
+      if(hold)r.line={...hubPulse.line};
       r.accelDirection=launchDirection(rest,powered,ran,r.dYaw);r.accelVector=launchVector(rest,powered,ran,r.dYaw);
       r.hasAccelMount=rest.length>0&&rest.every(s=>finite(s.forward)&&finite(s.right)&&finite(s.up));
       r.turnSign=absoluteTurnSign(rest);
@@ -856,7 +864,7 @@
           // Turned by it, the robot is turned back first, so the way back runs along the way it came.
           if(hit)await trim(turners);
           if(!finite(m.speed)||hit)return false;
-          rows[i]={power,speed:inch(m.speed),accel:inch(m.accel),ticks:Math.round(m.speed)};each[i]=m.each;return true;},{misses:powers.length});
+          rows[i]={power,speed:inch(m.speed),accel:inch(m.accel),ticks:Math.round(m.speed)};each[i]=m.each;return true;},{misses:powers.length,keepVerified:true});
         await goTo(0,powers[0],pace*powers[0]*LIMITS.xyS*.1);
         out[id]=rows.filter((_,i)=>walk.good[i]);
         if(id==='forward'&&walk.kept>=0)out.speeds=Object.fromEntries(names.map((n,i)=>[n,each[walk.kept][i]]));
@@ -1295,7 +1303,11 @@
           const F=wheelMap.wheels.map(w=>w.forward),same=F.every((f,i)=>f===d.forward[i]),opposite=F.every((f,i)=>f===-d.forward[i]);
           if(!(same||opposite)||opposite!==wheelMap.imuFlipped)return measuredFault('The drive directions do not agree with where Torque found each motor. Check that nothing slipped, then repeat the wheel check.',[],{retryPhase:'corners'});
           if(opposite){flip=true;d=flipped(d);}
-          await move('forward','Drive forward',d.forward);await move('reverse','Drive backward',d.reverse);await trim(turners2);
+          // The mapped directions already agree. Sample moves takes this same pair at P and T,
+          // with odometry watching, and verifies the translation. A standalone run still needs it here.
+          if(!checks.includes('sample-moves')){
+            await move('forward','Drive forward',d.forward);await move('reverse','Drive backward',d.reverse);await trim(turners2);
+          }
         }else{
           async function directionPair(pattern,moveId,want){
             const sensed=sweptDirection(pattern,'go');
@@ -1370,6 +1382,8 @@
         }
         probing=null;
       }else{
+        // A recheck can invalidate the saved directions after the motors have passed. Keep their result.
+        activeCheck='directions';
         if(directionRecord.axis!==axisNow){o.clearReusableCheck?.('directions');return fail('The measured heading axis changed. Run the direction check again.');}
         if(o.stillReusable&&!o.stillReusable('directions'))return fail('The saved drive directions changed. Run the direction check again.');
         if(wheelMap&&directionRecord.names.some((n,i)=>n!==names[i])){o.clearReusableCheck?.('directions');return fail('The saved drive directions have the motors on other wheels than Torque just found. Run Drive directions and IMU orientation again.');}
@@ -1538,16 +1552,28 @@
         return {ok:false,stopped,needsObserver:!!e.needsObserver,text:`${e.message} Chassis settings were kept.`,lastAction:phase,log,...progress,...scope};
       }throw e;}
       finally{off?.();sendStop();}}
-    async function sample(pattern,seconds,power){t0=now();poweredRun=true;const off=o.listen?.(frame);
+    async function sample(pattern,seconds,power,line){t0=now();poweredRun=true;const off=o.listen?.(frame);
       try{
-        if(!(o.boundedPulse||o.sim)||!o.listen||names.length!==4||!Array.isArray(pattern)||pattern.length!==4||!pattern.every(p=>[-1,0,1].includes(p))||
-          !finite(seconds)||seconds<.02||seconds>.5||!finite(power)||power<=0||power>LIMITS.maxPower)throw end('The chassis pulse settings are invalid.');
+        const limit=(line||Array.isArray(power)) ? .25 : LIMITS.maxPower;
+        const validPower=n=>finite(n)&&n>0&&n<=limit;
+        if(!(o.boundedPulse||o.sim)||!o.listen||names.length!==4||!Array.isArray(pattern)||pattern.length!==4||!Array.from(pattern).every(p=>[-1,0,1].includes(p))||
+          !finite(seconds)||seconds<.02||seconds>.5||!(Array.isArray(power)?power.length===4&&Array.from(power).every(validPower):validPower(power)))
+          throw end('The chassis pulse settings are invalid.');
+        if(line&&(!o.boundedPulse||o.chassisPulseLine!==true||o.imuKind==='pinpoint'||!['X','Y','Z'].includes(line.axis)||
+          ![1,-1].includes(line.sign)||!finite(line.error)||Math.abs(line.error)>15||!finite(line.goal)||Math.abs(line.goal)<.1||Math.abs(line.goal)>18||
+          pattern.includes(0)||!Array.isArray(line.scales)||line.scales.length!==4||!Array.from(line.scales).every(n=>finite(n)&&Math.abs(n)>=1e-6&&Math.abs(n)<=1)))
+          throw end('The straight-line pulse settings are invalid.');
         // It may still rock from the move before this one, so a heading that is not steady yet is read again before the check fails.
         let problem='';
         for(let tries=0;tries<3;tries++){still=await readStill();problem=o.tune?.imuProblem?.(still)||(!finite(still.sd)||still.sd>LIMITS.noisyDeg||Math.abs(still.rate)>2?'Keep the robot still until it has a steady heading reading.':'');if(!problem)break;}
         if(problem)throw end(problem);
         start=look();startT=now();
-        return {ok:true,...await pulse(pattern,seconds,power,{trace:true})};
+        // Replaying a line after a fault could start it from a different position. On older
+        // helpers the four trimmed powers identify the same move without a line command.
+        const result=line||Array.isArray(power)?
+          await pulseOnce(pattern,seconds,power,{trace:true,line,retryDisconnect:false}):
+          await pulse(pattern,seconds,power,{trace:true});
+        return {ok:true,...result};
       }catch(e){if(e?.end)return {ok:false,stopped:canceled(),text:e.message};throw e;}
       finally{off?.();sendStop();}}
     return {go:()=>o.general?runGeneral():go(),sample,stop,state:()=>({phase,armed,log,yaw:yawNow,start})};}

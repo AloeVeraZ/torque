@@ -123,6 +123,9 @@ test('a kick in the middle of turn tuning is no miss: the turns are made again, 
     const [plain,...hit]=run('tune:1::0.8',...[...Array(40)].map((_,i)=>'tune:1::0.8:'+kicks(i))),want=T.turnResultOf(plain);
     assert.equal(want.best?.power,1,plain);assert.equal(want.best.slow,undefined,'every wheel turned');
     const same=hit.map(T.turnResultOf).filter(r=>r?.best?.power===1).length;assert.ok(same>=34,`kicked 8 times, ${same} of 40 runs keep the same power`);
+    // This simulator counts one tick per degree. Each accepted turn covers 90° between endpoints within 2°.
+    for(const row of hit.filter(line=>line.startsWith('{')).flatMap(line=>JSON.parse(line).rounds).filter(r=>r.ok)){
+      assert.ok(Math.abs(row.wheels.lf/row.turns-90)<5,`discarded turns changed wheel travel: ${row.wheels.lf} ticks for ${row.turns} turns`);}
     const lame=T.turnResultOf(run('tune:1:lame:0.8')[0]);assert.deepEqual(lame.best.slow,['rb']);
     const CT=require('../ui/chassis-tune.js');assert.equal(CT.slowWords(lame),`passed at ${Math.round(lame.best.power*100)}%, but rb hardly turned`);assert.equal(CT.slowWords(want),'');}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -199,6 +202,23 @@ test('a heading that comes late stops the wheels and tries that power again; a p
     assert.ok(late.rounds.length>plain.rounds.length,'one more try than without the late reading: '+plain.rounds.length+' vs '+late.rounds.length);
     assert.equal(out[2],'none ended','a page gone quiet ends it as ended (the page tunes again after that), not as the heading sensor: '+out[2]);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('a higher turn power that misses twice keeps the heading timing from the successful lower recheck',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    // Stall only at 85% and simulate slow reads there. Capture the actual timing as each 80% check finishes.
+    const sim=SIM.replace('boolean glitch, flip;', 'boolean glitch, flip; TorqueDebugTurn job; double keptMs;')
+      .replace('public double heading() { ', 'public double heading() { if (job.powerAt == .85) job.readMs = 20; ')
+      .replace('public void power(double turn) { ', 'public void power(double turn) { if (job.powerAt == .85) turn = 0; ')
+      .replace('public void setUp()', 'public void keep(String frame) { if (job.powerAt == .85 && !job.state.equals("done")) keptMs = job.readMs; } public void setUp()')
+      .replace('u.run(); System.out.println', 's.job = u; u.automatic = true; u.run(); System.out.println(s.keptMs); System.out.println');
+    fs.writeFileSync(path.join(dir,'Sim.java'),sim);compile(dir,['Sim.java']);
+    const [ms,line]=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','tune:1::0.8'],{encoding:'utf8',timeout:30000}).trim().split(/\r?\n/);
+    const result=JSON.parse(line);
+    assert.equal(result.kept,.8);assert.match(result.issue,/missed at 85% twice/);
+    assert.ok(result.rounds.some(r=>r.power===.8&&r.ok&&r.try==='checked again'));
+    assert.ok(Math.abs(result.readMs-Number(ms))<=.005,`saved ${result.readMs} ms vs rechecked ${ms} ms`);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('an automatic turn with a lost heading keeps only a measured lower pass and never powers up again',t=>{
   const dir=javaDir(t);if(!dir)return;
@@ -463,15 +483,20 @@ public class Pulse {
     float[] q = {1, 0, 0, 0};
     d.i2c.add((IMU) Proxy.newProxyInstance(IMU.class.getClassLoader(), new Class<?>[]{IMU.class},
       (proxy, method, params) -> new Quaternion(q[0], q[1], q[2], q[3], System.nanoTime() - age[0])));
-    int[] reads = new int[4];
+    DcMotorEx.ZeroPowerBehavior[] zero = new DcMotorEx.ZeroPowerBehavior[4];
+    Arrays.fill(zero, DcMotorEx.ZeroPowerBehavior.FLOAT);
+    zero[3] = DcMotorEx.ZeroPowerBehavior.BRAKE;
+    int[] reads = new int[4], ticks = new int[4];
     double[] amps = new double[4];
     for (String n : Arrays.asList("lf", "rf", "lb", "rb")) {
       int port = d.motorNames.size();
       d.motorNames.add(n);
       d.motors.add((DcMotorEx) Proxy.newProxyInstance(DcMotorEx.class.getClassLoader(), new Class<?>[]{DcMotorEx.class},
         (proxy, method, params) -> {
+          if (method.getName().equals("getZeroPowerBehavior")) return zero[port];
+          if (method.getName().equals("setZeroPowerBehavior")) { zero[port] = (DcMotorEx.ZeroPowerBehavior)params[0]; return null; }
           if (method.getName().equals("getCurrent")) { reads[port]++; return amps[port]; }
-          if (method.getName().equals("getCurrentPosition")) return 0;
+          if (method.getName().equals("getCurrentPosition")) return ticks[port];
           return null;
         }));
     }
@@ -565,10 +590,76 @@ public class Pulse {
     d.runChassisPulse(now);
     age[0] = 1_000_000_000; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
     require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("responding"), "stale sensor cuts power");
+
+    // A line pulse uses raw encoder polarities, not the sides the motors are on.
+    age[0] = 0; d.heard = now = TorqueDebug.nowMs();
+    String line = "A\\t14\\t500\\timu:imu\\tlf\\t-.25\\trf\\t.25\\tlb\\t-.25\\trb\\t.25" +
+        "\\tline\\tZ\\t1\\t0\\t4\\t-.01\\t.02\\t-.01\\t.02";
+    for (String bad : Arrays.asList(line.replace("Z", "Yz"), line.replace("Z\\t1", "Z\\t0"),
+          line.replace("Z\\t1\\t0", "Z\\t1\\t16"), line.replace(".25", ".26"), line.replace("500", "501"),
+          line.replace("line", "wrong"), line.replace(".02", "0"), line.replace(".02", "NaN"), line.replace(".02", "Infinity"),
+          line.replace("0\\t4", "0\\t19"), line.replace("0\\t4", "0\\t0"), line + "\\texcess", line.substring(0, line.lastIndexOf('\\t')))) {
+      d.apply(bad, d.client); d.runChassisPulse(now);
+      require(d.chassisPulse.done && !d.chassisPulse.problem.isEmpty() && Arrays.equals(d.motorPower, new double[4]), "bad line ran: " + bad);
+    }
+    for (int sign : new int[]{1, -1}) {
+      String command = sign == 1 ? line : "A\\t15\\t500\\timu:imu\\tlf\\t.25\\trf\\t-.25\\tlb\\t.25\\trb\\t-.25" +
+          "\\tline\\tZ\\t1\\t0\\t-4\\t-.01\\t.02\\t-.01\\t.02";
+      Arrays.fill(ticks, Integer.MIN_VALUE + 1); // At least one counter wraps.
+      turn(q, 179, 2);
+      d.apply(command, d.client); d.runChassisPulse(now);
+      for (DcMotorEx.ZeroPowerBehavior z : zero) require(z == DcMotorEx.ZeroPowerBehavior.BRAKE, "brake during line");
+      require(d.motorPower[0] == -.25 * sign && d.motorPower[1] == .25 * sign, "line starts straight");
+      for (int i = 0; i < 4; i++) ticks[i] += (i%2 == 0 ? -100 : 50) * sign;
+      turn(q, -177, 2); d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+      TorqueChassisLine control = d.chassisPulse.line;
+      require(!d.chassisPulse.done && Math.abs(control.turn - 4) < .001 && control.distance == sign, "signed angle or travel");
+      require((Math.abs(d.motorPower[0]) - Math.abs(d.motorPower[1])) * sign > 0, "right correction changes sides in reverse");
+      for (int i = 0; i < 4; i++) {
+        require(Math.abs(d.motorPower[i]) <= .25 && d.motorPower[i] * control.base[i] > 0, "steering limits");
+        ticks[i] += (i%2 == 0 ? -250 : 125) * sign;
+      }
+      turn(q, 179, 2); d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+      require(!d.chassisPulse.done && Math.abs(d.motorPower[1]) < .25, "decelerate before target");
+      for (int i = 0; i < 4; i++) ticks[i] += (i%2 == 0 ? -50 : 25) * sign;
+      d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+      require(d.chassisPulse.done && d.chassisPulse.problem.isEmpty() && control.reached && control.distance == 4 * sign &&
+          Arrays.equals(d.motorPower, new double[4]), "stop at signed distance before deadline");
+      d.restoreLineBrakes(false);
+      require(zero[0] == DcMotorEx.ZeroPowerBehavior.BRAKE, "brake while coasting");
+      d.chassisPulse.finishedAt -= 310_000_000L;
+      d.restoreLineBrakes(false);
+      require(zero[0] == DcMotorEx.ZeroPowerBehavior.FLOAT && zero[3] == DcMotorEx.ZeroPowerBehavior.BRAKE, "restore per motor");
+      System.out.println(d.chassisPulse.json());
+    }
+    turn(q, 0, 0);
+    d.apply(line.replace("Z\\t1\\t0", "X\\t-1\\t3"), d.client); d.runChassisPulse(now);
+    require(Math.abs(d.motorPower[0]) < d.motorPower[1], "positive initial error requests left correction");
+    turn(q, -3, 0); d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    require(Math.abs(d.motorPower[0] + d.motorPower[1]) < .0001, "upside down X axis corrected");
+    ticks[0] -= 60; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    require(Math.abs(d.motorPower[0]) < Math.abs(d.motorPower[2]), "slow the faster encoder on the same side");
+    turn(q, 24, 0); d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    require(d.chassisPulse.problem.contains("Heading") && Arrays.equals(d.motorPower, new double[4]), "excess deviation ends the line");
+    turn(q, 0, 2);
+    d.apply(line, d.client); d.runChassisPulse(now);
+    ticks[0] -= 220; ticks[1] += 110; ticks[2] -= 220;
+    d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    require(d.chassisPulse.problem.contains("encoder") && Arrays.equals(d.motorPower, new double[4]), "a stuck drive encoder ends the line");
+    d.apply(line, d.client); d.runChassisPulse(now);
+    d.chassisPulse.start -= 600_000_000; d.runChassisPulse(now);
+    require(d.chassisPulse.done && !d.chassisPulse.line.reached && Arrays.equals(d.motorPower, new double[4]), "deadline with no travel");
+    d.apply(line, d.client); d.runChassisPulse(now);
+    age[0] = 1_000_000_000; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    require(d.chassisPulse.problem.contains("responding") && Arrays.equals(d.motorPower, new double[4]), "stale IMU ends the line");
+    d.restoreLineBrakes(true);
+    require(zero[1] == DcMotorEx.ZeroPowerBehavior.FLOAT, "restore even on an interrupted line");
   }
 }`);
     compile(dir,['Pulse.java']);
-    execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Pulse'],{stdio:'pipe'});
+    const lines=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Pulse'],{encoding:'utf8'}).trim().split(/\r?\n/).map(JSON.parse);
+    assert.deepEqual(lines.map(p=>p.line.distance),[4,-4]);
+    for(const p of lines)assert.ok(p.done&&p.line.reached&&p.line.correction>0&&p.samples.length===4&&p.samples.at(-1)[0]<.5);
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -789,6 +880,7 @@ public class Hub {
 }`);
     compile(dir,['Hub.java']);
     const lines=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Hub'],{encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
+    assert.ok(lines.every(l=>JSON.parse(l).chassisPulseLine===true),'the Hub advertises steering during straight-line pulses');
     assert.deepEqual(lines.map(l=>JSON.parse(l).railPorts),[[],['2:5']],'the first line names the port that gets the pulse, and none without an analog input');
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

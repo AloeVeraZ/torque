@@ -460,6 +460,25 @@ test('sensor-first wheel mapping resolves swapped wheels, and a confirmed move o
     assert.deepEqual(r.evidence.translation.sources,{forward:known?'accelerometer':'driver',left:'accelerometer'});
   }
 });
+test('mapped wheels drive the forward and reverse pair once, with the odometry observer on sample moves',async()=>{
+  const mount={a:'up',b:'backward'};
+  for(const sampleMoves of [true,false]){
+    const moves=[],observed=[],checks=['motor-encoder','wheel-map','directions'];
+    if(sampleMoves)checks.push('sample-moves');
+    const s=setup({swap:['frontLeft','backRight'],reverse:['backLeft']},{imu:{mount},rollFree:true,sensing:{mount},more:{
+      checks,automaticOnly:true,onMove:id=>moves.push(id),
+      observeMotion:id=>(pulse,names)=>{assert.ok(pulse.ran>0);assert.deepEqual(names.map(n=>s.truth.slots[n]),KEYS);observed.push(id);}
+    }});
+    const r=await s.run.go();assert.ok(r.ok,r.text);
+    const expected=sampleMoves?['forward','reverse','left','right']:['forward','reverse'];
+    assert.deepEqual(moves.filter(id=>expected.includes(id)),expected);
+    assert.deepEqual(observed,['cw','ccw','cw','ccw',...(sampleMoves?expected:[])]);
+    assert.deepEqual(r.straight.map(m=>m.id),sampleMoves?expected:[]);
+    assert.equal(r.checkResults.directions,'completed');
+    assert.ok(NAMES.every(n=>Number.isFinite(r.enc[n])&&Math.abs(r.enc[n])>0));
+    assert.deepEqual(r.signs,s.truth.signs);
+  }
+});
 test('the normal tuning run finds a swapped pair from the measured slide directions',async()=>{
   const mount={a:'up',b:'backward'};
   for(const known of [true,false]){
@@ -812,6 +831,22 @@ test('later chassis checks use the robot’s measured motors and confirmed direc
   assert.equal(updated.checkResults.directions,'reused');
   assert.deepEqual(motorAgain.asked,[]);
 
+  // The prerequisite run for a floor diagnostic still checks the motors with live current.
+  // A fresh measurement that invalidates the saved mapping must end before the floor test.
+  for(const valid of [true,false]){
+    let refreshed=false;
+    const preflight=setup(faults,{more:{checks:['imu-still','motor-encoder'],reused:{directions:saved.directions},
+      saveReusableCheck:id=>{assert.equal(id,'motor-encoder');refreshed=true;},
+      stillReusable:id=>{assert.equal(id,'directions');assert.ok(refreshed);return valid;}}});
+    const ready=await preflight.run.go();
+    assert.equal(ready.ok,valid,ready.text);assert.ok(refreshed);
+    assert.equal(ready.checkResults['motor-encoder'],'completed');
+    assert.ok(!preflight.phases.includes('hub'));
+    assert.ok(!preflight.said.some(line=>/of 16/.test(line)));
+    if(valid){assert.equal(ready.checkResults.directions,'reused');assert.deepEqual(ready.roles,mapped.roles);}
+    else{assert.equal(ready.checkResults.directions,'failed');assert.match(ready.text,/saved drive directions changed/);}
+  }
+
   const failed=setup(faults,{more:{checks:['turn'],reused:saved,
     motorsOn:async()=>({ok:false,text:'A drive motor draws no current.',off:['lf']}),
     clearReusableCheck:id=>assert.equal(id,'motor-encoder'),
@@ -893,6 +928,23 @@ test('on the simulated robot a page too busy to step it on time never stops a pu
   const r=await run.sample([1,1,1,1],.3,.25);
   assert.ok(r.ok,r.text);
 });
+test('a watchdog cut during a trimmed line on an older Hub never replays the pulse',async()=>{
+  const sent=[],values={'i:imu:yaw':0};
+  let time=0,listener,cp;
+  const link={running:()=>true,values:()=>values,send(command){
+    sent.push(command);
+    if(command.startsWith('A\t'))cp={id:+command.split('\t')[1],done:true,problem:'Torque Debug disconnected.',
+      samples:[[0,0,0,0,0],[.02,5,5,5,5]]};
+    return true;
+  }};
+  const clock={now:()=>time,wait:async ms=>{time+=ms/1000;listener({t:time*1000,cp},values);}};
+  const run=I.createRun({general:true,boundedPulse:true,link,clock,names:NAMES,imuName:'imu',imuKind:'hub',
+    yaw:I.yawReader('hub','imu'),listen:fn=>{listener=fn;return ()=>{listener=null;};}});
+  const result=await run.sample([1,1,1,1],.3,[.2,.21,.22,.23]);
+  assert.equal(result.ok,false);assert.match(result.text,/Torque Debug disconnected/);
+  assert.equal(sent.filter(c=>c.startsWith('A\t')).length,1);
+  assert.equal(sent.at(-1),'X');assert.equal(listener,null);
+});
 test('a pulse waits for a robot still rocking from the move before it, and one that never settles gets no power',async()=>{
   // On the real robot (2026-12-23) Drive power response failed twice at 40% this way with nobody touching it.
   for(const [settles,sent] of [[1.5,true],[1e9,false]]){
@@ -923,16 +975,23 @@ async function speeds(script){const tries=[];let s=null;
   s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder','directions','encoder-speed'],tune:{...CT,motionOf:(...a)=>{const line=s.said.findLast(x=>/to measure its speed|again first\.$/.test(x)),[,move,at]=line.match(/^(.*) at (\d+)% to/)||line.match(/^(.*) missed at \d+%\. Checking (\d+)%/),key=`${move} ${at}`;tries.push(key);
     const l=script[key]||[true];return (l.length>1?l.shift():l[0])?CT.motionOf(...a):{speed:NaN,accel:NaN,each:[]};}}}});
   const r=await s.run.go();return {r,said:s.said,forward:tries.filter(x=>/forward/.test(x)).map(x=>+x.slice(-2)),slide:tries.filter(x=>/Slide/.test(x)).map(x=>+x.slice(-2))};}
-test('X and Y speed: a missed speed goes back to the last good power, then again; a second miss names the move and the slide still runs',async()=>{
-  const once=await speeds({'Drive forward 45':[false,true]});assert.ok(once.r.ok,once.r.text);
-  assert.deepEqual(once.forward,[30,45,30,45],'under 100% there is no once more');assert.deepEqual(once.slide,[30,45]);assert.equal(once.r.checkResults['encoder-speed'],'completed');assert.equal(once.r.motion.issue,undefined);
-  const twice=await speeds({'Drive forward 45':[false]});assert.ok(twice.r.ok,twice.r.text);
-  assert.deepEqual(twice.forward,[30,45,30,45]);assert.deepEqual(twice.slide,[30,45],'the next move still runs');
-  assert.equal(twice.r.checkResults['encoder-speed'],'completed','it passed at 30%');assert.deepEqual(CT.higher({id:'xy',run:{motion:twice.r.motion}}),{kept:.3,next:.45});assert.match(twice.r.motion.issue,/^Drive forward missed at 45% twice, so Torque kept 30%\.$/);
-  assert.deepEqual(twice.r.motion.forward.map(x=>x.power),[.3]);assert.deepEqual(twice.r.motion.strafe.map(x=>x.power),[.3,.45]);
-  const below=await speeds({'Drive forward 30':[true,false,false],'Drive forward 45':[false]});
-  assert.deepEqual(below.forward,[30,45,30,30]);assert.deepEqual(below.r.motion.forward,[]);assert.equal(below.r.checkResults['encoder-speed'],'incomplete','forward kept nothing');assert.match(below.r.motion.issue,/missed at 45%, and 30%, which had landed, missed twice.*no power was kept/);assert.deepEqual(below.slide,[30,45]);
-  assert.ok(once.said.includes('Drive forward missed at 45%. Checking 30% again first.'),once.said.join('\n'));
+test('a verified 20% measurement survives a 25% miss and no higher power is commanded',async()=>{
+  const powers=[.2,.25,.3],attempts=[];
+  const walk=await T.walkPowers(powers,async power=>{attempts.push(power);return power===.2;},{keepVerified:true});
+  assert.deepEqual(attempts,[.2,.25]);
+  assert.deepEqual(walk.good,[true,false,false]);
+  assert.equal(powers[walk.kept],.2);
+  assert.equal(powers[walk.issue],.25);
+  assert.equal(walk.words('Drive forward'),'Drive forward missed at 25%, so Torque kept 20%.');
+});
+
+test('X and Y speed keeps the verified speed immediately on a higher miss and still runs the slide',async()=>{
+  const {r,forward,slide}=await speeds({'Drive forward 45':[false,true]});
+  assert.ok(r.ok,r.text);assert.deepEqual(forward,[30,45]);assert.deepEqual(slide,[30,45]);
+  assert.equal(r.checkResults['encoder-speed'],'completed','it passed at 30%');
+  assert.deepEqual(CT.higher({id:'xy',run:r}),{kept:.3,next:.45});
+  assert.equal(r.motion.issue,'Drive forward missed at 45%, so Torque kept 30%.');
+  assert.deepEqual(r.motion.forward.map(x=>x.power),[.3]);assert.deepEqual(r.motion.strafe.map(x=>x.power),[.3,.45]);
   // The lower speed missing twice does not hide the higher one: it is measured, kept, and the lower miss is named.
   const low=await speeds({'Drive forward 30':[false]});assert.deepEqual(low.forward,[30,30,45]);assert.deepEqual(low.r.motion.forward.map(x=>x.power),[.45]);
   assert.equal(low.r.motion.issue,'Drive forward missed at 30% twice, so Torque kept 45%.');assert.equal(low.r.checkResults['encoder-speed'],'incomplete');
@@ -962,14 +1021,14 @@ async function speedPath(kick=0,by=20,late=0,on45=true,dir=1){let on=false,since
 test('the speed moves run through the middle: never far from where they began, and back there at the end',async()=>{
   const {r,far,left}=await speedPath();assert.ok(r.ok,r.text);assert.equal(r.checkResults['encoder-speed'],'completed');assert.equal(r.motion.issue,undefined);
   assert.ok(far<8,`went ${far.toFixed(1)} in from where it began`);assert.ok(left<1.5,`ended ${left.toFixed(1)} in away`);});
-test('a kick during a speed move is a miss made again, not a speed; kicked every time, it says why',async()=>{
-  const once=await speedPath(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.log.filter(x=>x.bumped&&x.move).length,1);assert.equal(once.r.motion.issue,undefined);assert.deepEqual(once.r.motion.forward.map(x=>x.power),[.3,.45]);
-  const hard=await speedPath(1,70);assert.ok(hard.r.ok,hard.r.text);assert.equal(hard.r.log.filter(x=>x.kicked).length,1,'faster than 200° a second: stopped, then made again');assert.equal(hard.r.motion.issue,undefined);
-  // Kicked part of the way out: it comes back before it tries again, so it never needs more room than the next try.
+test('a kick during the higher speed move keeps only the earlier speed and reports the bump',async()=>{
+  const once=await speedPath(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.log.filter(x=>x.bumped&&x.move).length,1);assert.match(once.r.motion.issue,/missed at 45%.*kept 30%.*bumped/);assert.deepEqual(once.r.motion.forward.map(x=>x.power),[.3]);
+  const hard=await speedPath(1,70);assert.ok(hard.r.ok,hard.r.text);assert.equal(hard.r.log.filter(x=>x.kicked).length,1,'the fast spin was stopped');assert.match(hard.r.motion.issue,/kept 30%/);
+  // Kicked part of the way out: it comes back before moving to the other axis.
   for(const by of [70,140])for(const late of [.05,.1,.15,.2,.25])for(const n of [1,2]){const k=await speedPath(n,by,late);assert.ok(k.r.ok,k.r.text);assert.ok(k.far<(by>90?11.5:9),`kicked ${n} times, ${late} s in: went ${k.far.toFixed(1)} in`);assert.ok(k.left<6,`ended ${k.left.toFixed(1)} in away`);}
   // Kicked on a way back, which measures nothing: the very first one (30%), and the one after a measured move (45%).
   for(const on45 of [false,true]){const k=await speedPath(1,70,.15,on45,-1);assert.ok(k.r.ok,k.r.text);assert.ok(k.r.log.some(x=>x.kicked),'it was kicked');assert.ok(k.far<7.5,`kicked on the way back at ${on45?45:30}%: went ${k.far.toFixed(1)} in`);}
-  const always=await speedPath(9);assert.ok(always.r.ok,always.r.text);assert.match(always.r.motion.issue,/missed at 45% twice.*ran into something or was bumped/);});
+  const always=await speedPath(9);assert.ok(always.r.ok,always.r.text);assert.match(always.r.motion.issue,/missed at 45%.*ran into something or was bumped/);});
 test('a kick is told from a robot its own wheels spin up, however often the readings come and also when one is repeated',()=>{
   // The turn rate at each moment -> readings every dt seconds for 0.8 s, the newest one sent twice (again).
   const read=(rate,dt,again)=>{const R=[];let yaw=0;for(let k=0,n=0;n<=800;n++){if(n>=k*dt*1000-1e-6){R.push({at:n/1000,yaw});k++;}yaw+=rate(n/1000)/1000;}return again?[...R,{...R.at(-1)}]:R;};

@@ -247,7 +247,7 @@ test('an older turn helper cannot give cable advice for the built-in IMU',async(
 });
 
 test('every hardware diagnostic has exactly one destination and the stand check comes last',()=>{
-  assert.deepEqual(H.automaticIds,['imu-still','power','balance','turn-response','relative-turn','odometry-line']);
+  assert.deepEqual(H.automaticIds,['imu-still','power','turn-response','relative-turn','odometry-line']);
   assert.deepEqual([...H.guidedIds,'imu-orientation'].sort(),H.catalog.map(t=>t.id).sort());
 });
 
@@ -320,11 +320,24 @@ async function drivePulses(t,id,script){const imu=require('../ui/imu-drive-cal.j
     return {ok:true,e0:[0,0,0,0],e1:pattern.map((v,j)=>ok===true||ok===false&&j===0?v*power*100:0),amps:{},current:{},ran:seconds,dYaw:id==='turn-response'&&ok===true?Math.sign(-pattern[0])*20:0};}}));
   const r=await H.diagnostic(id,{debug:{},ch:{imu:'imu'},project:{},up:{axis:'Z',sign:1},roles:Object.fromEntries(names.map(x=>[x,'drive'])),wheels:names.map(name=>({name,sign:1})),current:()=>true,setStop(){},say:x=>said.push(x)});
   return {r,order,said,powers:r.moves.map(m=>m.power)};}
-test('Drive power response: a missed power goes back to the last good one and then again; missed twice it names the power, with every pair kept once',async t=>{
-  const once=await drivePulses(t,'power',{.4:[false,true]});assert.equal(once.r.problem,'',once.r.problem);assert.deepEqual(once.order,[.2,.3,.4,.3,.4]);assert.deepEqual(once.powers,[.2,.2,.3,.3,.4,.4]);
-  assert.ok(once.said.includes('Drive power response missed at 40%. Checking 30% again first.'),once.said.join('\n'));
-  const twice=await drivePulses(t,'power',{.4:[false]});assert.deepEqual(twice.order,[.2,.3,.4,.3,.4]);assert.match(twice.r.problem,/\(at 40% power, measured twice\)$/);assert.deepEqual(twice.r.higher,{kept:.3,next:.4},'it passed at 30%');assert.equal(once.r.higher,undefined);
-  const below=await drivePulses(t,'power',{.3:[true,false,false],.4:[false]});assert.deepEqual(below.order,[.2,.3,.4,.3,.3]);assert.match(below.r.problem,/Drive power response missed at 40%, and 30%, which had landed, missed twice.*kept 20%/);assert.deepEqual(below.r.higher,{kept:.2,next:.4});
+test('Drive power response keeps the previous verified pair on a miss without extra motion',async t=>{
+  for(const [miss,kept,order] of [[.3,.2,[.2,.3]],[.4,.3,[.2,.3,.4]]]){
+    for(const failed of [false,null]){
+      const {r,order:sent}=await drivePulses(t,'power',{[miss]:[failed]});
+      assert.deepEqual(sent,order);
+      assert.deepEqual(r.higher,{kept,next:miss});
+      assert.ok(r.problem.includes(`missed at ${miss*100}%, so Torque kept ${kept*100}%`),r.problem);
+      const review=H.reviewDiagnostic('power',r);
+      assert.equal(review.state,'done');
+      assert.match(review.lines.join(' '),/Wheel count spread/);
+      assert.equal(H.reviewDiagnostic('power',{...r,higher:{kept:.1,next:miss}}),null);
+      const invalid=structuredClone(r);
+      invalid.moves.find(m=>m.power===kept).ticks[0]=0;
+      assert.equal(H.reviewDiagnostic('power',invalid),null);
+    }
+  }
+  const stiff=await drivePulses(t,'power',{.2:[false],.3:[null]});
+  assert.deepEqual(stiff.order,[.2,.3,.4]);assert.equal(stiff.r.problem,'');
   const none=await drivePulses(t,'power',{.2:[null],.3:[null],.4:[false]});assert.ok(none.r.problem);assert.equal(none.r.higher,undefined,'nothing landed, so it did not pass');
   for(const id of ['balance','turn-response']){const r=await drivePulses(t,id,{.25:[false]});assert.ok(r.r.problem);assert.equal(r.r.higher,undefined,id+' stops at the first power that lands');}
   const top=await drivePulses(t,'power',{.2:[null],.3:[null],.4:[null],.5:[null],.6:[null],.7:[null],.75:[null],.8:[null],.85:[null],.9:[null],.95:[null],1:[false,true]});
@@ -369,7 +382,7 @@ test('a floor check whose reading was missed twice is reported and holds no late
   const go=()=>H.create({box:{ownerDocument:{hidden:false,addEventListener(){},removeEventListener(){}},addEventListener(){}},host}).automatic('power',{stopped:()=>false});
   const r=await go();assert.equal(r.outcome,'missed',r.problem);assert.equal(r.blocksDrive,false);assert.match(r.problem,/measured twice\)$/);
   await drivePulses(t,'power',{.4:[false]});const low=await go();
-  assert.equal(low.outcome,'completed','it passed at 30%');assert.equal(low.blocksDrive,false);assert.match(low.problem,/at 40% power, measured twice\)$/,'and still says what 40% did');
+  assert.equal(low.outcome,'completed','it passed at 30%');assert.equal(low.blocksDrive,false);assert.match(low.problem,/missed at 40%, so Torque kept 30%/,'and still says what 40% did');
 });
 test('motors named in Setup that this Control Hub does not have are named, and nothing connected is no error',()=>{
   global.DeckLinks=require('../ui/sim-links.js');global.DeckSimConfig=C;
@@ -391,7 +404,7 @@ test('the odometry straight line goes on past a reading that comes twice or late
     const go=()=>H.diagnostic('odometry-line',{debug:{listen(fn){listener=fn;return ()=>{listener=null;};},values,send(){}},manifest:{motors:names},ch:{imu:'imu'},project:p,reference,up:{axis:'Z',sign:1},roles:Object.fromEntries(names.map(x=>[x,'drive'])),
       wheels:names.map(name=>({name,sign:1})),current:()=>true,setStop(){},say(){}},{goal:6});
     if(!ok){await assert.rejects(go(),/readings were incomplete/);continue;}
-    const r=await go();assert.ok(Math.abs(r.pose.x-5.5)<.01,`${r.pose.x}`);assert.equal(pulses,2,'and back');}
+    const r=await go();assert.ok(Math.abs(r.pose.x-5.5)<.01,`${r.pose.x}`);assert.equal(pulses,6,'three round trips');}
 });
 
 function lineRobot(localization='encoders',frontLeftRatio=1){
@@ -424,7 +437,7 @@ function lineRobot(localization='encoders',frontLeftRatio=1){
   };
   return {project,devices,names,general,reference,host,v,frame,manifest,emit,tests,
     source:()=>H.positionSource(project,ch,v,manifest,ch.up,frame,reference),
-    run:()=>tests.automatic('odometry-line',{stopped:()=>false})};
+    run:(goal,stopped=()=>false)=>tests.automatic('odometry-line',{stopped,goal})};
 }
 
 test('the straight-line check uses signed drive counts and wrapped IMU yaw when the Hub has no dedicated odometry',async t=>{
@@ -433,10 +446,8 @@ test('the straight-line check uses signed drive counts and wrapped IMU yaw when 
   let bot,pulses;
   t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds,power)=>{
     pulses.push({pattern,seconds,power});
-    if(pulses.length===1){
-      bot.emit([0,0,0,0],179);
-      bot.emit([200,100,-100,-100],-179); // Front left has a 2:1 reduction.
-    }
+    if(pulses.length%2)bot.emit([200,100,-100,-100],-179); // Front left has a 2:1 reduction.
+    else bot.emit([-200,-100,100,100],179);
     return {ok:true,ran:seconds};
   }}));
   for(const loc of ['encoders','fused','optical','gyro']){
@@ -450,7 +461,7 @@ test('the straight-line check uses signed drive counts and wrapped IMU yaw when 
     const plan=bot.tests.plan();
     assert.ok(plan.tests.includes('odometry-line'),loc);
     assert.equal(plan.blocked['odometry-line'],'');
-    const result=await bot.run();
+    const result=await bot.run(3.1);
     assert.equal(result.outcome,'completed',result.problem);
     assert.equal(result.readings.localizer,'Drive encoders and IMU');
     assert.equal(result.readings.nominal,true);
@@ -458,8 +469,11 @@ test('the straight-line check uses signed drive counts and wrapped IMU yaw when 
     assert.equal(h,2);
     assert.ok(Math.abs(x-distance*Math.cos(Math.PI/180))<1e-6,x);
     assert.ok(Math.abs(y-distance*Math.sin(Math.PI/180))<1e-6,y);
-    assert.deepEqual(pulses.map(p=>p.pattern),[[-1,1,-1,1],[1,-1,1,-1]]);
-    assert.ok(pulses.every(p=>p.power===.25&&p.seconds<=.5));
+    assert.deepEqual(pulses.map(p=>p.pattern),Array(3).fill([[-1,1,-1,1],[1,-1,1,-1]]).flat());
+    assert.ok(pulses.every(p=>p.power.every(v=>v>0&&v<=.25)&&p.seconds<=.5));
+    assert.equal(result.readings.pairs.length,3);
+    assert.ok(result.readings.pairs.every(p=>Math.abs(p.back.pose.x)<.01&&p.back.pose.h===0));
+    assert.ok(pulses[2].power[1]<pulses[2].power[0],'reduce the right side after drifting left');
   }
 });
 
@@ -467,11 +481,10 @@ test('a measured drive reference takes precedence over nominal wheel travel and 
   const bot=lineRobot();
   bot.host.verifiedDriveReference=()=>bot.reference;
   t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds)=>{
-    bot.emit([0,0,0,0],179);
-    bot.emit([180,220,-220,-180],179);
+    bot.emit([180,220,-220,-180].map(v=>v*pattern[1]),179);
     return {ok:true,ran:seconds};
   }}));
-  const result=await bot.run();
+  const result=await bot.run(2.2);
   assert.equal(result.outcome,'completed',result.problem);
   assert.ok(!result.readings.nominal);
   assert.deepEqual(result.readings.pose,{x:2,y:.4,h:0});
@@ -534,4 +547,85 @@ test('tracking pods remain the position source when configured, even with four a
     delete bot.v['m:perp:pos'];
     assert.equal(bot.source(),null);
   }
+});
+
+test('line tuning adjusts distance and signed steering then keeps the closest complete round trip',async t=>{
+  const bot=lineRobot(),moves=[];
+  bot.host.verifiedDriveReference=()=>bot.reference;
+  bot.manifest.chassisPulseLine=true;
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',opts=>({stop(){},sample:async(pattern,seconds,power,hold)=>{
+    assert.equal(opts.chassisPulseLine,true);
+    const i=moves.length;
+    const count=[520,-490,370,-400,430,-410][i],yaw=[174,178,179,179,175,179][i];
+    moves.push({pattern,seconds,power,hold});
+    bot.emit([count,count,-count,-count],yaw);
+    return {ok:true,ran:seconds,line:{distance:count*.01,turn:yaw-179,reached:true,correction:.02}};
+  }}));
+  const result=await bot.run(4);
+  assert.equal(result.outcome,'completed',result.problem);
+  assert.equal(moves.length,6);
+  assert.deepEqual(moves[0].hold.scales,[.01,.01,-.01,-.01]);
+  assert.equal(moves[0].hold.goal,4);
+  assert.ok(moves[1].hold.goal < -5,'return corrects overshoot');
+  assert.equal(moves[1].hold.error,5,'maintain the original heading in reverse');
+  assert.ok(moves[2].hold.goal < 4,'second forward distance accounts for the previous return');
+  assert.ok(moves[2].power[0]<moves[2].power[1],'hold back left side after a clockwise error');
+  assert.ok(moves[2].seconds<moves[0].seconds);
+  assert.equal(result.readings.bestPass,2);
+  assert.match(result.lines.join(' '),/Pass 3.*Kept pass 2/);
+  assert.equal(H.reviewDiagnostic('odometry-line',result.readings).state,'done');
+  assert.equal(H.reviewDiagnostic('odometry-line',{...result.readings,pairs:result.readings.pairs.slice(0,1)}),null);
+});
+
+test('line tuning does not continue blindly after a stale return, a reversed leg, excessive yaw, a stalled wheel or Stop',async t=>{
+  for(const what of ['stale','reversed','heading','stall','stop','missing']){
+    t.mock.restoreAll();
+    const bot=lineRobot();
+    bot.host.verifiedDriveReference=()=>bot.reference;
+    let pulses=0,stopped=false;
+    t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds)=>{
+      pulses++;
+      if(pulses===1)bot.emit([400,400,-400,-400],179);
+      else {
+        if(what==='stop')stopped=true;
+        if(what==='stale')bot.v['i:imu:age']=301;
+        if(what!=='missing')bot.emit(what==='reversed'?[100,100,-100,-100]:[-400,-400,400,400],what==='heading'?160:179);
+      }
+      return {ok:true,ran:seconds,...(pulses===2&&what==='stall'?{e0:[0,0,0,0],e1:[-400,-400,400,0]}:{})};
+    }}));
+    const r=await bot.run(4,()=>stopped);
+    assert.equal(r.outcome,what==='stop'?'aborted':'failed',what+' '+r.problem);
+    assert.equal(pulses,2,what);
+  }
+});
+
+test('three inaccurate round trips stay yellow even when forward motion is confirmed',async t=>{
+  const bot=lineRobot();
+  bot.host.verifiedDriveReference=()=>bot.reference;
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds)=>{
+    const c=pattern[1]*250;
+    bot.emit([c,c,-c,-c],179);
+    return {ok:true,ran:seconds};
+  }}));
+  const r=await bot.run(4);
+  assert.equal(r.outcome,'missed');
+  assert.equal(H.reviewDiagnostic('odometry-line',r.readings).state,'incomplete');
+  assert.equal(r.readings.pairs.length,3);
+});
+
+test('a safety stop during pass two keeps pass one visible without passing or sending another move',async t=>{
+  const bot=lineRobot();
+  bot.host.verifiedDriveReference=()=>bot.reference;
+  let n=0;
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds)=>{
+    const c=pattern[1]*400;
+    if(++n===3)bot.v['i:imu:age']=301;
+    bot.emit([c,c,-c,-c],179);
+    return {ok:true,ran:seconds};
+  }}));
+  const r=await bot.run(4);
+  assert.equal(n,3);assert.equal(r.outcome,'failed');assert.equal(r.blocksDrive,true);
+  assert.equal(r.readings.bestPass,1);assert.equal(r.readings.pairs.length,1);
+  assert.match(r.lines.join(' '),/1 of 3 complete round trips.*incomplete/);
+  assert.equal(H.reviewDiagnostic('odometry-line',r.readings),null);
 });

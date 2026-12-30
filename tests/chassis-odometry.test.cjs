@@ -381,3 +381,142 @@ test('moves made again after one veered count by the second try, not the first',
   const r=a.result();assert.equal(r.ok,true,r.text);assert.equal(r.checks.filter(c=>c.id==='odo-travel').length,4);assert.equal(r.checks.filter(c=>c.id==='odo-heading').length,4);
   assert.equal(r.tracking.forward,.02);assert.equal(r.tracking.strafe,.02);
 });
+
+const signedMoves=[['forward',1,0],['reverse',-1,0],['left',0,1],['right',0,-1]];
+function automaticPods({source='measured',alter,shared=false}={}){
+  const p=project('odometry3'),ch=K.chassisOf(p,C),motors=W.state(p).rows.filter(r=>r.role==='pod').map(O.counterName);
+  const names=[shared?motors[0]:'fl','fr','bl','br'];
+  const values=(ticks=[0,0,0])=>({'i:imu:yaw':0,...Object.fromEntries(motors.map((n,i)=>['m:'+n+':pos',ticks[i]]))});
+  const debug=hub({name:'imu',kind:'imu',motors,values:values()});
+  const reference={source,forwardInchesPerTick:.02,strafeInchesPerTick:.016,
+    motors:Object.fromEntries(['frontLeft','frontRight','backLeft','backRight'].map((s,i)=>[s,{name:names[i],sign:1}]))};
+  const a=O.automatic(p,debug,reference);
+  for(const [id,x,y] of signedMoves){
+    debug.feed(values());
+    const finish=a.observe(id),counts=[x*12/.95,x*12/.95,y*12/1.04].map(inches=>inches*ch.podTicksPerIn);
+    alter?.(id,counts);
+    debug.feed(values(counts));
+    finish({e0:[0,0,0,0],e1:[-1,1,1,-1].map(sign=>x*600+y*sign*750)},names);
+  }
+  return {p,report:a.result()};
+}
+
+test('automatic dead wheels record all four signed positions and use only independent measured drive counters',()=>{
+  const {p,report}=automaticPods();
+  assert.ok(report.ok,report.text);
+  assert.deepEqual(report.checks.map(c=>[c.move,c.position.x,c.position.y,c.reference]),[
+    ['forward',12.632,0,12],['backward',-12.632,0,-12],['left',0,11.538,12],['right',0,-11.538,-12]]);
+  assert.match(report.checks[3].detail,/right .*ticks/);
+  assert.equal(report.candidate.settings.par_left.scale,.95);
+  assert.equal(report.candidate.settings.perp.scale,1.04);
+  for(const opts of [{source:'nominal'},{source:'simulation'},{shared:true}]){
+    const r=automaticPods(opts).report;
+    assert.equal(r.ok,true,r.text);
+    assert.equal(r.candidate,null);
+    assert.ok(r.checks.every(c=>!c.reference));
+  }
+  const duplicate=structuredClone(report);
+  duplicate.checks[1]=duplicate.checks[0];
+  assert.ok(O.accept(p,duplicate,{apply:true}));
+  assert.equal(O.applied(p),null);
+  assert.ok(O.accept(p,report,{apply:true}));
+  assert.equal(O.trackingSetup(p).pods[2].scale,1.04);
+  assert.equal(F.autonomousHardware(p).pods[0].inchesPerTick,.95/K.chassisOf(p,C).podTicksPerIn);
+});
+
+test('individual counter faults stay visible even when the average and axis appear correct',()=>{
+  const faults=[
+    ['forward',c=>{c[1]=-c[1]*.25;},/par_right counted backward/],
+    ['reverse',c=>{c[1]*=.05;},/par_right barely counted/],
+    ['left',c=>{c[0]=1800;c[1]=-1800;},/counted across/],
+    ['right',c=>{c[0]=c[2];c[2]=0;},/swapped pod ports/],
+    ['reverse',c=>{c[1]*=.85;},/disagreed between forward and backward/]
+  ];
+  for(const [move,change,detail] of faults){
+    const {report}=automaticPods({alter:(id,c)=>{if(id===move)change(c);}});
+    assert.equal(report.ok,false,report.text);
+    assert.equal(report.checks.length,4);
+    assert.match(report.text,detail);
+    assert.equal(report.candidate,null);
+  }
+});
+
+async function centeredRun(loc,{drift=0,angle=180,swap=false}={}){
+  const p=project(loc),ch=K.chassisOf(p,C),pinpoint=loc==='fused';
+  const motors=W.state(p).rows.filter(r=>r.role==='pod').map(O.counterName);
+  let h=0,f=0,s=0;
+  const offsets=loc==='odometry3'?(swap?[-4,5,-2]:[5,-4,-2]):[5,-2];
+  function values(){
+    const turn=h*Math.PI/180;
+    const inches=offsets.map((n,i)=>(i===offsets.length-1?s+n*turn:f-n*turn)+(h===90?drift:0));
+    if(pinpoint){
+      const t=25.4*C.POD_TYPES[ch.odo.pinpoint.pods].ticksPerMm;
+      return pin(-f,-s,h,inches[0]*t,inches[1]*t);
+    }
+    return {'i:imu:yaw':h,...Object.fromEntries(motors.map((name,i)=>['m:'+name+':pos',inches[i]*ch.podTicksPerIn]))};
+  }
+  const debug=hub({...(!pinpoint?{kind:'imu',name:'imu'}:{}),motors,values:values()});
+  const report=await O.runSelected(['odo-heading','odo-travel'],{project:p,source:'control-hub',debug,
+    clock:{wait:async()=>debug.feed(values())},async ask({phase,axis,direction,text}){
+      if(phase==='start'){
+        if(axis==='heading')assert.match(text,/180°.*fixed center/);
+        return 'continue';
+      }
+      if(axis==='heading'){
+        h=90;debug.feed(values());h=angle;debug.feed(values());return angle;
+      }
+      if(axis==='forward')f+=48*direction;else s+=48*direction;
+      debug.feed(values());return 48*direction;
+    }});
+  assert.ok(report.ok,report.text);
+  return {p,report};
+}
+
+test('a centered marked half turn and reciprocal marks give physical offsets to diagnostics and autonomous',async()=>{
+  for(const loc of ['odometry','odometry3','fused']){
+    const {p,report}=await centeredRun(loc);
+    assert.ok(report.candidate,report.text);
+    assert.ok(O.accept(p,report,{apply:true}));
+    p.calibration=T.sanitize(p.calibration);
+    const hw=F.autonomousHardware(p),ch=O.trackingSetup(p);
+    if(loc==='fused'){
+      assert.equal(hw.pinpointMount.xOffset,5);
+      assert.equal(hw.pinpointMount.yOffset,-2);
+      assert.match(onBot(p).source,/pinpoint\.setOffsets\(5(?:\.0)?,-2(?:\.0)?,DistanceUnit.INCH\)/);
+    }else{
+      const expected=loc==='odometry3'?[5,-4,-2]:[5,-2];
+      for(const pods of [ch.pods,hw.pods])assert.deepEqual(pods.map(pod=>pod.key==='perp'?pod.x:pod.y),expected);
+      const tr=K.tracker(ch);
+      const sample=h=>({'i:imu:yaw':h,...Object.fromEntries(ch.pods.map((pod,i)=>['m:'+pod.name+':pos',
+        (pod.key==='perp'?1:-1)*expected[i]*h*Math.PI/180*ch.podTicksPerIn]))});
+      assert.ok(tr.zero(sample(0)));
+      const pose=tr.update(sample(90));
+      assert.ok(Math.hypot(pose.x,pose.y)<.001);
+    }
+    assert.ok(O.undo(p));assert.equal(O.applied(p),null);
+  }
+});
+
+test('an off-center or short turn and inverted left-right geometry never replace offsets',async()=>{
+  for(const opts of [{drift:2},{angle:90},{swap:true}]){
+    const {p,report}=await centeredRun('odometry3',opts);
+    assert.equal(report.candidate,null,report.text);
+    assert.ok(O.accept(p,report,{apply:true}));
+    assert.equal(O.applied(p),null);
+  }
+});
+
+test('later travel-only readings and a rejected center turn keep the last accepted geometry',async()=>{
+  for(const loc of ['odometry3','fused']){
+    const {p,report}=await centeredRun(loc);
+    assert.ok(O.accept(p,report,{apply:true}));
+    const saved=O.applied(p);
+    const again=await centeredRun(loc,{drift:3});
+    assert.match(again.report.text,/Pod offsets were kept/);
+    assert.ok(O.accept(p,again.report,{apply:true}));
+    assert.deepEqual(O.applied(p),saved);
+    const checks=report.checks.filter(c=>c.axis!=='heading'&&c.axis!=='stationary');
+    assert.ok(O.accept(p,{...report,checks}));
+    assert.deepEqual(O.applied(p),saved);
+  }
+});

@@ -173,6 +173,12 @@
       h.measuredOdometry=true;
       h.pinpointMount.ticksPerMm=odometry.settings.ticksPerMm;
       h.pinpointMount.customResolution=true;
+      if(odometry.settings.xOffset!==undefined){
+        h.pinpointMount.xOffset=odometry.settings.xOffset;
+        h.pinpointMount.yOffset=odometry.settings.yOffset;
+        note('Pinpoint forward pod offset',h.pinpointMount.xOffset,'in');
+        note('Pinpoint strafe pod offset',h.pinpointMount.yOffset,'in');
+      }
       note('Pinpoint resolution',h.pinpointMount.ticksPerMm,'ticks/mm');
     }else if(!localizer&&odometry?.kind==='pods'&&h.pods.length){
       const W=globalThis.DeckWiring||require('./sim-wiring.js'),rows=W.state(project).rows;
@@ -182,6 +188,11 @@
         const row=rows.find(r=>r.role==='pod'&&r.key==='robot.'+pod.key),settings=odometry.settings[pod.key];
         pod.name=odometryCal.counterName(row)||pod.name;
         if(!settings)continue;
+        const axis=pod.axis==='forward'?'y':'x';
+        if(settings[axis]!==undefined){
+          pod[axis]=settings[axis];
+          note(pod.name+' offset',pod[axis],'in');
+        }
         pod.reversed=settings.reversed;
         pod.inchesPerTick=settings.scale/POD_TICKS_PER_INCH;
         pod.ticksPerInch=1/pod.inchesPerTick;

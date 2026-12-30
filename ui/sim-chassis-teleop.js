@@ -610,18 +610,21 @@
   // landed(true | false | null): null, too little power to tell, is no miss, and the next power up is tried.
   // -> {next() (the index to try), label(), back(name) (why a power is checked again, '' otherwise), landed(), words(name) ('' when
   // it did not stop short), done, kept, issue, why, good}
-  function powerWalk(powers,{enough=powers.length-1,misses=1,quick=false}={}){const n=powers.length,pc=p=>`${Math.round(p*100)}%`;let inRow=0,below=0,phase=0,doubted=-1,doubtedTo=-1;
+  // A complete drive measurement is already verified. It can be kept immediately
+  // after a higher miss. Quick turn probes still need a full verification.
+  function powerWalk(powers,{enough=powers.length-1,misses=1,quick=false,keepVerified=false}={}){const n=powers.length,pc=p=>`${Math.round(p*100)}%`;let inRow=0,below=0,phase=0,doubted=-1,doubtedTo=-1;
     const w={kept:-1,issue:-1,why:'',done:n===0,good:new Array(n).fill(false),at:0,next:()=>w.done?-1:phase===1?w.kept:w.at,label:()=>['',' checked again',' again',' once more'][phase],
       back:name=>phase===1?`${name} missed at ${pc(powers[w.at])}. Checking ${pc(powers[w.kept])} again first.`:'',
       landed(ok){if(w.done)return;const {at}=w,up=()=>{w.kept=at;w.good[at]=true;inRow=0;phase=0;if(at>=enough||++w.at>=n)w.done=true;},stop=why=>{w.issue=at;w.why=why;w.done=true;};
         if(ok===null&&(phase===0||phase===2)){phase=0;if(++w.at>=n)w.done=true;}
+        else if(keepVerified&&!quick&&phase===0&&!ok&&w.kept>=0)stop('kept');
         else if(phase===0){if(ok)up();else{phase=w.kept>=0?1:2;below=0;}}
         else if(phase===1){if(ok){if(doubted<0)phase=2;else w.done=true;}
           else if(++below>=2){if(doubted<0)doubted=w.kept;doubtedTo=w.kept;w.good[w.kept]=false;below=0;while(--w.kept>=0&&!w.good[w.kept]);stop('below');w.done=!quick||w.kept<0;}}
         else if(phase===2){if(ok){if(powers[at]>=1)phase=3;else up();}else if(w.kept>=0||++inRow>=misses||at+1>=n)stop('twice');else{phase=0;w.at++;}}
         else if(ok)up();else stop('top');},
       words(name){if(w.issue<0)return '';const p=pc(powers[w.issue]),k=w.kept>=0?pc(powers[w.kept]):null,so=k?`Torque kept ${k}`:'no power was kept';
-        return w.why==='below'?`${name} missed at ${p}, and ${pc(powers[doubted])}${doubtedTo<doubted?` down to ${pc(powers[doubtedTo])}, which had landed, each`:', which had landed,'} missed twice when tried again, so Torque stopped there and ${k?`kept ${k}`:so}.`:
+        return w.why==='kept'?`${name} missed at ${p}, so ${so}.`:w.why==='below'?`${name} missed at ${p}, and ${pc(powers[doubted])}${doubtedTo<doubted?` down to ${pc(powers[doubtedTo])}, which had landed, each`:', which had landed,'} missed twice when tried again, so Torque stopped there and ${k?`kept ${k}`:so}.`:
           w.why==='top'?`${name} landed ${p} only on its second try and missed it once more, so ${so}.`:n===1?`${name} missed at ${p} twice.`:`${name} missed at ${p} twice, so ${so}.`;}};
     return w;}
   // Walks the powers with attempt(power, label) -> true (it landed) | false (it missed) | null (too little power to tell) | undefined

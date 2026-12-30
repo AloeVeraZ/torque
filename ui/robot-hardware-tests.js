@@ -13,17 +13,18 @@
   const floor='Put the robot on the floor with at least 1.5 ft clear on every side. Keep everyone clear and stay beside Stop.';
   const catalog=[
     {id:'imu-still',title:'IMU noise and drift',detail:'Leave the robot still while Torque records three seconds of heading.'},
-    {id:'power',title:'Drive power response',detail:floor+' Torque measures short forward and backward pulses. If the drive encoders show no movement, it increases power in steps.'},
+    {id:'power',title:'Drive power response',detail:floor+' Torque measures short forward and backward pulses and compares the four wheel counts. If the drive encoders show no movement, it increases power in steps.'},
     {id:'balance',title:'Drive wheel balance',detail:floor+' Torque compares the wheel counters and heading during two short moves.'},
     {id:'turn-response',title:'Turn response',detail:floor+' Torque sends one short pulse in each direction and records the heading change.'},
     {id:'relative-turn',title:'Relative turns to a target',detail:floor+' Torque turns left and then right by the selected angle.'},
-    {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque drives forward briefly at 25% power, estimates travel, then drives back.'},
+    {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' With drive encoders and the IMU, Torque corrects three short round trips at up to 25% power. With external odometry, it checks the reported position on a forward move and drives back.'},
     {id:'imu-orientation',title:'Verify a turn by hand',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
     {id:'motor-encoder',title:'Motor response and encoder ports on a stand',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'}
   ];
   // The stand check is last. No floor command may follow the operator raising the wheels.
   const guidedIds=catalog.filter(t=>t.id!=='imu-orientation').map(t=>t.id);
-  const automaticIds=guidedIds.filter(id=>id!=='motor-encoder');
+  // The power test reports balance on the same pulses. Keep the standalone pair in Guided drive.
+  const automaticIds=guidedIds.filter(id=>id!=='motor-encoder'&&id!=='balance');
   const routines=[
     ['drive-reference','Drive encoder travel','Verify four drive encoder channels and wheel directions in the guided run.'],
     ['odometry','Two dead wheels and IMU','Select Two dead wheels in Setup → Mechanisms and assign both encoder inputs.'],
@@ -209,7 +210,7 @@
       if(!valid(v,frame))return null;
       const y=imuCal().yawReader('hub',ch.imu,up),nominal=reference.source==='nominal';
       let prior=null,pose={x:0,y:0,h:0};
-      return {name:'Drive encoders and IMU',nominal,step(values,t,f){
+      return {name:'Drive encoders and IMU',drive:true,nominal,step(values,t,f){
         if(!valid(values,f))return null;
         const heading=y(values,t),ticks=motors.map(m=>values[posKey(m.name)]*m.sign);
         if(!finite(heading))return null;
@@ -235,14 +236,14 @@
       });
     }
     if(!['odometry','odometry3'].includes(loc)||setup.pods.length!==(loc==='odometry'?2:3))return null;
-    const podRows=dep('DeckWiring','sim-wiring').state(project).rows;
-    setup.pods=setup.pods.map(p=>{
-      const row=podRows.find(r=>r.key===`robot.${p.key}`&&r.role==='pod');return {...p,name:row?.via||row?.name||p.name};
-    });
-    if(new Set(setup.pods.map(p=>p.name)).size!==setup.pods.length||!setup.pods.every(p=>mnames.includes(p.name)&&finite(v[posKey(p.name)])))return null;
+    const tracked=dep('DeckChassisOdometry','chassis-odometry').trackingSetup(project);
+    const index=indexOfImu(manifest,ch.imu),valid=(values,f)=>!f?.hubUnresponsive&&![0,-1].includes(f?.on?.[index])&&
+      !(values[`i:${ch.imu}:age`]>300||f?.i?.[index]?.age>300)&&!f?.i?.[index]?.v?.error&&finite(values[yawKey(ch.imu,up.axis)])&&
+      tracked.pods.every(p=>mnames.includes(p.name)&&finite(values[posKey(p.name)]));
+    if(new Set(tracked.pods.map(p=>p.name)).size!==tracked.pods.length||!valid(v,frame))return null;
     const read=imuCal().yawReader('hub',ch.imu,up),key=`i:${ch.imu}:yaw`;
-    return trackedPosition(k.tracker({...setup,imu:ch.imu,imuLive:1,odo:{...setup.odo,imu:{scale:1}}}),'Tracking wheels and IMU',
-      (values,t)=>({...values,[key]:read(values,t)}));
+    return trackedPosition(k.tracker({...tracked,imu:ch.imu,imuLive:1,odo:{...tracked.odo,imu:{scale:1}}}),'Tracking wheels and IMU',
+      (values,t,f)=>valid(values,f)?{...values,[key]:read(values,t)}:null);
   }
   function trackedPosition(tracker,name,valuesOf){return {name,step(v,t,frame){
     const values=valuesOf(v,t,frame);
@@ -282,6 +283,107 @@
       return false;
     }finally{off();}
   }
+  const linePasses=3,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  // Score both stops against the ORIGINAL starting frame. A good outward leg with a
+  // bad return must not win. These tolerances rate repeatability, not surveyed accuracy.
+  function lineScore(pair,goal){
+    const error=(p,x)=>Math.max(Math.abs(p.x-x)/Math.max(.5,.1*goal),Math.abs(p.y)/.5,Math.abs(p.h)/3);
+    return Math.max(error(pair.out.pose,goal),error(pair.back.pose,0));
+  }
+  function lineSummary(pairs,goal){
+    const lastGood=pairs.findLast(p=>lineScore(p,goal)<=1);
+    const fallback=!!lastGood&&lastGood!==pairs.at(-1);
+    const best=fallback?lastGood:pairs.reduce((a,b)=>lineScore(a,goal)<=lineScore(b,goal)?a:b);
+    const problem=!lastGood?'No round trip met the distance, sideways and heading tolerances. Check traction and wheel balance, then try again.':'';
+    return {...poseError(best.out.pose,goal),bestPass:pairs.indexOf(best)+1,fallback,problem};
+  }
+  // One uninterrupted pose trace. Learn each direction separately: distance adjusts
+  // the next time limit, IMU drift and lateral displacement trim opposite wheels.
+  async function driveLine(ctx,sensor,plan,goal,pulse){
+    const {debug,wheels,up,reference}=ctx,hub=ctx.manifest?.chassisPulseLine===true;
+    const current=()=>ctx.current()&&!fault;
+    const scales=slots.map((key,i)=>{
+      const motor=reference.motors[key];
+      if(motor.name!==wheels[i].name)throw Error('Check the four wheel assignments before running the line.');
+      return motor.sign*(sensor.nominal?motor.inchesPerTick:reference.forwardInchesPerTick);
+    });
+    const balance=ctx.general&&ctx.project.calibration?.chassis?.comp?.balance;
+    const base=wheels.map(w=>finite(balance?.[w.name])?clamp(balance[w.name],.86,1):1);
+    // Short moves spend part of the deadline accelerating. Model the settled
+    // distance with this fixed allowance, including the coast after power-off.
+    const firstTime=Math.min(.5,plan.seconds*(hub?1.4:1)),launch=hub?Math.min(.09,firstTime*.3):0;
+    const pairs=[],models=[1,-1].map(()=>({rate:goal/(firstTime-launch),yaw:0,side:0}));
+    const total=values=>values.reduce((a,b)=>a+b,0);
+    const baseline=total(base)*linePower;
+    let pose={x:0,y:0,h:0},fault='',last,frames=0;
+    const fail=message=>{if(!fault){fault=message;ctx.stop?.();}};
+    function read(frame,values){
+      if(fault)return;
+      const t=frame?.t;
+      if(finite(t)&&t<=last&&last-t<1000)return;
+      const next=finite(t)&&!(t<last||t-last>300)&&sensor.step(values,t/1000,frame);
+      if(!next||![next.x,next.y,next.h].every(finite))return fail('The odometry readings were incomplete. Check all four drive encoders and the IMU.');
+      pose=next;last=t;frames++;
+      if(Math.abs(pose.h)>15||Math.abs(pose.y)>3||pose.x< -3||pose.x>Math.min(18,goal+4))
+        fail('The robot left the straight-line test area. Check wheel directions and traction before retrying.');
+    }
+    if(finite(ctx.frame?.t))read(ctx.frame,debug.values());
+    const off=debug.listen(read);
+    async function leg(pass,direction){
+      if(!current())throw Error(fault||'Straight-line tuning stopped.');
+      const before=pose,begin=frames,end=direction>0?goal:0,delta=end-before.x;
+      if(direction*delta<.1||Math.abs(delta)>18)throw Error('The next line target is outside the safe travel range.');
+      const model=models[direction>0?0:1];
+      // Signed chassis commands: positive turn is left in BOTH directions.
+      const yaw=clamp(model.yaw-(hub?0:.004*before.h),-.03,.03);
+      const side=clamp(model.side-(hub?.005:.012)*before.y,-.015,.015);
+      const mixed=base.map((b,i)=>linePower*b+direction*(yaw*[-1,1,-1,1][i]+side*[-1,1,1,-1][i]));
+      const excess=Math.max(0,Math.max(...mixed)-linePower);
+      const power=mixed.map(x=>+clamp(x-excess,.17,linePower).toFixed(3));
+      // Steering reduces the available drive power. Account for that once, in
+      // both the deadline and the learned speed, without raising motor power.
+      const drive=hub?clamp(total(power)/baseline,.8,1):1;
+      const seconds=+clamp(launch+Math.abs(delta)/(model.rate*drive),.1,Math.min(.5,(hub?1.65:1.4)*plan.seconds)).toFixed(3);
+      const hold=hub?{axis:up.axis,sign:up.sign,error:-before.h,goal:delta,scales}:undefined;
+      ctx.say?.(`Straight line ${pass} of ${linePasses}. ${direction>0?'Forward':'Return'} ${f(Math.abs(delta))} in. Heading error ${f(before.h)}°.`);
+      const result=await pulse(wheels.map(w=>w.sign*direction),power,seconds,hold);
+      if(!current())throw Error(fault||'Straight-line tuning stopped.');
+      if(frames===begin)throw Error('The odometry readings were incomplete. No new pose arrived during the move.');
+      const distance=direction*(pose.x-before.x),cross=pose.y-before.y;
+      if(!(distance>Math.max(.08,Math.abs(cross)))||!finite(result.ran)||result.ran<=0)
+        throw Error('The drive encoders did not confirm the requested travel direction. Check all four wheel directions and encoder connections.');
+      if(result.e0&&result.e1&&scales.some((s,i)=>!finite(result.e0[i])||!finite(result.e1[i])||direction*s*(result.e1[i]-result.e0[i])<=0))
+        throw Error('A wheel encoder stopped counting or turned the wrong way. Check the four drive wheels before retrying.');
+      if(hub&&!result.line)throw Error('The Hub did not confirm straight-line feedback.');
+      const rate=distance/(Math.max(result.ran-launch,result.ran*.6)*drive);
+      // Include coast after cutoff. Keep corrections small and never reverse a wheel.
+      model.rate+=.75*(clamp(rate,model.rate*.65,model.rate*1.6)-model.rate);
+      // On a steering-capable Hub, learn only a small residual bias. The
+      // IMU controller on the Hub already acts on the live heading error.
+      const limit=hub?.017:.03;
+      model.yaw=clamp(model.yaw-(hub?.002:.004)*pose.h,-limit,limit);
+      model.side=clamp(model.side-(hub?.006:.012)*pose.y,-.015,.015);
+      return {pose:{...pose},distance,seconds:result.ran,power,turnTrim:yaw,sideTrim:side,...(hub?{feedback:result.line}:{})};
+    }
+    try{
+      for(let pass=1;pass<=linePasses;pass++){
+        const out=await leg(pass,1),back=await leg(pass,-1);
+        pairs.push({out,back});
+      }
+    }catch(e){
+      const error=fault?Error(fault):e;
+      // Keep completed pairs for inspection. A safety stop must still hold motion.
+      if(pairs.length)error.partial={...reading(),interrupted:true};
+      throw error;
+    }finally{off();}
+    return reading();
+    function reading(){
+      const summary=lineSummary(pairs,goal);
+      return {...summary,pairs,localizer:sensor.name,nominal:sensor.nominal,
+        control:{power:linePower,seconds:pairs[summary.bestPass-1].out.seconds,source:plan.source,hub}};
+    }
+  }
+
   async function diagnostic(id,ctx,{angle=45,goal=6}={}){
     const {debug,ch,project,up,mount,wheels,roles}=ctx,names=wheels.map(m=>m.name),yaw=()=>imuCal().yawReader('hub',ch.imu,up),read=yaw();
     const imuIndex=indexOfImu(ctx.manifest,ch.imu),device=ctx.manifest?.i2c?.[imuIndex];
@@ -349,13 +451,13 @@
       return {...metrics,...(problem?{problem}:{}),profile:profile?'measured':'default',
         settings:{angle,top:Math.min(.45,gains.top),tolerance:gains.done,least:gains.least,slowFrom:gains.slowFrom,brake:gains.brake}};
     }
-    async function pulse(pattern,power,seconds=imuCal().pulseFor(power)){
+    async function pulse(pattern,power,seconds=imuCal().pulseFor(power),hold){
       if(!ctx.current())throw Object.assign(Error('Tuning stopped because the connection or setup changed.'),{aborted:true});
       checkHub();
-      const run=imuCal().createRun({general:true,boundedPulse:true,pulseMax:ctx.manifest?.chassisPulseMax??.85,link,clock,listen:fn=>debug.listen(fn),names,
+      const run=imuCal().createRun({general:true,boundedPulse:true,chassisPulseLine:ctx.manifest?.chassisPulseLine===true,pulseMax:ctx.manifest?.chassisPulseMax??.85,link,clock,listen:fn=>debug.listen(fn),names,
         robot:project?.robot,imuName:ch.imu,imuKind:'hub',yaw:yaw(),away:()=>!ctx.current()});
       ctx.setStop(run.stop);
-      try{const r=await run.sample(pattern,seconds,power);checkHub();if(!r.ok)throw Object.assign(Error(headingFailure(r.text)),{aborted:r.stopped});return r;}
+      try{const r=await run.sample(pattern,seconds,power,hold);checkHub();if(!r.ok)throw Object.assign(Error(headingFailure(r.text)),{aborted:r.stopped});return r;}
       finally{ctx.setStop(null);}
     }
     if(id==='motor-encoder'){
@@ -388,6 +490,7 @@
       if(!plan.ok)throw Error(`This move can plan a goal from ${plan.min} to ${plan.max} inches at 25% power.`);
       const sensor=positionSource(project,ch,debug.values(),ctx.manifest,up,ctx.frame,ctx.reference);
       if(!sensor)throw Error('A live XY localizer is required for this estimate.');
+      if(sensor.drive)return driveLine(ctx,sensor,plan,goal,pulse);
       let pose=null,lost=false,ready=false,last;
       const off=debug.listen((frame,v)=>{
         // As in frames(): a frame that came twice or a little late is skipped.
@@ -414,9 +517,10 @@
       }
       const verdict=pulseProblem(id,pair,names,roles,power),landed=[...verdicts.values()].includes('');
       pairs.set(power,pair);verdicts.set(power,verdict);
-      // Too little power to move it says nothing yet, and the powers before `tried` are only recorded. After one that landed, it is a miss.
-      return verdict===''?true:power<tried||verdict===null&&!landed?null:false;
-    },{enough:levels.indexOf(tried)});
+      // Low starting power may leave a stiff wheel stationary. Once all assigned
+      // wheels have answered both ways, a worse pair ends the climb immediately.
+      return verdict===''?true:!landed&&(power<tried||verdict===null)?null:false;
+    },{enough:levels.indexOf(tried),keepVerified:true});
     const measured=[...pairs.keys()].sort((a,b)=>a-b),last=measured.at(-1),moves=measured.flatMap(p=>pairs.get(p));
     const verdict=walk.issue<0?'':verdicts.get(last)||'No clear movement was measured.',at=Math.round(last*100);
     const problem=verdict&&(walk.why==='twice'?`${verdict} (at ${at}% power, measured twice)`:`${verdict} ${walk.words(catalog.find(t=>t.id===id).title)}`);
@@ -439,7 +543,7 @@
     if(!raw)return null;
     const names=raw.names,axes=['X','Y','Z'],signs=[1,-1];
     const named=Array.isArray(names)&&names.length===4&&new Set(names).size===4&&names.every(n=>typeof n==='string'&&n);
-    let result,issue='',failed=false;
+    let result,issue='',failed=false,retained=false;
     if(id==='imu-still'){
       if(!axes.includes(raw.axis)||!Number.isInteger(raw.samples)||raw.samples<5||![raw.noise,raw.drift,raw.duration].every(finite)||raw.duration<=0)return null;
       result=raw;issue=tune().imuProblem({n:raw.samples,sd:raw.noise,rate:raw.drift},{noisyDeg:imuCal().LIMITS.noisyDeg})||'';
@@ -452,8 +556,14 @@
       if(result.turns.length!==2||result.turns.some(t=>!t.settled))issue='The robot did not settle on both recorded targets.';
     }else if(id==='odometry-line'){
       if(![raw.pose?.x,raw.pose?.y,raw.pose?.h,raw.goal,raw.control?.power,raw.control?.seconds].every(finite))return null;
-      issue=lineProblem(raw.pose,raw.localizer);
-      result={...raw,...poseError(raw.pose,raw.goal),problem:issue};
+      if(raw.pairs){
+        if(!Array.isArray(raw.pairs)||raw.pairs.length!==linePasses||raw.goal<=0||
+          !raw.pairs.every(p=>[p?.out,p?.back].every(m=>[m?.pose?.x,m?.pose?.y,m?.pose?.h,m?.distance,m?.seconds].every(finite)&&m.distance>0&&m.seconds>0)))return null;
+        result={...raw,...lineSummary(raw.pairs,raw.goal)};issue=result.problem;
+      }else{
+        issue=lineProblem(raw.pose,raw.localizer);
+        result={...raw,...poseError(raw.pose,raw.goal),problem:issue};
+      }
     }else if(id==='motor-encoder'){
       const sampleOk=m=>finite(m?.seconds)&&m.seconds>0&&[m.e0,m.e1].every(e=>Array.isArray(e)&&e.length===4&&e.every(n=>finite(n)||n===null));
       if(!named||!raw.roles||!Array.isArray(raw.motors)||raw.motors.length!==4||!raw.motors.every((m,i)=>m?.name===names[i]&&finite(m.power)&&m.power>0&&m.power<=1&&sampleOk(m)&&
@@ -474,14 +584,22 @@
       if(!named||!Array.isArray(raw.moves)||raw.moves.length<2||raw.moves.length%2||
         !raw.moves.every(m=>m&&finite(m.power)&&finite(m.seconds)&&finite(m.heading)&&Array.isArray(m.ticks)&&m.ticks.length===4&&m.ticks.every(n=>finite(n)||n===null)))return null;
       const pair=raw.moves.slice(-2),power=pair[0].power;
-      if(pair[0].direction!==1||pair[1].direction!==-1||pair[1].power!==power||power<(id==='power'?.4:.25))return null;
+      const opposed=([a,b])=>a?.direction===1&&b?.direction===-1&&a.power===b.power&&a.power>0&&a.power<=1;
+      if(!opposed(pair)||power<(id==='power'?.4:.25)&&!raw.higher)return null;
       const hasCount=n=>finite(n)&&Math.abs(n)>=imuCal().LIMITS.encTicks;
       if(id!=='turn-response'&&!raw.roles&&pair.every(m=>m.ticks.some(hasCount))&&!pair.every(m=>m.ticks.every(hasCount)))return null;
       issue=pulseProblem(id,pair,names,raw.roles||{},power);
+      if(raw.higher){
+        const {kept,next}=raw.higher,lower=raw.moves.filter(m=>m.power===kept);
+        if(id!=='power'||next!==power||!(kept<next)||lower.length!==2||!opposed(lower)||!raw.roles||
+          pulseProblem(id,lower,names,raw.roles,kept)!==''||issue==='')return null;
+        retained=true;
+        issue=`Missed at ${Math.round(next*100)}%, kept ${Math.round(kept*100)}%.`;
+      }
       if(issue===null)return null;
       result={...raw,problem:issue};
     }else return null;
-    return {state:failed?'failed':issue&&!raw.higher?'incomplete':'done',issue,lines:resultLines(id,result)};
+    return {state:failed?'failed':issue&&!retained?'incomplete':'done',issue,lines:resultLines(id,result)};
   }
   const motorFault=m=>['no-current','no-drive-counts','ambiguous','return-travel'].includes(m.status);
   function motorLine(m){
@@ -507,6 +625,19 @@
     if(id==='motor-encoder')return r.motors.map(motorLine);
     if(id==='relative-turn')return [...r.turns.map(t=>`${t.target>0?'Left':'Right'} target ${f(t.target)}°. Signed peak ${f(t.peak)}°, stop ${f(t.final)}°, overshoot ${f(t.overshoot)}°, undershoot ${f(t.undershoot)}°. ${t.settled?'Settled':'Did not settle'} after ${f(t.seconds,2)} s.`),
       ...(r.turns.length<2?['The first turn did not come to a safe stop for the return turn.']:[]),`These are IMU readings using the ${r.profile==='measured'?'saved':'default'} turn settings.`];
+    if(id==='odometry-line'&&r.pairs){
+      const endpoint=p=>`${f(p.x)} in forward, ${f(p.y)} in left, ${f(p.h)}° turn`;
+      const count=r.interrupted?`${r.pairs.length} of ${linePasses} complete round trips`:'Three round trips';
+      return [`${r.localizer}. ${count} to ${f(r.goal)} in and back to the start at up to 25% power.`,
+        r.control.hub?'The Hub corrected heading and distance during each move. Torque adjusted the next move after each stop.':
+          'Torque corrected wheel power and drive time between moves. Update Torque Debug for steering during a move.',
+        ...r.pairs.map(({out,back},i)=>`Pass ${i+1}. Forward stop at ${endpoint(out.pose)}. Return stop at ${endpoint(back.pose)}.`),
+        `${r.fallback?'The last pass missed tolerance. Kept':'Closest round trip was'} pass ${r.bestPass}. Estimated forward error ${f(r.alongError)} in, sideways error ${f(r.crossError)} in and heading error ${f(r.headingError)}°.`,
+        `Both stops must be within ${f(Math.max(.5,.1*r.goal))} in along the line, 0.5 in sideways and 3° of the starting heading.`,
+        r.nominal?'Distance uses wheel size and encoder resolution. Check it against floor marks to account for wheel slip.':
+          'Distance uses the measured drive scales. Verify the endpoint against a floor mark.',
+        ...(r.problem?[r.problem]:[])];
+    }
     if(id==='odometry-line')return [`Ran at ${Math.round(r.control.power*100)}% power for ${f(r.control.seconds,3)} s, planned from the ${r.control.source}.`,
       `${r.localizer} estimated ${f(r.pose.x)} in forward, ${f(r.pose.y)} in left and ${f(r.pose.h)}° of turn.`,
       `Relative to the ${f(r.goal)} in goal, estimated along-line error ${f(r.alongError)} in, cross-line error ${f(r.crossError)} in and heading error ${f(r.headingError)}°.`,
@@ -519,7 +650,7 @@
       const nums=m.ticks.filter(n=>finite(n)&&Math.abs(n)>=imuCal().LIMITS.encTicks).map(Math.abs);
       const spread=nums.length===4&&Math.max(...nums)>0?100*(Math.max(...nums)-Math.min(...nums))/Math.max(...nums):null;
       const counts=m.ticks.map((x,i)=>`${r.names[i]} ${x===null?'unavailable':x+' ticks'}`).join(', ');
-      return `${power} ${heading} ${counts}.${id==='balance'?(spread===null?' All four live drive counters are needed for a balance percentage.':` Wheel count spread ${f(spread)}%.`):''}`;
+      return `${power} ${heading} ${counts}.${id==='balance'||id==='power'?(spread===null?' All four live drive counters are needed for a balance percentage.':` Wheel count spread ${f(spread)}%.`):''}`;
     });
     return r.problem?[...lines,r.problem]:lines;
   }
@@ -650,10 +781,11 @@
         const outcome=canceled()?'aborted':'failed',problem=outcome==='aborted'?'Stopped.':e.message||String(e);
         // A check that moves the robot and was cut short (a safety guard, the link, power) holds every moving check after it;
         // only Stop pressed by a person does not, as the run ends there anyway.
-        const lines=[problem],blocksDrive=(moves||problem===hubFault(live.manifest))&&outcome!=='aborted';
-        if(host.project()===project&&host.targetKey()===key)try{await host.saveResult?.(id,{...meta,outcome,problem,lines,blocksDrive},source);}
+        const readings=e.partial,lines=readings?[...resultLines(id,readings),problem]:[problem];
+        const blocksDrive=(moves||problem===hubFault(live.manifest))&&outcome!=='aborted';
+        if(host.project()===project&&host.targetKey()===key)try{await host.saveResult?.(id,{...meta,...readings,outcome,problem,lines,blocksDrive},source);}
         catch{/* The error is still visible on this row. */}
-        return {outcome,problem,lines,blocksDrive};
+        return {outcome,problem,lines,blocksDrive,...(readings?{readings}:{})};
       }
       finally{
         if(moves&&sameRobot())try{await debug.send('X');}catch{/* Torque Debug's watchdog stops motion if the link is gone. */}
@@ -682,12 +814,12 @@
       }
     }
     function plan(){
-      const {source,project,blocked,reference}=readiness();
+      const {source,project,blocked,reference,live}=readiness();
       const steps=sensors(project,source);
       const devices=steps.filter(s=>s.id.startsWith('device-')),localizer=steps.filter(s=>s.id.startsWith('odo-'));
       const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.());
       // Keep the line in Run All before its motor checks have supplied the encoder evidence.
-      return {devices,localizer,blocked,tests:source==='control-hub'?guidedIds.slice():[],min,max};
+      return {devices,localizer,blocked,driveLine:useDrive(project,live.manifest),tests:source==='control-hub'?guidedIds.slice():[],min,max};
     }
     // The chassis runner owns the lease and Stop. Recheck live capability immediately before each diagnostic.
     async function automatic(id,o){

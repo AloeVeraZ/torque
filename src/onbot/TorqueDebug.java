@@ -366,6 +366,7 @@ public class TorqueDebug extends LinearOpMode {
                     stopOutputs(false, true);
                 }
                 for (int i = 0; i < motors.size(); i++) powerMotor(i);
+                restoreLineBrakes(false);
                 for (int i = 0; i < crservos.size(); i++) {
                     CRServo c = crservos.get(i);
                     boolean driven = crPower[i] != 0 || loopOn(true, i) != null || burstOn(i) != null;
@@ -401,6 +402,7 @@ public class TorqueDebug extends LinearOpMode {
         } finally {
             running = false; stopOutputs(true);
             for (int i = 0; i < motors.size(); i++) motors.get(i).setPower(0);
+            restoreLineBrakes(true);
             for (int i = 0; i < crservos.size(); i++) if (crTold[i]) crservos.get(i).setPower(0);
             for (int i = 0; i < lights.size(); i++) if (lightSent[i]) setLight(i, false);
             closePortal();
@@ -433,6 +435,8 @@ public class TorqueDebug extends LinearOpMode {
     //   X                         stop: every output off, loops ended, stall cuts cleared, servos limp unless latched
     //   A id milliseconds (imu|pin):name (motor power)...
     //                             four-motor calibration pulse, timed and sampled here, result in "cp"
+    //   optional A suffix: line X|Y|Z upSign headingErrorDeg signedGoalIn (signedInPerTick)...
+    //                             IMU and four drive encoders in front left, front right, back left, back right order
     //   V auto | V ms gain        the camera's exposure: automatic, or manual with a gain
     //   D decimation              how far the AprilTag processor reads against how fast
     //   K fx fy cx cy | K off     the lens numbers AprilTag uses, or the SDK's own: the camera opens again to take them
@@ -442,7 +446,10 @@ public class TorqueDebug extends LinearOpMode {
     void apply(String line, Socket owner) {
         String[] f = line.split("\t", -1);
         if (f.length == 0 || f[0].isEmpty()) return;
-        if (chassisPulse != null && !chassisPulse.done && ("M".equals(f[0]) || "Q".equals(f[0]) || "U".equals(f[0]))) stopOutputs(false);
+        if (chassisPulse != null && ("M".equals(f[0]) || "Q".equals(f[0]) || "U".equals(f[0]))) {
+            if (!chassisPulse.done) stopOutputs(false);
+            restoreLineBrakes(true);
+        }
         try {
             switch (f[0]) {
                 case "P": break;
@@ -481,10 +488,25 @@ public class TorqueDebug extends LinearOpMode {
         } catch (RuntimeException ignored) { }
     }
 
+    // Keep the four wheels braked through the coast after a line leg. Restore
+    // each team's original setting before any other drive command or shutdown.
+    void restoreLineBrakes(boolean immediate) {
+        ChassisPulse p = chassisPulse;
+        if (p == null || !p.done || p.line == null || p.line.restored) return;
+        if (!immediate && System.nanoTime() - p.finishedAt < 300_000_000L) return;
+        for (int i = 0; i < 4; i++) if (p.line.before[i] != null) {
+            try { motors.get(p.motors[i]).setZeroPowerBehavior(p.line.before[i]); }
+            catch (RuntimeException e) { p.problem = "Check the drive motors. Torque could not restore the wheel braking setting."; }
+        }
+        p.line.restored = true;
+    }
+
     void startChassisPulse(String[] f, Socket owner) {
-        if (f.length != 12 || !connected || turnRunning() != null || (chassisPulse != null && !chassisPulse.done)) return;
+        if (f.length < 2 || !connected || turnRunning() != null || (chassisPulse != null && !chassisPulse.done)) return;
+        restoreLineBrakes(true);
         ChassisPulse p = new ChassisPulse(Integer.parseInt(f[1]));
         try {
+            if (f.length != 12 && f.length != 21) { p.finish("Invalid chassis pulse."); return; }
             p.ms = Integer.parseInt(f[2]);
             String[] sensor = f[3].split(":", 2);
             if (p.ms < 20 || p.ms > 500 || sensor.length != 2 || !("imu".equals(sensor[0]) || "pin".equals(sensor[0]))) {
@@ -505,12 +527,25 @@ public class TorqueDebug extends LinearOpMode {
                 p.motors[i] = m; p.powers[i] = power;
                 if (power != 0) { powered++; p.currentIndex = i; }
             }
+            if (f.length == 21) {
+                if (!"line".equals(f[12]) || !"imu".equals(sensor[0]) || !(i2c.get(p.sensor) instanceof IMU)
+                        || (p.line = TorqueChassisLine.parse(f, p.powers)) == null) {
+                    p.finish("Invalid straight-line pulse."); return;
+                }
+            }
             if (powered == 1) p.idleAmps = pulseCurrent(p.motors[p.currentIndex]);
             else p.currentIndex = -1;
             // The IMU's orientation before any motor has power: every reading in the pulse is judged against it.
             if (hubUnresponsive()) { p.finish(TorqueDebugTurn.HUB_DOWN); return; }
             if (i2c.get(p.sensor) instanceof IMU && (p.q0 = unitQ(((IMU) i2c.get(p.sensor)).getRobotOrientationAsQuaternion())) == null) {
                 p.finish("The heading sensor stopped responding."); return;
+            }
+            if (p.line != null) for (int i = 0; i < 4; i++) {
+                DcMotorEx motor = motors.get(p.motors[i]);
+                if (motor.getZeroPowerBehavior() == DcMotor.ZeroPowerBehavior.FLOAT) {
+                    p.line.before[i] = DcMotor.ZeroPowerBehavior.FLOAT;
+                    motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+                }
             }
             p.owner = owner; p.start = System.nanoTime();
         } catch (NumberFormatException e) {
@@ -556,6 +591,7 @@ public class TorqueDebug extends LinearOpMode {
                     if (u == null) p.finish("The heading sensor stopped responding.");
                     else if (Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(u[0] * p.q0[0] + u[1] * p.q0[1] + u[2] * p.q0[2] + u[3] * p.q0[3])))) > PULSE_TURN_MAX)
                         p.finish("The IMU says the robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse. If it hardly moved, check that the IMU chosen in Setup → Configure is the one on this Control Hub.");
+                    else if (p.line != null) p.line.heading(p.q0, u);
                 } else {
                     GoBildaPinpointDriver pin = (GoBildaPinpointDriver) sensor; pin.update();
                     double heading = pin.getHeading(AngleUnit.DEGREES);
@@ -580,7 +616,12 @@ public class TorqueDebug extends LinearOpMode {
                         }
                     }
                     StringBuilder row = new StringBuilder("[").append(num(Math.min(elapsed, p.ms) / 1000));
-                    for (int m : p.motors) row.append(',').append(motors.get(m).getCurrentPosition());
+                    for (int i = 0; i < 4; i++) {
+                        int ticks = motors.get(p.motors[i]).getCurrentPosition();
+                        row.append(',').append(ticks);
+                        if (p.line != null) p.line.ticks[i] = ticks;
+                    }
+                    if (p.line != null) p.line.step(p);
                     if (p.samples.length() > 0) p.samples.append(',');
                     p.samples.append(row.append(']')); p.last = time;
                     if (System.nanoTime() - p.start >= p.ms * 1_000_000L) p.finish("");
@@ -1335,7 +1376,7 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     String manifest() {
-        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true");
+        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true");
         b.append(",\"controlHubSerial\":").append(str(com.qualcomm.robotcore.util.Device.getSerialNumberOrUnknown()));
         List<String> motorPorts = new ArrayList<>();
         for (DcMotorEx motor : motors) {
@@ -1468,6 +1509,89 @@ final class TorqueDebugLoop {
     final double[] raw = new double[3], hT = new double[5], hM = new double[5], pipeFrom = new double[TorqueDebug.PIPE], pipeAt = new double[TorqueDebug.PIPE], pipeV = new double[TorqueDebug.PIPE]; int rawN, hN, pipeHead, pipeN;
 }
 
+// Feedback for one bounded A pulse. The app chooses each leg, but steering and the distance stop
+// use the Hub's own samples, independent of Wi-Fi latency. Every correction can only reduce power.
+final class TorqueChassisLine {
+    static final String[] WHEEL = {"front left", "front right", "back left", "back right"};
+    final int[] ticks = new int[4], initial = new int[4];
+    final double[] base = new double[4], scale = new double[4], travel = new double[4];
+    int axis, up;
+    double initialError, goal, distance, turn, correction;
+    boolean reached, restored;
+    final DcMotor.ZeroPowerBehavior[] before = new DcMotor.ZeroPowerBehavior[4];
+
+    static TorqueChassisLine parse(String[] f, double[] powers) {
+        TorqueChassisLine line = new TorqueChassisLine();
+        line.axis = f[13].length() == 1 ? "XYZ".indexOf(f[13]) : -1;
+        line.up = Integer.parseInt(f[14]);
+        line.initialError = Double.parseDouble(f[15]);
+        line.goal = Double.parseDouble(f[16]);
+        if (line.axis < 0 || Math.abs(line.up) != 1 || !Double.isFinite(line.initialError) || Math.abs(line.initialError) > 15 ||
+                !Double.isFinite(line.goal) || Math.abs(line.goal) < .1 || Math.abs(line.goal) > 18) return null;
+        for (int i = 0; i < 4; i++) {
+            line.base[i] = powers[i];
+            line.scale[i] = Double.parseDouble(f[17 + i]);
+            if (powers[i] == 0 || Math.abs(powers[i]) > .25 || !Double.isFinite(line.scale[i]) ||
+                    Math.abs(line.scale[i]) < 1e-6 || Math.abs(line.scale[i]) > 1) return null;
+        }
+        return line;
+    }
+
+    // The rotation around the Hub axis assigned as up, projected from inverse(start) * current.
+    // The pulse's existing 90 degree guard runs first. Negating either quaternion leaves the ratio unchanged.
+    void heading(double[] a, double[] b) {
+        int i = axis + 1, j = (axis + 1) % 3 + 1, k = (axis + 2) % 3 + 1;
+        double w = a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3];
+        double v = a[0]*b[i] - a[i]*b[0] - a[j]*b[k] + a[k]*b[j];
+        turn = up * Math.toDegrees(2 * Math.atan(v / w));
+    }
+
+    void step(ChassisPulse p) {
+        double direction = Math.signum(goal), error = initialError - turn;
+        if (!Double.isFinite(error) || Math.abs(error) > 20) { p.finish("Heading moved too far from the straight line."); return; }
+        distance = 0;
+        for (int i = 0; i < 4; i++) {
+            if (p.last == 0) initial[i] = ticks[i];
+            // Subtract as signed 32-bit integers so a counter wrapping during a short pulse is harmless.
+            travel[i] = (ticks[i] - initial[i]) * scale[i];
+            double progress = direction * travel[i];
+            if (progress < -.5 || progress > Math.max(3, 2 * Math.abs(goal) + 1)) {
+                p.finish("The " + WHEEL[i] + " drive encoder disagrees with the requested travel."); return;
+            }
+            distance += travel[i] / 4;
+        }
+        if (direction * distance > 1.5 || direction * distance >= Math.abs(goal)) {
+            for (int i = 0; i < 4; i++) if (direction * travel[i] <= 0) {
+                p.finish("The " + WHEEL[i] + " drive encoder did not confirm movement."); return;
+            }
+        }
+        double left = direction * (goal - distance);
+        if (left <= 0) { reached = true; p.finish(""); return; }
+        if (System.nanoTime() - p.start >= p.ms * 1_000_000L) return;
+        double slowZone = Math.min(1.5, Math.abs(goal) * .35);
+        double speed = .55 + .45 * Math.min(1, left / slowZone);
+        // A left correction holds back the left wheels going forward and the right wheels in reverse.
+        // Trim a wheel ahead of the other on its own side without fighting that steering difference.
+        // The IMU may lag a short launch. Trim the leading side from paired
+        // encoder travel too, except when that would oppose a heading recovery.
+        double lead = (travel[0] + travel[2] - travel[1] - travel[3]) / 2;
+        double balance = Math.abs(initialError) < 2 ? TorqueDebug.clamp(.025 * lead, -.025, .025) : 0;
+        double steer = direction * TorqueDebug.clamp(.012 * error + balance, -.065, .065);
+        for (int i = 0; i < 4; i++) {
+            double ahead = direction * (travel[i] - travel[i ^ 2]);
+            double trim = Math.max(0, i % 2 == 0 ? steer : -steer) + TorqueDebug.clamp(.025 * ahead, 0, .03);
+            trim = Math.min(trim, .45 * Math.abs(base[i]));
+            correction = Math.max(correction, trim);
+            p.powers[i] = Math.copySign((Math.abs(base[i]) - trim) * speed, base[i]);
+        }
+    }
+
+    String json() {
+        return ",\"line\":{\"distance\":" + TorqueDebug.num(distance) + ",\"turn\":" + TorqueDebug.num(turn) +
+            ",\"correction\":" + TorqueDebug.num(correction) + ",\"reached\":" + reached + "}";
+    }
+}
+
 final class ChassisPulse {
     final int id;
     final int[] motors = new int[4];
@@ -1483,13 +1607,22 @@ final class ChassisPulse {
     double[] q0;
     boolean done;
     String problem = "";
+    TorqueChassisLine line;
     ChassisPulse(int id) { this.id = id; }
-    void finish(String reason) { if (!done) problem = reason; done = true; }
+    long finishedAt;
+    void finish(String reason) {
+        if (!done) { problem = reason; finishedAt = System.nanoTime(); done = true; }
+    }
     String json() {
         String current = currentIndex < 0 ? "" : ",\"current\":{\"index\":" + currentIndex + ",\"idle\":" + TorqueDebug.num(idleAmps) + ",\"during\":[" + duringAmps + "]}";
         String cut = cutIndex < 0 ? "" : ",\"cutIndex\":" + cutIndex;
-        return "{\"id\":" + id + ",\"startTime\":" + TorqueDebug.num(start / 1e9) + ",\"done\":" + done + ",\"problem\":" + TorqueDebug.str(problem) + cut + current + ",\"samples\":[" + samples + "]}";
+        return "{\"id\":" + id + ",\"startTime\":" + TorqueDebug.num(start / 1e9) + ",\"done\":" + done + ",\"problem\":" + TorqueDebug.str(problem) + cut + current + (line == null ? "" : line.json()) + ",\"samples\":[" + samples + "]}";
     }
+}
+
+final class TorqueHeadingUnavailable extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
+    TorqueHeadingUnavailable(String message) { super(message); }
 }
 
 /**
@@ -1567,10 +1700,6 @@ final class TorqueDebugTurn implements Runnable {
     /** What ends a job when the page has gone quiet or Stop was pressed: not a problem, so it ends as "ended" (or "stopped"), which the page tunes again after. */
     static final String GONE = "The robot disconnected or was stopped.";
     static final String HUB_DOWN = "A robot Hub stopped responding. Torque stopped the motors. Check Hub power and wait for the Robot Controller to report the Hub is responding again.";
-    static final class HeadingUnavailable extends IllegalStateException {
-        private static final long serialVersionUID = 1L;
-        HeadingUnavailable(String message) { super(message); }
-    }
     volatile String headingFault;
     String sensorProblem() {
         return pinpoint ? "The Pinpoint stopped sending a usable heading. Check its connection and status in Setup."
@@ -1578,7 +1707,7 @@ final class TorqueDebugTurn implements Runnable {
     }
     void checkHeading() {
         if (robot.hubUnresponsive()) headingFault = HUB_DOWN;
-        if (headingFault != null) throw new HeadingUnavailable(headingFault);
+        if (headingFault != null) throw new TorqueHeadingUnavailable(headingFault);
     }
     /** Set when a turn drove the heading away from its target (turnTo): the wheels turn it one way and the heading counts the other. */
     boolean runaway;
@@ -1709,7 +1838,7 @@ final class TorqueDebugTurn implements Runnable {
             if (Double.isFinite(raw) && robot.seconds() < until) return raw;
         }
         if (!alive()) throw new IllegalStateException(GONE);
-        throw new HeadingUnavailable(sensorProblem());
+        throw new TorqueHeadingUnavailable(sensorProblem());
     }
     /** How old a heading is by the time the power it decides reaches the wheels, here: the read, and the op mode's loop. */
     double lagHere() { return (readMs + 0.5 * robot.loopMs() + 5) / 1000.0; }
@@ -1792,7 +1921,7 @@ final class TorqueDebugTurn implements Runnable {
             checkHeading(); robot.setUp(); if ("check".equals(job)) check(); else if ("test".equals(job)) test(); else if ("watch".equals(job)) watch();
             else if ("angles-auto".equals(job)) relativeTurns(); else tune(); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        catch (HeadingUnavailable e) {
+        catch (TorqueHeadingUnavailable e) {
             power(0);
             if (alive()) {
                 if (automatic && "tune".equals(job)) {
@@ -1947,7 +2076,7 @@ final class TorqueDebugTurn implements Runnable {
             boolean ok;
             try {
                 ok = tryPower(list[i], least, walk.label(), walk.rounds());
-            } catch (HeadingUnavailable e) {
+            } catch (TorqueHeadingUnavailable e) {
                 power(0);
                 // A completed lower round can survive a later loss. Never keep an incomplete level,
                 // a higher one, or one discarded by a failed recheck. Its own row holds its measured gains.
@@ -1965,7 +2094,11 @@ final class TorqueDebugTurn implements Runnable {
         }
         landedAny = walk.kept >= 0 && kept[walk.kept] != null;
         issue = walk.words(list);
-        if (landedAny) { top = kept[walk.kept][0]; slowFrom = kept[walk.kept][1]; brake = kept[walk.kept][2]; keptPower = list[walk.kept]; finish(backwards, least, ""); return; }
+        if (landedAny) {
+            double[] best = kept[walk.kept];
+            top = best[0]; slowFrom = best[1]; brake = best[2]; readMs = best[3];
+            keptPower = list[walk.kept]; finish(backwards, least, ""); return;
+        }
         // Every power that was tried had a turn go the wrong way: not a matter of power, so it says what it is.
         String sensorWords = pinpoint ? "the Pinpoint" : "the Control Hub’s IMU";
         if (tried > 0 && wrongWay == tried) { finish(backwards, least, "At every power, a turn went the wrong way, so Torque kept none of them. The drive motors may be on the wrong wheels, or " + sensorWords + " may count a turn the other way from your turn by hand. In Calibrate → Robot → Chassis tuning, run Drive directions and IMU orientation again, then run the tuning again."); return; }
@@ -2012,6 +2145,7 @@ final class TorqueDebugTurn implements Runnable {
             say(again4 ? name + ": something bumped the robot, so Torque makes these turns again"
                 : rounds == 1 ? name + ": a quick check of 4 turns" : String.format(java.util.Locale.US, "%s: round %d of %d", name, round, rounds));
             double base = read(), worst0 = worst, over0 = over, seconds0 = seconds; int turns0 = turns; again4 = false;
+            double[] sums0 = sums == null ? null : sums.clone();
             for (double offset : new double[]{90, 0, -90, 0}) {
                 if (!alive() || blip) break;
                 jolt = 0; pushed = 0; shoved = false; easeAt = Double.NaN; easeTop = 0; rolled = robot.rolls();
@@ -2025,7 +2159,9 @@ final class TorqueDebugTurn implements Runnable {
             }
             // A turn that missed because something hit the robot says nothing about the power: the four turns are made again.
             if ((wentWrong || missed) && !blip && bumped() && bumps < BUMPS && alive()) {
-                bumps++; again4 = true; wentWrong = missed = false; worst = worst0; over = over0; seconds = seconds0; turns = turns0; round--; rest();
+                bumps++; again4 = true; wentWrong = missed = false;
+                worst = worst0; over = over0; seconds = seconds0; turns = turns0; sums = sums0;
+                round--; rest();
             }
         }
         boolean hitAgain = (wentWrong || missed) && bumped();
@@ -2216,8 +2352,8 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
         // A moment after it is set up (or a turn before let it go) it may not have one yet, so it gets a second.
         for (int i = 0; !pin && orientation() == null; i++) {
             if (!alive()) throw new IllegalStateException(TorqueDebugTurn.GONE);
-            if (hubUnresponsive()) throw new TorqueDebugTurn.HeadingUnavailable(TorqueDebugTurn.HUB_DOWN);
-            if (i >= 50) throw new TorqueDebugTurn.HeadingUnavailable("The IMU gives no reading, so Torque did not turn the robot. Check that the IMU chosen in Setup → Configure is the chip this Control Hub has, then save the configuration.");
+            if (hubUnresponsive()) throw new TorqueHeadingUnavailable(TorqueDebugTurn.HUB_DOWN);
+            if (i >= 50) throw new TorqueHeadingUnavailable("The IMU gives no reading, so Torque did not turn the robot. Check that the IMU chosen in Setup → Configure is the chip this Control Hub has, then save the configuration.");
             try { Thread.sleep(20); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Stopped."); }
         }
         for (int j = 0; j < drive.size(); j++) from[j] = debug.motors.get(drive.get(j)).getCurrentPosition();

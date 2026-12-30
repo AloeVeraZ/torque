@@ -53,7 +53,8 @@
     const index=manifest?.i2c?.findIndex(d=>d.n===ch.name&&d.k===ch.kind);
     const key=q=>`i:${ch.name}:${q}`,age=values[key('age')],status=frame?.i?.[index]?.v?.status;
     if(!(index>=0))return `${ch.title} “${ch.name}” not found. Check its name, driver and I²C bus in Setup → Configure, then check the cable.`;
-    if(frame?.i?.[index]?.v?.error||frame?.i?.[index]?.age>staleMs||frame?.on?.[index]===0||frame?.on?.[index]===-1||finite(age)&&age>staleMs)
+    const stale=a=>a!==undefined&&(!finite(a)||a<0||a>staleMs);
+    if(frame?.hubUnresponsive||frame?.i?.[index]?.v?.error||stale(frame?.i?.[index]?.age)||frame?.on?.[index]===0||frame?.on?.[index]===-1||stale(age))
       return `No fresh readings from ${ch.title} “${ch.name}”. Check its wiring and power, then look for a hardware fault in Setup → Debug.`;
     if(ch.kind==='pinpoint'&&(typeof status!=='string'||!status))return 'Pinpoint did not report its status. Check the driver and connection in Setup → Debug.';
     if(ch.kind==='pinpoint'&&status.toUpperCase()!=='READY'){
@@ -159,7 +160,7 @@
     const blocked=travel=>conflict?`${ch.title} “${ch.name}” does not match the hub or I²C bus in Setup → Configure. Check its wiring.`:!manifest||!frame?source==='simulation'?'':'Start Torque Debug to check the configured odometry.':health(ch,manifest,frame,values,travel);
     const label={kind:ch.kind,name:ch.name,deviceTitle:ch.title};
     const localizer=ch.kind&&inConfiguration(project,ch.name,ch.kind)?[{...label,id:'odo-heading',title:'Odometry heading',detail:`Watch ${ch.title} at rest and check a marked turn.`,blocked:blocked(false)},
-      ...(ch.xy?[{...label,id:'odo-travel',title:'Odometry travel',detail:`Compare ${ch.title} with forward and sideways floor marks.`,blocked:blocked(true)}]:[])]:[];
+      ...(ch.xy?[{...label,id:'odo-travel',title:'Odometry travel',detail:`Track ${ch.title} forward, backward, left and right. Compare each direction with measured travel.`,blocked:blocked(true)}]:[])]:[];
     return [...installed(project,ch,manifest).map(row=>deviceStep(row,{source,manifest,frame,limelightAvailable})),...localizer];
   }
 
@@ -171,7 +172,9 @@
       Object.fromEntries(ch.pods.map(p=>[p.key,`m:${p.name}:pos`]));
     let origin=null,hubContinuous=true;
     return (v,t)=>{
-      const h=readHeading(v,t/1000)*(absolute?1:ch.hubScale);
+      const heading=readHeading(v,t/1000);
+      if(!finite(heading))return null;
+      const h=heading*(absolute?1:ch.hubScale);
       const parsed=absolute?v:{...v,[`i:${ch.imu}:yaw`]:h};
       if(tr&&!tr.zeroed&&!tr.zero(parsed))return null;
       const pose=tr?tr.update(parsed):null;
@@ -186,17 +189,66 @@
     };
   }
 
+  const moves=[['forward',1],['forward',-1],['strafe',1],['strafe',-1]];
+  const moveName=(axis,d)=>axis==='forward'?(d===1?'forward':'backward'):(d===1?'left':'right');
+  const pinScale=ch=>ch.odo.pinpoint.ticksPerMm??C().POD_TYPES[ch.odo.pinpoint.pods].ticksPerMm;
+  function channels(ch){
+    if(ch.kind==='pinpoint')return ['x','y'].map(key=>({key,name:'Pinpoint '+key.toUpperCase()+' pod',
+      axis:key==='x'?'forward':'strafe',offset:ch.odo.pinpoint[key+'Offset'],reversed:ch.odo.pinpoint[key+'Reversed'],ticks:pinScale(ch)*mm}));
+    return ch.pods.map(p=>({...p,axis:p.key==='perp'?'strafe':'forward',offset:p.key==='perp'?p.x:p.y,
+      reversed:!!p.reversed!==!!p.turned,ticks:ch.podTicksPerIn/(p.scale||1)}));
+  }
+
+  // Look at each signed counter before averaging parallel wheels. A loose pod can
+  // disappear in the average, and two cross-axis counters can cancel each other.
+  function travelReading(ch,axis,direction,pose,reference){
+    const along=axis==='forward',observed=along?pose.x:pose.y,cross=along?pose.y:pose.x;
+    const position={x:round(pose.x),y:round(pose.y),heading:round(pose.h)};
+    const pods=channels(ch),active=pods.filter(p=>p.axis===axis),counts=pose.counts;
+    const distance=p=>counts[p.key]*(p.reversed?-1:1)/p.ticks+(p.axis==='forward'?1:-1)*p.offset*rad(pose.h);
+    const limit=Math.max(1,Math.abs(reference??observed)*.12);
+    const quiet=active.find(p=>!finite(counts[p.key])||Math.abs(counts[p.key])<6);
+    const across=pods.find(p=>p.axis!==axis&&Math.abs(distance(p))>limit);
+    const reversed=active.find(p=>distance(p)*direction<=0);
+    const weak=active.find(p=>Math.abs(distance(p))<Math.max(.1,Math.abs(reference??observed)*.4));
+    const straight=Math.abs(pose.h)<=5&&Math.abs(cross)<=limit&&!across;
+    const move=moveName(axis,direction);
+    let fault='';
+    if(quiet)fault=quiet.name+' did not count during the '+move+' move. '+(across?'Check for swapped pod ports with '+across.name+'.':'Check the cable and wheel contact.');
+    else if(across)fault=across.name+' counted across the '+move+' move. Check the pod axes, ports and straightness of the path.';
+    else if(!straight)fault='The robot veered during the '+move+' move. Repeat on a straight line.';
+    else if(reversed)fault=reversed.name+' counted backward during the '+move+' move. Check its encoder direction.';
+    else if(weak)fault=weak.name+' barely counted during the '+move+' move. Check wheel contact.';
+    else if(observed*direction<=Math.abs(cross))fault=ch.title+' disagreed with the '+move+' direction. Check its mounting and axes.';
+    const detail=move+' · X '+position.x+' in, Y '+position.y+' in, heading '+position.heading+'°'+
+      (pods.length?' · '+pods.map(p=>p.name+' '+Math.round(counts[p.key])).join(', ')+' ticks':'')+'.';
+    return {move,position,observed:round(observed),cross:round(cross),heading:position.heading,straight,counts,agrees:!fault,
+      detail:fault?fault+' '+detail:detail};
+  }
+
+  function driveDistance(reference,names,pulse,axis,direction){
+    // The drive encoders are independent only when none of their ports carries a dead wheel.
+    if(reference?.source!=='measured')return;
+    const motors=['frontLeft','frontRight','backLeft','backRight'].map(slot=>reference.motors?.[slot]);
+    if(motors.some(m=>!m?.name||!names.includes(m.name)||Math.abs(m.sign)!==1)||new Set(motors.map(m=>m.name)).size!==4)return;
+    const ticks=motors.map((m,i)=>{
+      const j=names.indexOf(m.name);
+      return (pulse.e1[j]-pulse.e0[j])*m.sign*(axis==='strafe'?[-1,1,1,-1][i]:1);
+    });
+    const mean=avg(ticks),distance=mean*reference[axis+'InchesPerTick'];
+    if(validReference(axis,distance,direction)&&ticks.every(n=>Math.abs(n/mean-1)<=.1))return round(distance);
+  }
+
   // Observe the existing IMU turns and four translations. This reader never sends commands.
   function automatic(project,debug,reference){
     const ch=setup(project),configuration=dependency(project,ch),checks=[];
-    const slots=['frontLeft','frontRight','backLeft','backRight'];
     const initial=debug.latest()?.manifest;
     const index=initial?.i2c?.findIndex(d=>d.n===ch.name&&d.k===ch.kind);
     let problem='';
     function observe(id){
       if(problem)return;
       const turn=id==='cw'||id==='ccw',strafe=id==='left'||id==='right';
-      if(turn?ch.kind==='imu':!ch.xy)return;
+      if(turn?ch.kind==='imu':!ch.xy||!['forward','reverse','left','right'].includes(id))return;
       const axis=turn?'heading':strafe?'strafe':'forward',direction=['cw','reverse','right'].includes(id)?-1:1;
       const read=observer(ch,!turn);
       let pose,last,first,deviceAt;
@@ -222,36 +274,31 @@
         sample(debug.latest()?.frame,debug.values());
         if(problem)return;
         if(deviceAt===first){problem=ch.title+' did not update during the move. Check the cable and I²C bus.';return;}
-        const observed=turn?pose.h:strafe?pose.y:pose.x,cross=strafe?pose.x:pose.y;
-        const magnitudeOK=turn&&Math.abs(Math.abs(observed)-Math.abs(pulse.dYaw))<=Math.max(5,Math.abs(pulse.dYaw)*.08);
-        const keys=turn||ch.kind==='otos'?[]:ch.kind==='pinpoint'?[strafe?'y':'x']:
-          ch.pods.filter(p=>(p.key==='perp')===strafe).map(p=>p.key);
-        const quiet=keys.find(k=>!finite(pose.counts[k])||Math.abs(pose.counts[k])<6);
-        const straight=!turn&&Math.abs(pose.h)<=5&&Math.abs(cross)<=Math.max(1,Math.abs(observed)*.12);
-        const agrees=turn?observed*direction>0&&magnitudeOK:
-          straight&&!quiet&&observed*direction>0&&Math.abs(observed)>Math.abs(cross);
-        const unit=turn?'degrees':'inches';
-        const detail=quiet?ch.title+' '+quiet+' pod did not count. Check the pod cable and wheel contact.':
-          !agrees?ch.title+' disagreed during the '+id+' move. Check mounting, pod direction and wiring.':
-          ch.title+' · '+id+' measured '+round(observed,2)+' '+unit+'.';
-        const row={id:turn?'odo-heading':'odo-travel',axis,direction,grade:agrees?'observed':'mismatch',
-          automatic:true,observed:round(observed),unit,counts:pose.counts,agrees,straight,detail};
-        if(turn)row.magnitudeOK=magnitudeOK;
-        // Only independently calibrated drive counters can supply a distance reference.
-        if(!turn&&agrees&&Array.isArray(pulse.e1)&&Array.isArray(pulse.e0)){
-          const ticks=names.map((_,i)=>Math.abs(pulse.e1[i]-pulse.e0[i]));
-          if(ticks.length===4&&ticks.every(n=>n>=I().LIMITS.encTicks&&Math.abs(n/avg(ticks)-1)<=.1))
-            row.driveTicks=round(avg(ticks));
+        let row;
+        if(turn){
+          const observed=round(pose.h),magnitudeOK=Math.abs(Math.abs(observed)-Math.abs(pulse.dYaw))<=Math.max(5,Math.abs(pulse.dYaw)*.08);
+          const agrees=observed*direction>0&&magnitudeOK;
+          row={id:'odo-heading',axis,direction,observed,magnitudeOK,unit:'degrees',counts:pose.counts,agrees,
+            detail:agrees?ch.title+' · '+id+' measured '+observed+' degrees.':ch.title+' disagreed during the '+id+' move. Check mounting and wiring.'};
+        }else{
+          let driveTicks,measured;
+          if(Array.isArray(names)&&names.length===4&&new Set(names).size===4&&Array.isArray(pulse.e1)&&Array.isArray(pulse.e0)&&
+             [pulse.e0,pulse.e1].every(a=>a.length===4&&a.every(finite))&&!ch.pods.some(p=>names.includes(p.name))){
+            const ticks=names.map((_,i)=>Math.abs(pulse.e1[i]-pulse.e0[i]));
+            if(ticks.every(n=>n>=I().LIMITS.encTicks&&Math.abs(n/avg(ticks)-1)<=.1)){
+              driveTicks=round(avg(ticks));
+              measured=driveDistance(reference,names,pulse,axis,direction);
+            }
+          }
+          row={id:'odo-travel',axis,direction,unit:'inches',...travelReading(ch,axis,direction,pose,measured)};
+          if(driveTicks)row.driveTicks=driveTicks;
+          if(finite(measured)){
+            row.reference=measured;
+            row.detail+=' Measured drive reference '+measured+' in.';
+          }
         }
-        if(!turn&&reference&&agrees&&row.driveTicks){
-          const ticks=slots.map((slot,i)=>{
-            const m=reference.motors[slot],j=names.indexOf(m.name);
-            return (pulse.e1[j]-pulse.e0[j])*m.sign*(strafe?[-1,1,1,-1][i]:1);
-          });
-          const distance=avg(ticks)*reference[axis+'InchesPerTick'];
-          if(validReference(axis,distance,direction)&&ticks.every(n=>Math.abs(n/avg(ticks)-1)<=.1))
-            row.reference=round(distance);
-        }
+        row.automatic=true;
+        row.grade=row.agrees?'observed':'mismatch';
         // Moves made again replace the try before: one travel row and two turns each way (as ui/imu-drive-cal.js makes them).
         const before=checks.filter(c=>c.axis===axis&&c.direction===direction);
         if(before.length>=(turn?2:1))checks.splice(checks.indexOf(before[0]),1);
@@ -272,7 +319,7 @@
       const complete=['heading','forward','strafe'].every(axis=>
         (axis==='heading'?ch.kind==='imu':!ch.xy)||[1,-1].every(d=>checks.some(c=>c.axis===axis&&c.direction===d)));
       const issue=changed?'The sensor setup changed. Run Chassis tuning again.':blocked?.blocked||problem||
-        checks.find(c=>!c.agrees)?.detail||(!complete?'Run Chassis tuning to record both directions on each axis.':'');
+        checks.find(c=>!c.agrees)?.detail||reciprocalIssue(ch,checks)||(!complete?'Run Chassis tuning to record both directions on each axis.':'');
       const candidate=!issue&&!P().measured(project).localizer&&checks.filter(c=>finite(c.reference)).length===4?proposal(ch,checks)||null:null;
       // Reciprocal travel estimates model wheel slip in simulation only. Never use them to calibrate their own sensor.
       const tracking={hardware:A().dependency(project,'localizer')};
@@ -282,7 +329,8 @@
         if(scale)tracking[axis]=scale;
       }
       return {ok:!issue,source:'control-hub',configuration,checks,candidate,tracking,
-        text:issue||ch.title+' responded in both directions.'+(ch.xy&&!candidate?' Absolute scale was kept.':'')};
+        text:issue||ch.title+(ch.xy?' tracked forward, backward, left and right.':' responded in both directions.')+
+          (ch.xy&&!candidate?' Absolute scale was kept.'+(checks.filter(c=>finite(c.reference)).length<4?' Use measured floor marks to tune distance.':''):'')};
     }
     return {observe,result};
   }
@@ -331,7 +379,9 @@
     let t=frameTime(frame), seen=now(), fresh=false, failure=health(ch,manifest,frame,data,travel);
     let p=finite(t)&&!failure?read(data,t):null,low=0,high=0;
     if(!p)throw Error(failure||'No valid odometry sample. Restart Torque Debug and try again.');
-    let failed;
+    const device=manifest.i2c.findIndex(d=>d.n===ch.name&&d.k===ch.kind);
+    const stampOf=f=>f.i?.[device]?.at??f.t-(f.i?.[device]?.age??0);
+    let deviceTime=stampOf(frame),midpoint,failed;
     const fault=new Promise(resolve=>{failed=resolve;});
     function fail(text){
       if(failure)return;
@@ -350,11 +400,17 @@
       if(!finite(stamp)||stamp<t||stamp-t>staleMs){fail('Odometry telemetry restarted or has a gap. Repeat the check.');return;}
       if(stamp===t||failure)return;
       const latest=debug.latest();
+      if(latest.manifest!==manifest){fail('Torque Debug changed during the odometry check.');return;}
       const problem=health(ch,latest.manifest,f,v,travel);
       if(problem){fail(problem);return;}
+      const at=stampOf(f);
+      if(!finite(at)||at<deviceTime){fail('Odometry sensor time restarted. Repeat the check.');return;}
+      if(at===deviceTime)return;
+      deviceTime=at;
       const next=read(v,stamp);
       if(!next){fail('The odometry sample could not be read.');return;}
       t=stamp;seen=now();fresh=true;p=next;low=Math.min(low,p.h);high=Math.max(high,p.h);
+      if(!travel&&Math.abs(p.h-90)<Math.abs((midpoint?.h??0)-90))midpoint=p;
     });
     const timer=setInterval(guard,100);
     try{
@@ -362,7 +418,7 @@
       if(!guard()||!active())throw Error(failure||'Odometry check stopped.');
       if(reference===null||reference==='stop'||reference===false)throw Error('Odometry check stopped.');
       if(!fresh)throw Error('No new odometry samples arrived during the check.');
-      return {reference,pose:p,stillRange:high-low};
+      return {reference,pose:p,stillRange:high-low,midpoint};
     }finally{
       clearInterval(timer);off?.();
     }
@@ -378,51 +434,105 @@
     const {reference,pose}=run,heading=axis==='heading',observed=heading?pose.h:axis==='forward'?pose.x:pose.y;
     if(!validReference(axis,reference,direction)||!finite(observed))
       throw Error(heading?'Enter the marked angle turned.':'Measure at least 6 inches between the marks and enter that distance.');
-    const cross=heading?null:axis==='forward'?pose.y:pose.x;
-    const straight=heading||Math.abs(pose.h)<=5&&Math.abs(cross)<=Math.max(1,Math.abs(reference)*.12);
-    const channels=heading||ch.kind==='otos'?[]:ch.kind==='pinpoint'?
-      [{key:axis==='forward'?'x':'y',name:`Pinpoint ${axis==='forward'?'X':'Y'} pod`}]:
-      ch.pods.filter(p=>axis==='strafe'?p.key==='perp':p.key!=='perp').map(p=>({key:p.key,name:p.name}));
-    const quiet=channels.filter(p=>!finite(pose.counts[p.key])||Math.abs(pose.counts[p.key])<6);
-    const agrees=!quiet.length&&straight&&Math.sign(observed)===direction&&Math.abs(observed-reference)<=Math.max(heading?5:1,Math.abs(reference)*.08);
-    return {id,axis,direction,grade:source==='simulation'?'simulated':agrees?'verified':'mismatch',agrees,straight,
-      observed:round(observed),reference:round(reference),unit:heading?'degrees':'inches',counts:pose.counts,
-      ...(heading?{}:{cross:round(cross),heading:round(pose.h)}),
-      ...(heading&&finite(pose.hubYaw)?{hubYaw:round(pose.hubYaw),detail:`The hub IMU read ${round(pose.hubYaw,1)} degrees during the same turn.`}:
-        quiet.length?{detail:`${quiet.map(p=>p.name).join(' and ')} did not count during the marked move. Check the pod and cable.`}:{})};
+    const reading=heading?{observed:round(observed),counts:pose.counts,straight:true}:travelReading(ch,axis,direction,pose,reference);
+    const agrees=reading.agrees!==false&&Math.sign(observed)===direction&&Math.abs(observed-reference)<=Math.max(heading?5:1,Math.abs(reference)*.08);
+    const row={id,axis,direction,...reading,grade:source==='simulation'?'simulated':agrees?'verified':'mismatch',agrees,
+      reference:round(reference),unit:heading?'degrees':'inches'};
+    if(heading&&finite(pose.hubYaw)){
+      row.hubYaw=round(pose.hubYaw);
+      row.detail=`The hub IMU read ${round(pose.hubYaw,1)} degrees during the same turn.`;
+    }
+    if(heading&&run.centered){
+      row.centered=true;
+      if(run.midpoint&&run.stillRange<=observed+5)row.midpoint={heading:round(run.midpoint.h),counts:run.midpoint.counts};
+    }
+    return row;
   }
 
   function repeat(values){
-    if(values.length!==2||values[0]*values[1]<=0)return null;
+    if(values.length!==2||!values.every(finite)||values[0]*values[1]<=0)return null;
     const mean=avg(values);
     return values.every(x=>Math.abs(x/mean-1)<=.04)?mean:null;
   }
 
+  // A measured distance is required for tuning. Drive ticks alone can reveal a
+  // slipping or asymmetric pod, but cannot establish an absolute scale.
+  function reciprocalIssue(ch,checks){
+    for(const p of channels(ch)){
+      const pair=checks.filter(c=>c.axis===p.axis&&c.id==='odo-travel');
+      if(pair.length!==2)continue;
+      const measured=pair.every(c=>finite(c.reference));
+      if(!measured&&!pair.every(c=>c.driveTicks>0))continue;
+      const rates=pair.map(c=>c.counts?.[p.key]/(measured?c.reference:c.direction*c.driveTicks));
+      if(!repeat(rates))return p.name+' disagreed between '+moveName(p.axis,1)+' and '+moveName(p.axis,-1)+'. Check wheel contact and repeat with floor marks.';
+    }
+    return '';
+  }
+
+  // Only a marked, centered hand turn can measure the moment arms. A short
+  // powered yaw check has no independent center and must never tune offsets.
+  const validOffset=value=>finite(value)&&Math.abs(value)<=36;
+  function turnOffsets(ch,checks,travel,rates){
+    const turn=checks.find(c=>c.axis==='heading'&&c.centered&&c.grade==='verified'&&c.agrees);
+    if(!turn||!checks.some(c=>c.axis==='stationary'&&c.grade==='verified'&&c.agrees)||
+       !travel.every(c=>!c.automatic&&c.grade==='verified'&&c.agrees)||
+       !finite(turn.reference)||Math.abs(turn.reference-180)>10||!finite(turn.observed)||Math.abs(turn.observed-turn.reference)>5||
+       !finite(turn.midpoint?.heading)||Math.abs(turn.midpoint.heading-90)>20)return null;
+    const offsets={};
+    for(const p of channels(ch)){
+      const count=turn.counts?.[p.key],half=turn.midpoint.counts?.[p.key];
+      if(!finite(count)||!finite(half)||!rates[p.key])return null;
+      const inches=count/rates[p.key],expected=inches*turn.midpoint.heading/turn.observed;
+      if(Math.abs(half/rates[p.key]-expected)>Math.max(.5,Math.abs(inches)*.06))return null;
+      const offset=round((p.axis==='forward'?-1:1)*inches/rad(turn.reference));
+      if(!validOffset(offset))return null;
+      offsets[p.key]=offset;
+    }
+    if(Object.values(offsets).every(n=>n===0))return null;
+    if(ch.loc==='odometry3'&&!(offsets.par_left>offsets.par_right))return null;
+    return offsets;
+  }
+
   // The settings the marks ask for; false when they agree with Setup, null when they do not say.
-  function proposal(ch,checks){
+  function proposal(ch,checks,geometry={}){
     const travel=checks.filter(c=>c.id==='odo-travel');
-    if(travel.length!==4||!travel.every(c=>c.straight))return null;
-    const ratios=(axis,key)=>repeat(travel.filter(c=>c.axis===axis).map(c=>c.counts[key]/c.reference));
+    if(travel.length!==4||!moves.every(([axis,d])=>travel.some(c=>c.axis===axis&&c.direction===d&&c.straight&&
+      validReference(axis,c.reference,d)&&(!c.automatic||c.agrees))))return null;
+    const pods=channels(ch),rates={};
+    for(const p of pods){
+      const pair=travel.filter(c=>c.axis===p.axis);
+      if(pair.some(c=>!finite(c.counts?.[p.key])||Math.abs(c.counts[p.key])<6))return null;
+      // A little yaw rolls the pod through its own arc, even along a straight path.
+      const rate=repeat(pair.map(c=>{
+        const arc=(p.axis==='forward'?-1:1)*p.offset*rad(c.heading??0);
+        return c.counts[p.key]/(c.reference+arc);
+      }));
+      if(!rate)return null;
+      rates[p.key]=rate;
+    }
+    const offsets=geometry.offsets=turnOffsets(ch,checks,travel,rates);
+    const adjust=offsets&&pods.some(p=>Math.abs(offsets[p.key]-p.offset)>=.1);
+    const detail=adjust?' Centered turn measured '+pods.map(p=>p.name+' offset '+offsets[p.key]+' in').join(', ')+'.':'';
     if(ch.kind==='pinpoint'){
       if(!travel.every(c=>Math.sign(c.observed)===c.direction))return null;
-      const x=ratios('forward','x'),y=ratios('strafe','y');
+      const {x,y}=rates;
       if(!x||!y||Math.abs(Math.abs(x/y)-1)>.06)return null;
-      const ticksPerMm=round(avg([Math.abs(x),Math.abs(y)])/mm,5);
-      const current=ch.odo.pinpoint.ticksPerMm??C().POD_TYPES[ch.odo.pinpoint.pods].ticksPerMm;
-      if(ticksPerMm/current<.5||ticksPerMm/current>2)return null;
-      if(Math.abs(ticksPerMm/current-1)<.015)return false;
-      return {kind:'pinpoint',settings:{ticksPerMm},text:`Use ${ticksPerMm} ticks/mm for the Pinpoint. Both pods agreed in both directions.`};
+      const measured=round(avg([Math.abs(x),Math.abs(y)])/mm,5),current=pinScale(ch);
+      if(measured/current<.5||measured/current>2)return null;
+      const ticksPerMm=Math.abs(measured/current-1)<.015?current:measured;
+      if(!adjust&&ticksPerMm===current)return false;
+      return {kind:'pinpoint',settings:{ticksPerMm,...(adjust?{xOffset:offsets.x,yOffset:offsets.y}:{})},
+        text:`Use ${ticksPerMm} ticks/mm for the Pinpoint. Both pods agreed in both directions.`+detail};
     }
     if(ch.kind!=='imu')return null;
     const settings={};
-    for(const p of ch.pods){
-      const axis=p.key==='perp'?'strafe':'forward',rate=ratios(axis,p.key);
-      if(!rate)return null;
-      const scale=round(ch.podTicksPerIn/Math.abs(rate),5),reversed=rate<0;
+    for(const p of pods){
+      const rate=rates[p.key],scale=round(ch.podTicksPerIn/Math.abs(rate),5),reversed=rate<0;
       if(scale<.8||scale>1.25)return null;
-      if(reversed!==p.reversed||Math.abs(scale/(p.scale||1)-1)>=.015)settings[p.key]={reversed,scale};
+      if(adjust||reversed!==p.reversed||Math.abs(scale/(p.scale||1)-1)>=.015)
+        settings[p.key]={reversed,scale,...(adjust?{[p.axis==='forward'?'y':'x']:offsets[p.key]}:{})};
     }
-    return Object.keys(settings).length?{kind:'pods',settings,text:'Use the measured scale and direction of each tracking wheel.'}:false;
+    return Object.keys(settings).length?{kind:'pods',settings,text:'Use the measured scale and direction of each tracking wheel.'+detail}:false;
   }
 
   // A device can fail while Torque Debug continues to report the rest of the robot.
@@ -558,8 +668,10 @@
           checks.push({id,axis:'stationary',observed:round(stationary.stillRange),unit,limit:1.5,agrees,
             grade:source==='simulation'?'simulated':agrees?'verified':'mismatch'});
         }
-        for(const [axis,direction] of heading?[['heading',1]]:[['forward',1],['forward',-1],['strafe',1],['strafe',-1]]){
-          const mark=heading?'Square the robot to a starting line. Mark a left turn of about 90° around the center of the chassis.':
+        const centered=heading&&source==='control-hub'&&ch.xy&&channels(ch).length>0&&ids.includes('odo-travel');
+        for(const [axis,direction] of heading?[['heading',1]]:moves){
+          const mark=centered?'Mark the center of the chassis on the floor and a 180° left turn. Rotate slowly by hand around the fixed center to measure pod offsets.':
+            heading?'Square the robot to a starting line. Mark a left turn of about 90° around the center of the chassis.':
             `Mark a straight path of at least 6 inches for this move. ${titleOf(axis,direction)} during the next step.`;
           const existing=ctx.captures?.find(r=>r.axis===axis&&r.direction===direction&&r.source===source&&r.configuration===configuration&&r.independent);
           if(existing){checks.push(moveCheck(ch,id,axis,direction,existing,source));continue;}
@@ -579,12 +691,13 @@
               `${titleOf(axis,direction)}. Stop at the marked endpoint, then enter the actual ${heading?'angle':'travel'}. ${sign}`;
             return ask({id,phase:'finish',axis,direction,unit:heading?'deg':'in',text});
           });
-          checks.push(moveCheck(ch,id,axis,direction,motion,source));
+          checks.push(moveCheck(ch,id,axis,direction,{...motion,centered},source));
         }
       }
       if(!current())throw Error('The odometry setup changed. Repeat the check.');
       const stock=source==='control-hub'&&P().measured(project).localizer;
-      const candidate=source==='control-hub'&&!stock?proposal(ch,checks)||null:null;
+      const discrepancy=reciprocalIssue(ch,checks),geometry={};
+      const candidate=source==='control-hub'&&!stock&&!discrepancy?proposal(ch,checks,geometry)||null:null;
       const disagreements=checks.filter(c=>!c.kind&&!c.agrees);
       let text=!localizer?(source==='simulation'?'Installed device checks previewed in simulation.':'The selected device checks finished.'):
         source==='simulation'?'Odometry checked in simulation.':disagreements.length?
@@ -592,6 +705,10 @@
       if(localizer&&stock)text+=' The accepted Quickstart settings are still in use.';
       else if(ch.kind==='otos'&&disagreements.length)text+=' Run the OTOS calibration procedure to check its scalars and mount.';
       else if(ch.kind==='pinpoint'&&disagreements.some(c=>c.id==='odo-travel')&&!candidate)text+=' Run the Pinpoint procedure to check pod type, directions and offsets.';
+      if(discrepancy)text=discrepancy;
+      else if(candidate)text+=' '+candidate.text;
+      if(!stock&&checks.some(c=>c.centered)&&!geometry.offsets)
+        text+=' Pod offsets were kept. Check the pod assignments and repeat a slow 180° turn around a fixed center with all four marked moves.';
       return result(true,text,{candidate});
     }catch(e){return result(false,e.message,{recoverable:e.deviceFault===true&&current()});}
   }
@@ -603,15 +720,59 @@
     const ch=setup(project),{kind,settings}=rec.applied;
     if(rec.hardware!==dependency(project,ch)||!settings)return null;
     if(kind==='pinpoint'&&ch.kind==='pinpoint'&&ch.xy){
-      const resolution=settings.ticksPerMm,current=ch.odo.pinpoint.ticksPerMm??C().POD_TYPES[ch.odo.pinpoint.pods].ticksPerMm;
-      if(finite(resolution)&&resolution/current>=.5&&resolution/current<=2)return {kind,settings:{ticksPerMm:resolution}};
+      const {ticksPerMm,xOffset,yOffset}=settings,current=pinScale(ch);
+      const offsets=xOffset!==undefined||yOffset!==undefined;
+      if(offsets&&(!validOffset(xOffset)||!validOffset(yOffset)))return null;
+      if(finite(ticksPerMm)&&ticksPerMm/current>=.5&&ticksPerMm/current<=2)
+        return {kind,settings:{ticksPerMm,...(offsets?{xOffset,yOffset}:{})}};
     }
     if(kind==='pods'&&podLoc(ch.loc)){
       const roles=new Set(ch.pods.map(p=>p.key)),pairs=Object.entries(settings);
+      if(pairs.some(([,p])=>p?.x!==undefined||p?.y!==undefined)){
+        if(!ch.pods.every(p=>validOffset(settings[p.key]?.[p.key==='perp'?'x':'y'])))return null;
+        if(ch.loc==='odometry3'&&!(settings.par_left.y>settings.par_right.y))return null;
+      }
       if(pairs.length&&pairs.every(([role,p])=>roles.has(role)&&typeof p?.reversed==='boolean'&&finite(p.scale)&&p.scale>=.8&&p.scale<=1.25))
         return {kind,settings};
     }
     return null;
+  }
+
+  // Diagnostic runs use the accepted encoder settings. Calibration itself always
+  // samples against Setup so a second run cannot apply the corrections twice.
+  function trackingSetup(project){
+    const ch=setup(project);
+    if(!podLoc(ch.loc))return ch;
+    if(P().measured(project).localizer){
+      const ftc=globalThis.DeckSimFtc||require('./sim-ftc.js');
+      const hardware=ftc.autonomousHardware(project);
+      if(hardware.measuredPodEncoders)ch.pods=hardware.pods.map(p=>({...p,scale:ch.podTicksPerIn/p.ticksPerInch,turned:false}));
+      return ch;
+    }
+    const corrected=applied(project);
+    if(corrected?.kind==='pods')ch.pods=ch.pods.map(p=>{
+      const setting=corrected.settings[p.key],axis=p.key==='perp'?'x':'y';
+      return setting?{...p,[axis]:setting[axis]??p[axis],reversed:setting.reversed,scale:setting.scale,turned:false}:p;
+    });
+    return ch;
+  }
+
+  // A travel-only run has no new information about where the wheels sit.
+  function keepOffsets(ch,measurement,previous){
+    const prior=previous?.settings;
+    if(previous?.kind==='pinpoint'&&prior.xOffset!==undefined){
+      const settings={ticksPerMm:measurement?.settings?.ticksPerMm??pinScale(ch),xOffset:prior.xOffset,yOffset:prior.yOffset};
+      return {kind:'pinpoint',settings};
+    }
+    if(previous?.kind==='pods'&&prior.perp?.x!==undefined){
+      const settings={};
+      for(const p of channels(ch)){
+        const axis=p.key==='perp'?'x':'y';
+        settings[p.key]={reversed:p.reversed,scale:p.scale||1,...measurement?.settings?.[p.key],[axis]:prior[p.key][axis]};
+      }
+      return {kind:'pods',settings};
+    }
+    return measurement||null;
   }
 
   function accept(project,result,{apply=false,live}={}){
@@ -623,15 +784,18 @@
       (source==='simulation'||live?.frame&&!deviceStep(row,{...live,source}).blocked));
     if(checks.some(c=>c.kind?!deviceMatches(c):configuration!==current))return false;
     const record=(project.calibration??={}).chassis??={},key=recordKey(source);
-    const measured=source==='control-hub'&&!P().measured(project).localizer?proposal(ch,checks):null;
+    const geometry={};
+    const measured=source==='control-hub'&&!P().measured(project).localizer&&!reciprocalIssue(ch,checks)?proposal(ch,checks,geometry):null;
     // Marks that all agree with Setup take back a correction an earlier run got wrong.
     const agreed=measured===false&&checks.every(c=>c.kind||c.grade==='verified');
     const previous=record[key],valid=previous?.hardware===current&&Array.isArray(previous.checks);
+    let correction=valid?previous.applied:null;
+    if((apply&&measured)||agreed)correction=geometry.offsets?measured||null:keepOffsets(ch,measured,applied(project));
     const ids=new Set(checks.map(c=>c.id));
     record[key+'Before']=previous||false;
     const kept=(previous?.checks||[]).filter(c=>!ids.has(c.id)&&(c.kind||valid));
     record[key]={source,checks:[...kept,...checks],configuration:current,
-      at:new Date().toISOString(),applied:apply&&measured||(valid&&!agreed?previous.applied:null),hardware:current};
+      at:new Date().toISOString(),applied:correction,hardware:current};
     return record[key];
   }
 
@@ -641,5 +805,5 @@
     if(before)record[key]=before;else delete record[key];
     delete record[key+'Before'];return true;
   }
-  return {steps,automatic,isStepId,inConfiguration,runSelected,accept,undo,dependency,applied,counterName};
+  return {steps,automatic,trackingSetup,isStepId,inConfiguration,runSelected,accept,undo,dependency,applied,counterName};
 });

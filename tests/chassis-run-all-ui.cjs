@@ -56,12 +56,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
       });
     });
     const core=['imu-still','motor-encoder','wheel-map','directions','sample-moves','encoder-speed','turn'];
-    const ids=['imu-still','power','balance','turn-response','relative-turn','odometry-line'];
+    const ids=['imu-still','power','turn-response','relative-turn','odometry-line'];
     assert.deepEqual(await page.evaluate(()=>rig.runs),[]);
     assert.deepEqual(Object.keys(await states()).filter(k=>k.startsWith('test:')),ids.map(k=>'test:'+k));
     await go();
     await start.waitFor();assert.equal(await setup.count(),0);
-    assert.deepEqual(await samples(),Array(10).fill(4),'six power, two balance and two turn pulses, no duplicate relative turns or stand check');
+    assert.deepEqual(await samples(),Array(8).fill(4),'six power pulses also check balance and two turn pulses, no duplicate relative turns or stand check');
     // This station's configuration has no odometry sensor: one list, no odometry part, and the straight-line check (drive
     // encoders here) waits for the wheel travel Run All measures.
     const second=['devices','odometry'];
