@@ -143,7 +143,9 @@ class SimEngine{
     // How the robot's parts move (joints, actuators, actions): drawn from the joint values each frame carries.
     const kinematics=Kin.forEngine(raw.kinematics);
     this.config={field,physics,start,mechanisms,kinematics,alliance:raw.alliance==='blue'?'blue':'red',controller:raw.controller==='motionmodule'?'motionmodule':'ftc',timing:Timed.settings(raw.timing),elements:field!=='empty'&&raw.elements!==false,robot:config.robot(raw.robot,raw.controller==='motionmodule'?'motionmodule':'ftc'),bounds:config.bounds({...raw,field}),sensors:sensorConfig(raw.controller==='motionmodule'?{...raw.sensors,localization:config.localization('motionmodule',raw.sensors?.localization)}:raw.sensors,raw.robot,raw.controller==='motionmodule'?'motionmodule':'ftc'),tuning:raw.tuning&&typeof raw.tuning==='object'?raw.tuning:{}};
-    const response=this.config.controller==='ftc'&&this.config.robot.drivetrain==='mecanum'?raw.driveResponse:null;
+    const drive=this.config.robot.drivetrain,share=raw.driveResponse?.swerveShare;
+    const response=this.config.controller!=='ftc'?null:drive==='mecanum'?raw.driveResponse:
+      config.drives[drive]?.engine==='swerve'&&finite(share)&&share>=.4&&share<=1?{swerveShare:share}:null;
     this.driveResponse=response||null;
     if(finite(response?.gyroDrift)&&response.gyroDrift>=0&&response.gyroDrift<=120)this.config.sensors.gyroDrift=response.gyroDrift;
     this.origin=field==='empty'?{x:this.config.bounds.x1/2,y:this.config.bounds.y1/2}:{x:OFFSET,y:OFFSET};
@@ -165,7 +167,7 @@ class SimEngine{
       bounds:field==='empty'?this.config.bounds:{x0:OFFSET-F.bounds.halfX,y0:OFFSET-F.bounds.halfY,x1:OFFSET+F.bounds.halfX,y1:OFFSET+F.bounds.halfY},fieldZones,
       footprint:{front:ext.front,rear:ext.rear,half:ext.half},
       robot:{...this.config.robot},driveProfile:config.drives[this.config.robot.drivetrain],
-      driveResponse:this.driveResponse,drive:{maxSpeed:dp.maxSpeed*this.forwardScale,maxStrafe:dp.maxSpeed*dp.strafeMult*this.strafeScale,maxTurnDeg:dp.maxTurn*DEG,accel:dp.accel},
+      driveResponse:this.driveResponse,drive:{maxSpeed:dp.maxSpeed*this.forwardScale*this.swerveShare,maxStrafe:dp.maxSpeed*dp.strafeMult*this.strafeScale*this.swerveShare,maxTurnDeg:dp.maxTurn*DEG*this.swerveShare,accel:dp.accel},
       mechanisms:this.config.mechanisms,alliance:this.config.alliance,target:Mech.target(this.config.mechanisms,field,this.config.alliance),
       timing:{...this.config.timing},sensors:this.config.sensors,localizationName:LOCALIZATION[this.config.sensors.localization],tuning:this.tuning(r.spec)};
     this.emitFrame(true);return this.info;
@@ -178,6 +180,12 @@ class SimEngine{
     // The motors that drive it: one a wheel or module, two a module on a differential swerve.
     const motors=config.WHEELS_OF[R.drivetrain].length*(R.drivetrain.startsWith('diffSwerve')?2:1);
     const spec={length:R.length,width:R.width,heightIn:R.heightIn,massLb:R.massLb,driveRpm:R.driveRpm,deckWheelMm:R.wheelDiameterMm,deckDriveMotors:motors,drivetrain,deckIntakeReach:bodyOnly?0:R.intakeIn,deckBodyOnly:bodyOnly,...(m.enabled?Mech.engineSpec(m):{})};
+    // Use the same module order and turn centre as the exported TeleOp and autonomous.
+    if(drivetrain==='swerve'){
+      const centre=config.turnCentre(R);
+      spec.moduleLayout=config.moduleLayout(R).map(({key,x,y})=>({key,
+        x:config.fromCentre(R,'x',x,centre),y:config.fromCentre(R,'y',y,centre)}));
+    }
     this.modulesNow=null;this.world=D.createWorld({game:c.field,alliance:c.field==='biobuzz'?c.alliance:'blue',spec,physics:c.physics,bounds:this.half(),elements:c.elements});
     // Without mechanisms the robot is a pushbot: it carries nothing. With them it keeps up to
     // `preload` of the pieces the game stages in or on the robot.
@@ -189,7 +197,9 @@ class SimEngine{
     // Apply the measured loss to both the follower's characterization runs and every simulated route.
     const dp=D.driveParams(spec),factor=(rate,limit)=>finite(rate)&&rate>0&&limit>0?clamp(rate/limit,.15,1):1;
     this.forwardScale=factor(this.driveResponse?.forward,dp.maxSpeed);
-    this.strafeScale=factor(this.driveResponse?.strafe,dp.maxSpeed*dp.strafeMult);spec.driveScale={forward:this.forwardScale,left:this.strafeScale};
+    this.strafeScale=factor(this.driveResponse?.strafe,dp.maxSpeed*dp.strafeMult);
+    this.swerveShare=drivetrain==='swerve'?this.driveResponse?.swerveShare??1:1;
+    spec.driveScale={forward:this.forwardScale,left:this.strafeScale,swerve:this.swerveShare};
     // Mechanisms: intake sides, separate pollen and nectar capacity, and fixed shooters that keep the heading mechanismTick gives them.
     if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)spec.intakeMount=mount;spec.deckCaps={...m.capacity};spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');spec.deckShooterPieces=m.shooters.map(s=>Mech.shoots(s)?s.pieces:null);spec.deckLaunch=m.shooters.map((s,i)=>Mech.mountOffset(i&&s.sharesTurret?m.shooters[0].mount:s.mount,c.robot));
       // Each intake's box is its hitbox: it sticks out past the frame, and a piece must touch it to be taken.
@@ -217,7 +227,7 @@ class SimEngine{
   // Measure the simulated drivetrain: free speed,
   // then braking distance from two speeds (forward, strafe, turn) on a separate empty world.
   tuning(spec){
-    const D=this.physicsHost,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,this.forwardScale,this.strafeScale]);
+    const D=this.physicsHost,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,spec.moduleLayout,this.forwardScale,this.strafeScale,this.swerveShare]);
     if(this._tuning?.key===key)return this.userTuning(this._tuning.value);
     // An open world has no walls: measure free motion, not a collision.
     const make=()=>D.createWorld({game:'open',spec});
@@ -641,12 +651,12 @@ class SimEngine{
       modules:this.moduleAngles(t),
       fieldState:{game:this.config.field,time:this.world.time,tick:this.world.tick,balls:this.world.balls.map(b=>({...b,pos:{...b.pos},state:{...b.state}})),robots:[],biobuzz:this.world.biobuzz?structuredClone(this.world.biobuzz):undefined}};
   }
-  // Where a swerve's modules point (radians, left +), one per module. The physics drives the body with four corner modules;
-  // a four-module swerve reports those, a two- or three-module one its own modules worked out from how the body moves.
+  // Report the simulated steering angles, including lag and holds at rest.
+  // Older physics bundles only tracked four corners. Estimate missing angles there.
   moduleAngles(t){const r=this.config.robot,n=config.moduleCount(r.drivetrain);if(!n||config.drives[r.drivetrain]?.engine!=='swerve')return null;
-    const own=this.world.robots[0].moduleAngles;if(n===4)return Array.isArray(own)?own.slice(0,4):null;
+    const body=this.world.robots[0],own=body.moduleAngles;if(Array.isArray(own)&&own.length===n&&own.every(finite))return own.slice();
     const h=t.heading,vx=t.vx*Math.cos(h)+t.vy*Math.sin(h),vy=-t.vx*Math.sin(h)+t.vy*Math.cos(h);
-    this.modulesNow=swerveModules(config.moduleLayout(r),vx,vy,t.omega,this.modulesNow?.map(m=>m.angle));return this.modulesNow.map(m=>m.angle);}
+    this.modulesNow=swerveModules(body.spec.moduleLayout??config.moduleLayout(r),vx,vy,t.omega,this.modulesNow?.map(m=>m.angle));return this.modulesNow.map(m=>m.angle);}
   emitFrame(force=false){if(!this.world)return;const now=this.now();if(!force&&now-this.lastFrame<FRAME_MS)return;this.lastFrame=now;this.emit(this.frame());}
   dispose(){this.stopProgram('Closed.');this.playing=false;if(this.timer)clearInterval(this.timer);this.timer=null;if(this.world)this.physicsHost.dispose(this.world);this.world=null;}
 }

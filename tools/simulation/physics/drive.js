@@ -33,8 +33,26 @@ export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const wheels=spec=>[Math.max(1,spec.length/2-2),Math.max(1,spec.width/2-2)];
 const kind=spec=>DRIVES[spec.drivetrain==='xdrive'&&spec.deckDriveMotors===3?'kiwi':spec.drivetrain]||DRIVES.mecanum;
 
+// Older callers provide no layout. A malformed or overlapping layout falls
+// back to the regular arrangement for the same number of modules.
+export function podLayout(spec){
+  const at=spec.moduleLayout,n=Array.isArray(at)?at.length:0;
+  let valid=n>=2&&n<=4;
+  for(let i=0;valid&&i<n;i++){
+    const p=at[i],radius=Math.hypot(p?.x,p?.y);
+    valid=Number.isFinite(p?.x)&&Number.isFinite(p?.y)&&radius>=.1&&Number.isFinite(n*radius*radius);
+    for(let j=0;valid&&j<i;j++)valid=Math.hypot(p.x-at[j].x,p.y-at[j].y)>=.1;
+  }
+  if(valid)return at;
+  const [x,y]=wheels(spec);
+  if(n===2)return [{x:0,y},{x:0,y:-y}];
+  if(n===3)return [{x,y:0},{x:-x,y},{x:-x,y:-y}];
+  return [{x,y},{x,y:-y},{x:-x,y},{x:-x,y:-y}];
+}
 function reference(spec){
-  const d=kind(spec),p={speedMult:d.speed,strafeMult:d.strafe,accelMult:1.12*d.force,turnMult:Math.hypot(spec.length,spec.width)/2/d.radius(...wheels(spec))};
+  // The outermost wheel reaches its speed limit first in a pure turn.
+  const d=kind(spec),radius=spec.drivetrain==='swerve'?Math.max(...podLayout(spec).map(p=>Math.hypot(p.x,p.y))):d.radius(...wheels(spec));
+  const p={speedMult:d.speed,strafeMult:d.strafe,accelMult:1.12*d.force,turnMult:Math.hypot(spec.length,spec.width)/2/radius};
   return referenceDrive(spec,p,spec.driveRpm);
 }
 export function driveParams(spec){const {maxSpeed,strafeMult,maxTurn,turnAccel,accel}=reference(spec);return {maxSpeed:Math.min(maxSpeed,FASTEST),strafeMult,maxTurn,turnAccel,accel};}
@@ -54,14 +72,21 @@ function axis(v,target,a,float){
 
 // The speed a swerve's modules ask for: each turns toward its own way, the short way round, and pulls only along where it points.
 function steer(r,want,top){
-  const [x,y]=wheels(r.spec),at=[[x,y],[x,-y],[-x,y],[-x,-y]],go=at.map(([x,y])=>[want[0]-want[2]*y,want[1]+want[2]*x]);
-  const over=Math.max(1,...go.map(g=>Math.hypot(...g)/top)),sum=[0,0,0];
+  const at=podLayout(r.spec),n=at.length,go=at.map(({x,y})=>[want[0]-want[2]*y,want[1]+want[2]*x]);
+  const over=Math.max(1,...go.map(g=>Math.hypot(...g)/top));
+  // Least-squares fit of wheel velocities to (vx - omega*y, vy + omega*x).
+  // The centroid can differ from the turn centre, e.g. on a default triangle.
+  const cx=at.reduce((s,m)=>s+m.x,0)/n,cy=at.reduce((s,m)=>s+m.y,0)/n;
+  let sx=0,sy=0,cross=0,spread=0;
   r.moduleAngles=go.map((g,i)=>{
-    let angle=r.moduleAngles[i],speed=Math.hypot(...g)/over;if(speed<1e-3)return angle;
+    const x=at[i].x-cx,y=at[i].y-cy;spread+=x*x+y*y;
+    let angle=r.moduleAngles[i]??0,speed=Math.hypot(...g)/over;if(speed<1e-3)return angle;
     let off=wrap(Math.atan2(g[1],g[0])-angle);if(Math.abs(off)>Math.PI/2){off=wrap(off+Math.PI);speed=-speed;}
     const turn=clamp(off,-STEER*SIM_DT,STEER*SIM_DT);angle=wrap(angle+turn);speed*=Math.cos(off-turn);
-    const vx=speed*Math.cos(angle),vy=speed*Math.sin(angle);sum[0]+=vx/4;sum[1]+=vy/4;sum[2]+=(at[i][0]*vy-at[i][1]*vx)/(4*(x*x+y*y));return angle;});
-  return sum;
+    const vx=speed*Math.cos(angle),vy=speed*Math.sin(angle);
+    sx+=vx;sy+=vy;cross+=x*vy-y*vx;return angle;});
+  const omega=spread>1e-8?cross/spread:0;
+  return [sx/n+omega*cy,sy/n-omega*cx,omega];
 }
 
 function axes(spec,p){
@@ -84,7 +109,9 @@ export function drive(r,{forward=0,left=0,turn=0,float=false}){
   if(tank){const a=clamp(forward-turn,-1,1),b=clamp(forward+turn,-1,1);forward=(a+b)/2;turn=(b-a)/2;}
   else if(spec.drivetrain!=='swerve'){const over=Math.max(1,Math.abs(forward)+Math.abs(left)+Math.abs(turn));forward/=over;left/=over;turn/=over;}
   let want=[forward*p.maxSpeed*(spec.driveScale?.forward??1),left*p.maxSpeed*p.strafeMult*(spec.driveScale?.left??1),turn*p.maxTurn];
-  if(spec.drivetrain==='swerve')want=steer(r,want,p.maxSpeed);
+  // The wheels run at the matched speed after steering and normalizing
+  // mixed commands. The steering actuators still turn at their own speed.
+  if(spec.drivetrain==='swerve')want=steer(r,want,p.maxSpeed).map(v=>v*(spec.driveScale?.swerve??1));
   const [vx,vy,angVel]=now.map((v,i)=>axis(v,want[i],limits[i],float));
   const mid=h+between(r.angVel,angVel)*SIM_DT/2,mc=Math.cos(mid),ms=Math.sin(mid);
   return {x:vx*mc-vy*ms,y:vx*ms+vy*mc,angVel};

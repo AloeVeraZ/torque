@@ -308,16 +308,33 @@
   function steerModel(model,continuous){const D=H(),md=D.MODELS[model];
     if(continuous)return md?.kind==='crservo'?model:md?.cr&&D.MODELS[md.cr]?md.cr:'';
     if(md?.kind==='servo')return model;return (md&&D.ACTUATORS.find(x=>x.cr===md.id)?.id)||'axon-max';}
+  // A new pod count changes the drive, steering and feedback rows together. Keep
+  // custom encoder assignments on pods that remain. A fresh default setup
+  // still gets consecutive ports when a student picks three instead of four.
+  function driveWiring(project,key){
+    const C=CFG(),was=swerveFeedback(project),family=C.familyOf(key).family,modules=was?.modules||[],w=H().wiringOf(project.robot);
+    const first=modules.find(m=>m.encoder)?.encoder,model=first?.model;
+    const custom=was?.family===family&&modules.some((m,i)=>{
+      const e=m.encoder;
+      return e&&(e.hub!=='control'||e.port!==i||e.model!==model||e.name!==(m.steer||m.drive).name+'Position');
+    });
+    const keep=new Set(custom?C.modulesOf(key).map(m=>m.key):[]);
+    const gone=new Set(modules.filter(m=>m.encoder&&!keep.has(m.key)).map(m=>m.encoder.id));
+    const wiring={...w,sensors:w.sensors.filter(s=>!gone.has(s.id))};
+    if(family!=='swerve'&&family!=='diffSwerve')return H().sanitizeWiring(wiring);
+    const robot=C.robot({...project.robot,drivetrain:key,wiring},project.controller);
+    return setSwerveFeedback({...project,robot},{on:was?!!first:family==='swerve',model,keepExisting:custom});
+  }
   // Ticks (on) or unticks every module's output-shaft encoder, or with on undefined changes only the encoders' model.
   // model: the encoder for every module (default: outputEncoderDefault; an Axon's wire is never offered on a differential
   // swerve). New encoders take the free analog ports, the Control Hub's first, then an Expansion Hub's. Returns the new wiring.
-  function setSwerveFeedback(project,{on,model}={}){const D=H(),f=swerveFeedback(project);let w=D.wiringOf(project?.robot);if(!f)return D.sanitizeWiring(w);
+  function setSwerveFeedback(project,{on,model,keepExisting=false}={}){const D=H(),f=swerveFeedback(project);let w=D.wiringOf(project?.robot);if(!f)return D.sanitizeWiring(w);
     const coax=f.family==='swerve',now=f.modules.find(m=>m.encoder)?.encoder.model,want=OUTPUT_ENCODERS.includes(model)&&!(model==='axon-feedback'&&!coax)?model:now&&!(now==='axon-feedback'&&!coax)?now:outputEncoderDefault(f.family),tick=on===undefined?f.modules.some(m=>m.encoder):!!on;
     const target=m=>coax?m.steer:m.drive,mine=(s,m)=>s.for===target(m).key&&OUTPUT_ENCODERS.includes(s.model);
     if(!tick){w={...w,sensors:w.sensors.filter(s=>!f.modules.some(m=>mine(s,m)))};}
     else{if(on===undefined)w={...w,sensors:w.sensors.map(s=>f.modules.some(m=>mine(s,m))?{...s,model:want}:s)};
       const at=p=>({...project,robot:{...project.robot,wiring:D.sanitizeWiring(w)}});
-      for(const m of f.modules){if(m.encoder&&on!==undefined){w=D.wiringOf({wiring:setSensor(w,m.encoder.id,s=>{s.model=want;s.use='position';})});continue;}if(m.encoder||on===undefined)continue;
+      for(const m of f.modules){if(m.encoder&&on!==undefined){if(keepExisting)continue;w=D.wiringOf({wiring:setSensor(w,m.encoder.id,s=>{s.model=want;s.use='position';})});continue;}if(m.encoder||on===undefined)continue;
         const st=state(at()),row=st.rows.find(r=>r.key===target(m).key);if(!row)continue;const before=new Set(w.sensors.map(s=>s.id));
         w=D.wiringOf({wiring:addSensor(w,row,want)});const s=w.sensors.find(x=>!before.has(x.id));if(!s)continue;
         w={...w,sensors:w.sensors.map(x=>x.id===s.id?{...x,use:'position',name:encoderName(st,m,row)}:x)};
@@ -509,5 +526,5 @@
       if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {competitionHtml,problemLines,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc,OUTPUT_ENCODERS,outputEncoderDefault,swerveFeedback,setSwerveFeedback,steerModel};
+  return {competitionHtml,problemLines,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc,OUTPUT_ENCODERS,outputEncoderDefault,swerveFeedback,setSwerveFeedback,driveWiring,steerModel};
 });

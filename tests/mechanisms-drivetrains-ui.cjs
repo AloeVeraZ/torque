@@ -58,7 +58,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // A. The picker.
     assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve'],'one choice per family; Kiwi swerve is Swerve with 3 modules, a differential swerve is Swerve of that type');
     await pick('#sim-drive-family','swerve');
-    assert.equal(await page.isVisible('#sim-drive-count-box'),true);assert.equal(await page.textContent('#sim-drive-count-label'),'Modules');assert.deepEqual(await page.$$eval('#sim-drive-count option',l=>l.map(o=>o.value)),['2','3','4']);
+    assert.equal(await page.isVisible('#sim-drive-count-box'),true);assert.equal(await page.textContent('#sim-drive-count-label'),'Swerve pods');assert.deepEqual(await page.$$eval('#sim-drive-count option',l=>l.map(o=>o.value)),['2','3','4']);
     assert.equal(await page.isVisible('#sim-drive-type-box'),true);assert.deepEqual(await page.$$eval('#sim-drive-type option',l=>l.map(o=>o.value)),['coaxial','differential']);
     await pick('#sim-drive-count','3');await pick('#sim-drive-type','coaxial');assert.equal((await project()).robot.drivetrain,'kiwiSwerve','Swerve · 3 · Coaxial is the kiwi swerve');
     assert.equal(await page.inputValue('#sim-drive-family'),'swerve');assert.equal(await page.inputValue('#sim-drive-count'),'3');assert.equal(await page.inputValue('#sim-drive-type'),'coaxial');

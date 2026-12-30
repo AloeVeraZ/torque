@@ -89,3 +89,31 @@ test('reading that configuration back into a swerve with no encoders gives every
   const off=tick(on,{on:false}),got=HS.apply(off,HS.plan(off,RC.parse(xml))),f=W.swerveFeedback(got);
   assert.equal(f.outputEncoder,true);assert.deepEqual(kinds(f),['crservo','crservo','crservo']);
   assert.deepEqual(f.modules.map(m=>[m.encoder.name,m.encoder.hub,m.encoder.port]),[['steer_frontPosition','control',0],['steer_back_leftPosition','control',1],['steer_back_rightPosition','control',2]]);});
+
+const changeDrive=(p,drivetrain)=>({...p,robot:C.robot({...p.robot,drivetrain,wiring:W.driveWiring(p,drivetrain)},p.controller)});
+test('Setup keeps custom feedback on shared swerve pods and assigns free ports to the new pods',()=>{
+  const p=project('kiwiSwerve',null,lunala.robot),before=W.swerveFeedback(p);
+  const four=changeDrive(p,'coaxSwerve'),newPods=W.swerveFeedback(four).modules;
+  assert.deepEqual(newPods.slice(2).map(m=>m.encoder),before.modules.slice(1).map(m=>m.encoder));
+  assert.deepEqual(newPods.map(m=>m.encoder.port),[0,3,2,1]);
+  assert.ok(!four.robot.wiring.sensors.some(s=>s.for==='robot.steerFront'));
+  assert.deepEqual(W.swerveFeedback(changeDrive(four,'kiwiSwerve')).modules.map(m=>m.encoder.name),['frontPodE','leftPodE','rightPodE']);
+  assert.deepEqual(W.swerveFeedback(p),before,'an edit does not change the previous robot');
+});
+
+test('Setup resizes both swerve types across 2, 3 and 4 pods without carrying over discarded feedback',()=>{
+  let p=project('mecanum');
+  for(const family of ['swerve','diffSwerve'])for(const modules of [4,3,2,3,4]){
+    p=changeDrive(p,C.keyOf(family,{modules}));
+    const f=W.swerveFeedback(p);
+    assert.equal(f.family,family);
+    assert.equal(f.modules.length,modules);
+    assert.equal(p.robot.wiring.sensors.length,modules);
+    assert.deepEqual(f.modules.map(m=>m.encoder.port),Array.from({length:modules},(_,i)=>i));
+    assert.ok(f.modules.every(m=>m.encoder.model===W.outputEncoderDefault(family)));
+    assert.ok(f.modules.every(m=>family==='swerve'?m.steer.kind==='crservo':m.second&&!m.steer));
+  }
+  const off=changeDrive(tick(p,{on:false}),'diffSwerve2');
+  assert.ok(W.swerveFeedback(off).modules.every(m=>!m.encoder));
+  assert.equal(H.wiringOf(changeDrive(p,'mecanum').robot).sensors.length,0);
+});

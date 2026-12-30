@@ -250,10 +250,42 @@
       '            lastGo = D * (full ? top : asked); lastLead = lead * Math.max(0.3, Math.min(1, asked / (top * 0.17)));','            return g * D * u;','        }','    }'];
   // What every program that drives these pods starts from: their devices, where they are, and each one's steering as
   // Calibrate measured it. The TeleOp has them, and so does the autonomous Simulate writes (ui/sim-ftc.js).
+  // Save a balance only for the complete chassis it was measured on. Names alone
+  // cannot distinguish a swapped motor port or a new steering reference.
+  function swerveHardware(project,rec=project?.calibration?.chassis){
+    const W=globalThis.DeckWiring||(typeof require==='function'?require('./sim-wiring.js'):null);
+    const C=globalThis.DeckSimConfig||(typeof require==='function'?require('./sim-config.js'):null);
+    const T=globalThis.DeckTune||(typeof require==='function'?require('./sim-tune.js'):null);
+    const r=project?.robot,fb=W?.swerveFeedback?.(project);
+    if(!r||!fb||!C||!T)return null;
+    const {rows,wiring}=W.state(project);
+    const devices=rows.filter(d=>d.role==='drive'||d.role==='steer').map(d=>[d.key,d.name,d.kind,d.model,d.hub,d.port,
+      wiring.hubs?.[d.hub]?.address,wiring.devices?.[d.key]?.ratio,d.encoder,!!r.devices?.[d.key.slice(6)]?.reversed]);
+    const reference=fb.modules.map(m=>{
+      const x=rec?.pods?.[m.key],e=m.encoder;
+      return [m.key,e?.name,e?.model,e?.hub,e?.port,rec?.steer?.zero?.[e?.name],rec?.steer?.straight?.[m.steer?.name],
+        rec?.pairing?.pairs?.[m.key]?.encoder,x?.sense,x?.servoSense,x?.enc,x?.drive,x?.pid?.g,x?.diffSteer,x?.diffDrive,
+        x?.diffTune?.tickSign,x?.diffTune?.ticksPerDeg];
+    });
+    return T.hash([project.setupId,project.controller,r.drivetrain,r.wheelDiameterMm,r.driveRpm,C.moduleLayout(r),devices,reference]);
+  }
+  const validShare=v=>Number.isFinite(v)&&v>=.4&&v<=1;
+  function swerveBalance(project,rec=project?.calibration?.chassis){
+    const saved=rec?.swerveBalance,r=project?.robot;
+    if(!saved?.at||!saved.hardware||saved.sim!==false||!saved.balance||project?.controller!=='ftc'||saved.drivetrain!==r?.drivetrain)return null;
+    const C=globalThis.DeckSimConfig||(typeof require==='function'?require('./sim-config.js'):null),modules=C?.modulesOf(r.drivetrain);
+    if(!modules?.length||modules.length!==Object.keys(saved.balance).length||modules.some(m=>!validShare(saved.balance[m.key])))return null;
+    return saved.hardware===swerveHardware(project,rec)?saved.balance:null;
+  }
+  // Only the rolling share changes. For differential modules, steering is
+  // added to the reduced drive command before the normal motor power limit.
+  const podShare=p=>validShare(p.balance)?p.balance:1;
+  const balanced=p=>p.some(x=>podShare(x)<1);
+  const balanceColumn=p=>balanced(p)?[`    static final double[] DRIVE_BALANCE = ${list(p.map(x=>dbl(podShare(x))))};`]:[];
   function swerveConstants(o){const p=o.pods,col=(f,fn=dbl)=>list(p.map(x=>fn(x[f])));
     return [
       `    static final String[] DRIVE = ${col('drive',str)}, STEER = ${col('servo',str)}, ENCODER = ${col('encoder',str)};`,
-      `    static final boolean[] DRIVE_REVERSED = ${col('reversed',v=>String(!!v))};`,
+      `    static final boolean[] DRIVE_REVERSED = ${col('reversed',v=>String(!!v))};`,...balanceColumn(p),
       `    // Where each pod is from the middle of the robot, inches: forward, then left.`,`    static final double[] POD_X = ${col('x')}, POD_Y = ${col('y')};`,
       `    // Each pod's steering as calibrated: its encoder's reading with the wheel straight, which way the reading and the`,`    // servo go for a turn to the left, and its own loop as measured on the robot (P: positive servo power, N: negative).`,
       `    static final double[] ZERO_VOLTS = ${col('zero')};`,`    static final int[] ENCODER_SIGN = ${col('encoderSign',v=>String(v<0?-1:1))}, SERVO_SIGN = ${col('servoSign',v=>String(v<0?-1:1))};`,
@@ -323,7 +355,7 @@
   function servoConstants(o){const p=o.pods,col=(f,fn=dbl)=>list(p.map(x=>fn(x[f])));
     return [
       `    static final String[] DRIVE = ${col('drive',str)}, STEER = ${col('servo',str)};`,
-      `    static final boolean[] DRIVE_REVERSED = ${col('reversed',v=>String(!!v))};`,
+      `    static final boolean[] DRIVE_REVERSED = ${col('reversed',v=>String(!!v))};`,...balanceColumn(p),
       `    // Where each pod is from the middle of the robot, inches: forward, then left.`,`    static final double[] POD_X = ${col('x')}, POD_Y = ${col('y')};`,
       `    // Each pod's steering servo as calibrated: its position with the wheel straight, and +1 when a larger position turns`,`    // the wheel left (counterclockwise from above), -1 when it turns it right.`,
       `    static final double[] STRAIGHT = ${col('straight',v=>dbl(v))};`,`    static final int[] SERVO_SENSE = ${col('servoSense',v=>String(v<0?-1:1))};`,
@@ -348,7 +380,7 @@
       '            for (int i = 0; i < n; i++) {','                double vx = forward - turn * POD_Y[i] / radius, vy = left + turn * POD_X[i] / radius;','                speed[i] = Math.hypot(vx, vy);','                if (moving) target[i] = Math.toDegrees(Math.atan2(vy, vx));','                top = Math.max(top, speed[i]);','            }',
       ...(lock?['            // Lock: every wheel turned to point at the middle of the robot and stopped, so it cannot be pushed off its spot.','            if (lock) for (int i = 0; i < n; i++) target[i] = Math.toDegrees(Math.atan2(POD_Y[i], POD_X[i]));']:[]),
       '            for (int i = 0; i < n; i++) {','                double[] go = aim(i, target[i], sent[i]);','                sent[i] = go[0];','                steer[i].setPosition(positionOf(i, sent[i]));',
-      `                double wheel = moving${lock?' && !lock':''} ? speed[i] / top : 0;`,
+      `                double wheel = moving${lock?' && !lock':''} ? speed[i] / top${balanced(o.pods)?' * DRIVE_BALANCE[i]':''} : 0;`,
       '                // Not known yet where the servo started: the wheel waits until it has had time to get there.','                if (unknown[i] > 0) { unknown[i] -= dt; pod[i] = sent[i]; drive[i].setPower(0); continue; }',
       '                double step = SERVO_DEGREES_A_SECOND[i] * dt;','                pod[i] += Math.max(-step, Math.min(step, sent[i] - pod[i]));',
       '                // A wheel still turning to its angle pushes less, so it does not drag the robot sideways.','                drive[i].setPower(wheel * go[1] * Math.cos(Math.toRadians(sent[i] - pod[i])));','            }',
@@ -376,8 +408,9 @@
   function diffPods(project,rec){const W=globalThis.DeckWiring||(typeof require==='function'?require('./sim-wiring.js'):null),C=globalThis.DeckSimConfig||(typeof require==='function'?require('./sim-config.js'):null);
     let fb=null;try{fb=W?.swerveFeedback?.(project)||null;}catch{fb=null;}if(fb?.family!=='diffSwerve'||!fb.modules?.length)return null;
     const r=project?.robot||{},at=Object.fromEntries((C?.moduleLayout?.(r)||[]).map(m=>[m.key,{x:C.fromCentre(r,'x',m.x),y:C.fromCentre(r,'y',m.y)}])),pods=rec?.pods||{},zero=rec?.steer?.zero||{};
+    const balance=swerveBalance(project,rec);
     return fb.modules.map(m=>{const x=pods[m.key]||{},e=m.encoder?.name||null;
-      return {key:m.key,label:m.name,drive:m.drive?.name||'',second:m.second?.name||'',x:at[m.key]?.x??0,y:at[m.key]?.y??0,encoder:e,...(e?{span:m.encoder.voltage||3.3,zero:zero[e],sense:x.sense}:{}),diffSteer:x.diffSteer,diffDrive:x.diffDrive,tune:x.diffTune&&typeof x.diffTune==='object'?x.diffTune:null};});}
+      return {key:m.key,label:m.name,...(balance?{balance:balance[m.key]}:{}),drive:m.drive?.name||'',second:m.second?.name||'',x:at[m.key]?.x??0,y:at[m.key]?.y??0,encoder:e,...(e?{span:m.encoder.voltage||3.3,zero:zero[e],sense:x.sense}:{}),diffSteer:x.diffSteer,diffDrive:x.diffDrive,tune:x.diffTune&&typeof x.diffTune==='object'?x.diffTune:null};});}
   // A steering tune the code can run on: gains that turn the module and stay under full power, and which way the motors'
   // common count runs as the module turns left (with diffSteer it says which way the counts run for a power, which the wheel's
   // travel needs); a module with no encoder also needs how far that count goes for a degree.
@@ -419,7 +452,7 @@
     '        double top = Math.max(1, Math.max(Math.abs(a), Math.abs(b)));','        return new double[] {a / top, b / top};','    }'];
   function diffConstants(o){const p=o.pods,col=(f,fn=dbl)=>list(p.map(x=>fn(f(x)))),t=x=>x.tune||{},int=v=>String(v<0?-1:1);
     return [
-      `    static final String[] MODULE = ${col(x=>x.label||x.key,str)};`,
+      `    static final String[] MODULE = ${col(x=>x.label||x.key,str)};`,...balanceColumn(p),
       `    static final String[] DRIVE = ${col(x=>x.drive,str)}, SECOND = ${col(x=>x.second,str)}, ENCODER = ${col(x=>x.encoder||'',str)};`,
       `    // Where each module is from the point the robot turns about, inches: forward, then left.`,`    static final double[] POD_X = ${col(x=>x.x)}, POD_Y = ${col(x=>x.y)};`,
       `    // Each module as Chassis tuning found it, with both motors running forward. DIFF_STEER: +1 when the same positive power on`,`    // both motors turns it left (counterclockwise from above). DIFF_DRIVE: +1 when its drive motor forward and its second motor`,`    // backward roll the wheel forward.`,
@@ -460,7 +493,7 @@
       ...(lock?['            // Lock: every wheel turned to point at the middle of the robot and stopped, so it cannot be pushed off its spot.','            if (lock) for (int i = 0; i < n; i++) target[i] = Math.toDegrees(Math.atan2(POD_Y[i], POD_X[i]));']:[]),
       '            for (int i = 0; i < n; i++) {',
       `                double angle = angleOf(i, ${enc?'HAS_ENCODER[i] ? encoder[i].getVoltage() : 0':'0'}, (drive[i].getCurrentPosition() + second[i].getCurrentPosition()) / 2.0, atInit[i]);`,
-      '                double error = target[i] - angle;','                error -= 360.0 * Math.round(error / 360.0);',`                double wheel = moving${lock?' && !lock':''} ? speed[i] / top : 0;`,
+      '                double error = target[i] - angle;','                error -= 360.0 * Math.round(error / 360.0);',`                double wheel = moving${lock?' && !lock':''} ? speed[i] / top${balanced(o.pods)?' * DRIVE_BALANCE[i]':''} : 0;`,
       '                // The shortest way to get the wheel pushing where it should. More than a quarter turn away, the wheel rolls',
       '                // backwards instead and the module turns the short way. At a quarter turn both are as far: the one that leaves',
       '                // the module facing forward or left is taken.',
@@ -477,7 +510,7 @@
       '                double[] power = motorPowers(i, steer, wheel * Math.cos(Math.toRadians(error)));','                drive[i].setPower(power[0]);','                second[i].setPower(power[1]);','            }',
       '            for (int i = 0; i < n; i++) if (stuck[i]) telemetry.addLine(MODULE[i] + " module is not turning. Check its encoder and motor cables.");',
       '            telemetry.addData("Heading", "%.1f", Math.toDegrees(heading));','            telemetry.update();','        }','    }','}',''].join('\n');}
-  function swerveParts(o){const error=swerveMissing(o),type=steerType(o);if(!error&&(o.pods||[]).every(isDiff))return {differential:true,n:o.pods.length,bare:o.pods.some(x=>!x.encoder),constants:diffConstants(o),steer:DIFF_METHODS.slice(),imports:o.pods.some(x=>x.encoder)?['com.qualcomm.robotcore.hardware.AnalogInput']:[]};if(!error&&(o.pods||[]).every(isPositional))return {positional:true,constants:servoConstants(o),steer:SERVO_AIM.slice(),steerType:'Servo',imports:['com.qualcomm.robotcore.hardware.Servo']};return error?{error}:{constants:[...steerMotorNote(o),...swerveConstants(o)],steer:STEER_CLASS.slice(),newSteer:NEW_STEER,steerType:type,imports:['com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput',`com.qualcomm.robotcore.hardware.${type}`]};}
+  function swerveParts(o){const error=swerveMissing(o),type=steerType(o),balance=!error&&balanced(o.pods)?{balanced:true}:{};if(!error&&(o.pods||[]).every(isDiff))return {...balance,differential:true,n:o.pods.length,bare:o.pods.some(x=>!x.encoder),constants:diffConstants(o),steer:DIFF_METHODS.slice(),imports:o.pods.some(x=>x.encoder)?['com.qualcomm.robotcore.hardware.AnalogInput']:[]};if(!error&&(o.pods||[]).every(isPositional))return {...balance,positional:true,constants:servoConstants(o),steer:SERVO_AIM.slice(),steerType:'Servo',imports:['com.qualcomm.robotcore.hardware.Servo']};return error?{error}:{...balance,constants:[...steerMotorNote(o),...swerveConstants(o)],steer:STEER_CLASS.slice(),newSteer:NEW_STEER,steerType:type,imports:['com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput',`com.qualcomm.robotcore.hardware.${type}`]};}
   function swerve(o,m){const lock=m.lock!=='none',type=steerType(o);
     return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),'com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput',`com.qualcomm.robotcore.hardware.${type}`]),
       ...steerMotorNote(o),...swerveConstants(o),
@@ -492,7 +525,7 @@
       '            // Each pod goes the way the robot is moving there: the drive, plus the turn about the middle.',
       '            for (int i = 0; i < n; i++) {','                double vx = forward - turn * POD_Y[i] / radius, vy = left + turn * POD_X[i] / radius;','                speed[i] = Math.hypot(vx, vy);','                if (moving) target[i] = Math.toDegrees(Math.atan2(vy, vx));','                top = Math.max(top, speed[i]);','            }',
       ...(lock?['            // Lock: every wheel turned to point at the middle of the robot and stopped, so it cannot be pushed off its spot.','            if (lock) for (int i = 0; i < n; i++) target[i] = Math.toDegrees(Math.atan2(POD_Y[i], POD_X[i]));']:[]),
-      '            for (int i = 0; i < n; i++) {','                double angle = ENCODER_SIGN[i] * (encoder[i].getVoltage() - ZERO_VOLTS[i]) / VOLTS_PER_TURN * 360.0;','                double error = target[i] - angle;','                error -= 360.0 * Math.round(error / 360.0);',`                double wheel = moving${lock?' && !lock':''} ? speed[i] / top : 0;`,
+      '            for (int i = 0; i < n; i++) {','                double angle = ENCODER_SIGN[i] * (encoder[i].getVoltage() - ZERO_VOLTS[i]) / VOLTS_PER_TURN * 360.0;','                double error = target[i] - angle;','                error -= 360.0 * Math.round(error / 360.0);',`                double wheel = moving${lock?' && !lock':''} ? speed[i] / top${balanced(o.pods)?' * DRIVE_BALANCE[i]':''} : 0;`,
       '                // The shortest way to get the wheel pushing where it should. More than a quarter turn away, the motor runs',
       '                // backwards instead and the pod turns the short way (stick back: the pods stay forward and the motors reverse).',
       '                // At a quarter turn both are as far: the one that leaves the pod facing forward or left is taken, so right is',
@@ -665,7 +698,7 @@
   function swerveDrive(pods,angles,targets,cmd){const n=pods.length,radius=Math.max(1e-6,...pods.map(p=>Math.hypot(p.x,p.y))),moving=Math.hypot(cmd.forward,cmd.left)>.05||Math.abs(cmd.turn)>.05,speed=[],out=[];let top=1;
     for(let i=0;i<n;i++){const vx=cmd.forward-cmd.turn*pods[i].y/radius,vy=cmd.left+cmd.turn*pods[i].x/radius;speed[i]=Math.hypot(vx,vy);if(moving)targets[i]=Math.atan2(vy,vx)*180/Math.PI;top=Math.max(top,speed[i]);}
     if(cmd.lock)for(let i=0;i<n;i++)targets[i]=Math.atan2(pods[i].y,pods[i].x)*180/Math.PI;
-    for(let i=0;i<n;i++){let error=wrapDeg((targets[i]||0)-(angles[i]||0)),wheel=moving&&!cmd.lock?speed[i]/top:0,flip=Math.abs(error)>95;
+    for(let i=0;i<n;i++){let error=wrapDeg((targets[i]||0)-(angles[i]||0)),wheel=moving&&!cmd.lock?speed[i]/top*podShare(pods[i]):0,flip=Math.abs(error)>95;
       // A differential module, tuned: its steering share and both motors' powers, as its code runs them.
       if(isDiff(pods[i])&&unit(pods[i].diffSteer)&&unit(pods[i].diffDrive)&&tuneOk(pods[i])){if(!flip&&Math.abs(error)>=85){const end=wrapDeg(targets[i]||0);flip=end<=-90||end>90;}if(flip){error-=Math.sign(error)*180;wheel=-wheel;}
         const d=wheel*Math.cos(error*Math.PI/180);out.push({target:targets[i]||0,error,power:d,flipped:flip,motors:diffPowers(pods[i],diffSteerPower(pods[i],error),d)});continue;}
@@ -704,6 +737,6 @@
     if(/^diffSwerve/.test(o.kind||''))return {error:DIFF_SWERVE};
     if(/swerve/i.test(o.kind||''))return {error:SWERVE_UNSTEERED};
     return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, kiwi and tank chassis.'};}
-  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnWalk,powerWalk,walkPowers,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,isDiff,diffPods,diffMissing,diffAngle,diffSteerPower,diffPowers,DIFF_SWERVE,SWERVE_UNSTEERED,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
+  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnWalk,powerWalk,walkPowers,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveHardware,swerveBalance,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,isDiff,diffPods,diffMissing,diffAngle,diffSteerPower,diffPowers,DIFF_SWERVE,SWERVE_UNSTEERED,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);

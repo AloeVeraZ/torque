@@ -255,6 +255,13 @@
       const c=clean(k==='physicalDriveKey'&&typeof x==='string'?x.split(':').pop():x,depth+1,k==='text'/* whole sentences a check said */);if(c!==undefined)out[k]=c;}return out;}
   const sanitize=raw=>{const c=clean(raw&&typeof raw==='object'?raw:{});
     if(c.chassis&&!Array.isArray(c.chassis)&&typeof c.chassis==='object'){
+      // Keep bounded swerve leg samples below each test without raising the
+      // depth limit on arbitrary imports. Each row has at most three pairs.
+      for(const id of ['speed','forward','left','turn']){
+        const row=c.chassis.swerveRun?.rows?.[id],key=id==='speed'?'rows':'readings';
+        const readings=raw?.chassis?.swerveRun?.rows?.[id]?.[key];
+        if(row&&typeof row==='object'&&Array.isArray(readings))row[key]=clean(readings.slice(0,id==='speed'?6:3));
+      }
       // Chassis measurements nest four named motors and their evidence below each wiring of this robot.
       // Clean each motor separately so names containing spaces and their measured values survive a reload.
       const measured=raw?.chassis?.measuredChecks;

@@ -120,7 +120,8 @@ test('Run and film asks for the editor once its run has started',()=>{
   const {editRun}=run([/^\s*videoCheck=event=>/,'editRun'],S);void editRun();d.returnValue='run';on.close();assert.equal(S.openAfterRun,true);
 });
 test('a check in Electronics holds Chassis tuning’s own buttons',()=>{
-  const text=lines.find(l=>/^\s*chassisCal=window\.DeckChassisCal/.test(l)),code=/motorsOn:driveMotorsOn,blocked:(\(\)=>.*?),debug:/.exec(text)[1],held=(...a)=>new Function('calLease','swerveRun','linksCal','return ('+code+')()')(...a);
+  const text=lines.find(l=>/^\s*chassisCal=window\.DeckChassisCal/.test(l)),code=/motorsOn:driveMotorsOn,blocked:(\(\)=>.*?),debug:/.exec(text)[1],held=(...a)=>new Function('calLease','swerveRun','linksCal','swerveSim=()=>false','return ('+code+')()')(...a);
+  assert.match(held(null,null,null,()=>true),/^Connect the robot/);
   assert.equal(held(null,null,{busy:()=>false}),'');assert.match(held(null,null,{busy:()=>true}),/^Another check is using the robot\./);assert.equal(held(null,null,null),'');
 });
 

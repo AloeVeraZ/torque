@@ -2,7 +2,7 @@
 // the audience, z up; radians counterclockwise; seconds. A world is plain data and its fields are the truth: anyone may
 // write a robot's or a piece's place and speed between ticks. contact.js keeps the solid bodies that follow them.
 import {init,advance,dispose,robotBoxes} from './contact.js';
-import {SIM_DT,driveParams,drive,between,wrap} from './drive.js';
+import {SIM_DT,driveParams,drive,between,wrap,podLayout} from './drive.js';
 import {biobuzz,decode} from './field.js';
 import {start,swing,weigh} from './hive.js';
 import {takeIn,settle,BLADE} from './pieces.js';
@@ -24,7 +24,7 @@ export const field=(game,options)=>gameOf(game).field(options);
 export function createWorld({game,alliance,spec,physics='3d',bounds,elements=true}){
   const g=game==='open'?null:gameOf(game),balls=elements&&g?.pieces?.(alliance)||[];
   return {game,bounds:g?.bounds??bounds,time:0,tick:0,deckPolygons:[],balls,...(game==='biobuzz'?{biobuzz:start(physics)}:{}),
-    robots:[{id:0,spec,pos:{x:0,y:0},heading:0,vel:{x:0,y:0},angVel:0,z:0,hopper:balls.filter(b=>b.state.kind==='held').map(b=>b.color),turretHeading:0,moduleAngles:[0,0,0,0]}]};
+    robots:[{id:0,spec,pos:{x:0,y:0},heading:0,vel:{x:0,y:0},angVel:0,z:0,hopper:balls.filter(b=>b.state.kind==='held').map(b=>b.color),turretHeading:0,moduleAngles:Array(spec.drivetrain==='swerve'?podLayout(spec).length:4).fill(0)}]};
 }
 // A robot set down into a wall slides straight out: left to the solver, the wall would also turn it, and a fixed shooter would miss.
 function place(r,{halfX,halfY}){const c=Math.cos(r.heading),s=Math.sin(r.heading),at=robotBoxes(r.spec).flatMap(b=>[b.x0,b.x1].flatMap(x=>[b.y0,b.y1].map(y=>[x*c-y*s,x*s+y*c])));

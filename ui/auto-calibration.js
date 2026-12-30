@@ -453,6 +453,13 @@
   // Use the robot's last accepted run, never a partial retry or the simulator's own measurements.
   function simulationDrive(project){
     const ch=project.calibration?.chassis,rec=ch?.byGeneral,motion=ch?.motion;
+    // The matched speed of the swerve modules is relative to this
+    // chassis's ordinary free speed. It is not a measured distance scale.
+    if(ch?.swerveBalance&&config().drives[project.robot?.drivetrain]?.engine==='swerve'){
+      const T=globalThis.DeckChassisTeleop||(typeof require==='function'?require('./sim-chassis-teleop.js'):null);
+      const balance=T?.swerveBalance?.(project);
+      if(balance)return {swerveShare:Math.min(...Object.values(balance))};
+    }
     if(project.controller!=='ftc'||project.robot?.drivetrain!=='mecanum'||!rec?.at||
        rec.source!=='control-hub'||rec.hardware!==dependency(project,'drive'))return null;
     const out={},loc=project.sensors?.localization,still=rec.evidence?.heading?.still;

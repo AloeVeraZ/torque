@@ -463,7 +463,7 @@ ${ds?`    public void drive(DrivePowers p,boolean manual){
         // Each module goes the way the robot is moving there: the drive, plus the turn about the middle.
         for(int i=0;i<${N};i++){double vx=forward-turn*POD_Y[i]/podRadius,vy=left+turn*POD_X[i]/podRadius;speed[i]=Math.hypot(vx,vy);if(moving)target[i]=Math.toDegrees(Math.atan2(vy,vx));top=Math.max(top,speed[i]/Math.max(.000001,limit));}
         for(int i=0;i<${N};i++){
-            double error=target[i]-podAngle[i];error-=360.0*Math.round(error/360.0);double wheel=moving?speed[i]/top:0;
+            double error=target[i]-podAngle[i];error-=360.0*Math.round(error/360.0);double wheel=moving?speed[i]/top${sw.balanced?'*DRIVE_BALANCE[i]':''}:0;
             // The shortest way to get the wheel pushing where it should: more than a quarter turn away, the wheel rolls
             // backwards instead and the module turns the short way.
             boolean flip=Math.abs(error)>95;
@@ -494,7 +494,7 @@ ${ds?`    public void drive(DrivePowers p,boolean manual){
             // Nothing measures the pod: it turns toward where it was sent at about its servo's speed, and a wheel still
             // turning to its angle pushes less, so it does not drag the robot sideways.
             double step=SERVO_DEGREES_A_SECOND[i]*dt;podAngle[i]+=Math.max(-step,Math.min(step,sent[i]-podAngle[i]));
-            motors[i].setPower((moving?speed[i]/top:0)*go[1]*Math.cos(Math.toRadians(sent[i]-podAngle[i])));
+            motors[i].setPower((moving?speed[i]/top${sw.balanced?'*DRIVE_BALANCE[i]':''}:0)*go[1]*Math.cos(Math.toRadians(sent[i]-podAngle[i])));
         }
     }
     /** The wheels stop; each servo holds where it was sent. */
@@ -506,7 +506,7 @@ ${ds?`    public void drive(DrivePowers p,boolean manual){
         // Each pod goes the way the robot is moving there: the drive, plus the turn about the middle.
         for(int i=0;i<motors.length;i++){double vx=forward-turn*POD_Y[i]/podRadius,vy=left+turn*POD_X[i]/podRadius;speed[i]=Math.hypot(vx,vy);if(moving)target[i]=Math.toDegrees(Math.atan2(vy,vx));top=Math.max(top,speed[i]/Math.max(.000001,limit));}
         for(int i=0;i<motors.length;i++){
-            double error=target[i]-podAngle[i];error-=360.0*Math.round(error/360.0);double wheel=moving?speed[i]/top:0;
+            double error=target[i]-podAngle[i];error-=360.0*Math.round(error/360.0);double wheel=moving?speed[i]/top${sw.balanced?'*DRIVE_BALANCE[i]':''}:0;
             // The shortest way to get the wheel pushing where it should: more than a quarter turn away, the motor runs
             // backwards instead and the pod turns the short way.
             boolean flip=Math.abs(error)>95;

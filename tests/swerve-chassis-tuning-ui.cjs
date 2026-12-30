@@ -18,6 +18,18 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.stack||e.message));
     const ready=async()=>{await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});};
     await ready();
+    // Only this isolated test can exercise the simulated pod motors. The
+    // production pane requires a real connection, even when the demo is open.
+    await page.addInitScript(()=>Object.defineProperty(window,'DeckSwerveRun',{configurable:true,set(api){
+      const create=api.create;
+      api.create=opts=>{
+        const original=opts.host.blocked;
+        opts.host.blocked=()=>opts.host.sim()?'':original();
+        opts.host.debug=()=>{throw Error('Unexpected hardware access');};
+        return create(opts);
+      };
+      Object.defineProperty(window,'DeckSwerveRun',{value:api,writable:true,configurable:true});
+    }}));
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(250);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     // A robot as its saved setup, written where the app keeps it, then the app started again on it (its own save held back).
     const openRobot=async(robot,name='Swerve robot')=>{await page.waitForFunction(()=>!!localStorage.getItem('deck-simulation-project-v2'),null,{timeout:30000});
@@ -25,7 +37,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
         const data={...rest,robot,controller:'ftc',calibration:{},setupDone:true,robotPreset:null,model:null,kinematics:null,setupName:name},bank=[...setups.filter(s=>s.id!==id),{id,name,data}];
         localStorage.setItem(k,JSON.stringify({...data,setups:bank,setupId:id,setupName:name}));const was=Storage.prototype.setItem;Storage.prototype.setItem=function(a,b){if(a!==k)was.call(this,a,b);};},[robot,name]);
       await page.reload();await ready();await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('[data-robot-section=chassis]');
-      await page.waitForSelector('#cal-swerve [data-swr-sim]');};
+      await page.waitForSelector('#cal-swerve [data-swr-layout]');};
     const rows=()=>page.evaluate(()=>[...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>li.dataset.phase));
     const visible=sel=>page.locator(sel).isVisible();
     const until=async(fn,arg,ms=40000)=>page.waitForFunction(fn,arg,{timeout:ms});
@@ -34,14 +46,14 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     // A. A 4-module differential swerve: its rows (no encoders: nothing to pair), no mecanum rows.
     const C=require('../ui/sim-config.js');await openRobot(C.robot({drivetrain:'diffSwerve',hubs:{expansion:true}},'ftc'));
     assert.ok(await visible('#cal-swerve'),'the swerve run shows');assert.equal(await visible('#cal-imucal'),false,'the mecanum run does not');assert.equal(await visible('[data-hardware-manual]'),false);
-    assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','results']);
+    assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','speed','still','forward','left','turn','results']);
     assert.equal(await page.locator('#cal-swerve [data-fca-rerun]').count(),0);
     // Manual tuning → Chassis tuning: the per-step chassis page has no steps for differential modules, so the run's own rows
     // show there (each with its own Run), with no link back to themselves; the run on Automatic tuning has none either.
     assert.equal(await page.locator('#cal-swerve [data-swr=manual]').count(),0,'no Manual tuning link for a robot it has no steps for');
     await page.click('[data-robot-section=measurements]');await wait(400);
     assert.ok(await visible('#cal-swerve'),'the run rows show under Manual tuning');assert.equal(await visible('#cal-swerve-manual'),false,'not the per-step page');
-    assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','results']);
+    assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','speed','still','forward','left','turn','results']);
     await page.click('[data-robot-section=chassis]');await wait(300);
 
     // The run in simulation, answering yes to every question (Set straight, Done, Yes): -> the questions asked and the rows'
@@ -55,7 +67,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
         asked.push(now.text);last=now.text;await page.click('#cal-swerve [data-swr-answer=yes]');await wait(250);}
       return {asked,states:await page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>[li.dataset.phase,li.dataset.state]))),
         why:'\n'+await page.evaluate(()=>[...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>`${li.dataset.phase}: ${li.dataset.state}, ${li.querySelector('small')?.textContent}`).join('\n'))};};
-    const ALL={straight:'done',directions:'done',tune:'done',wheels:'done',together:'done',results:'done'};
+    const ALL={straight:'done',directions:'done',tune:'done',wheels:'done',together:'done',speed:'done',still:'todo',forward:'todo',left:'todo',turn:'todo',results:'done'};
     // A differential swerve's run in simulation, no encoders: straight kept for this session, directions, the steering tuned
     // from a full turn by hand of each module, wheels, and the wheels together held by Torque's own loop.
     {const got=await runYes();assert.deepEqual(got.states,ALL,got.asked.join(' | ')+got.why);
@@ -64,13 +76,13 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
       const res=await page.textContent('#cal-swerve [data-swr-results]');assert.match(res,/point the wheels straight each time it is turned on/);assert.match(res,/Steering tuned on the simulated robot on front left \(\d+\.\d motor counts a degree, measured by a full turn by hand\)/);}
     // The same with an absolute encoder on each module: pairing first, the steering tuned by the encoders, no turn by hand.
     {const enc=C.robot({drivetrain:'diffSwerve',hubs:{expansion:true}},'ftc');enc.wiring={...enc.wiring,sensors:['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>({id:'e'+i,model:'rev-through-bore-abs',for:'robot.'+k,use:'position',hub:'control',port:i,name:k+'Enc'}))};
-      await openRobot(enc,'Differential with encoders');assert.deepEqual(await rows(),['pair','straight','directions','tune','wheels','together','results']);
+      await openRobot(enc,'Differential with encoders');assert.deepEqual(await rows(),['pair','straight','directions','tune','wheels','together','speed','still','forward','left','turn','results']);
       const got=await runYes();assert.deepEqual(got.states,{pair:'done',...ALL},got.asked.join(' | ')+got.why);assert.ok(!got.asked.some(q=>/one full turn/.test(q)),'no turn by hand with an encoder');
       assert.match(await page.textContent('#cal-swerve [data-swr-results]'),/Steering tuned on the simulated robot on front left \(\d+\.\d motor counts a degree\)/);
       await shoot('swerve-run-diff-results');}
     // Lunala with position servos and no encoders: nothing to pair, the servos nudged straight, no loop to tune.
     {const pos=JSON.parse(JSON.stringify(fx.robot));pos.wiring.sensors=[];for(const k of ['steerFront','steerBackLeft','steerBackRight'])pos.wiring.devices['robot.'+k].model='axon-max';
-      await openRobot(pos,'Lunala servos');assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','results']);
+      await openRobot(pos,'Lunala servos');assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','speed','still','forward','left','turn','results']);
       await page.click('#cal-swerve [data-swr=start]');await until(()=>!!document.querySelector('#cal-swerve [data-swr-nudge]'));
       assert.match(await page.textContent('#cal-swerve [data-swr-ask=straight]'),/Torque moved each steering servo to its middle/);await shoot('swerve-run-servos');await page.click('#cal-swerve [data-swr=stop]');
       await until(()=>!!document.querySelector('#cal-swerve [data-swr=start]'));
@@ -78,8 +90,9 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
 
     // B. Lunala, encoders on the front and back right modules crossed in the simulation.
     await openRobot(fx.robot,'Lunala');
-    assert.deepEqual(await rows(),['straight','pair','tune','wheels','together','results']);
-    assert.ok(await visible('#cal-swerve [data-swr-sim]'),'says it runs on the simulated robot');
+    assert.deepEqual(await rows(),['straight','pair','tune','wheels','together','speed','still','forward','left','turn','results']);
+    assert.match(await page.textContent('#cal-swerve [data-swr-layout]'),/3-pod coaxial swerve/);
+    assert.ok(await page.isDisabled('#cal-swerve [data-swr=floor]'),'simulated pods cannot authorize a floor move');
     assert.match(await page.getAttribute('#cal-swerve [data-swr-rerun=wheels]','title'),/Point the wheels straight first/,'a disabled Run says why: steering waits for pairing, which measures the loop\u2019s sign');
     assert.ok(await visible('[data-swerve-preview] svg'),'the modules from above');
     await shoot('swerve-run-ready');
