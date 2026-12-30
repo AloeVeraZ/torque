@@ -118,13 +118,41 @@
   function feedback(project,source){
     const rec=project.calibration?.chassis?.byGeneral;
     if(!rec||rec.source!==source||rec.hardware!==dependency(project,'drive'))return null;
+    return signedMotors(project,rec.evidence);
+  }
+  function signedMotors(project,evidence){
     const rows=wiring().state(project).rows,roles=encoderRoles(project),motors={};
     for(const key of slots){
-      const w=rec.evidence?.wheels?.[key],e=rec.evidence?.encoders?.[w?.name];
+      const w=evidence?.wheels?.[key],e=evidence?.encoders?.[w?.name];
       if(!w||w.name!==rows.find(r=>r.key==='robot.'+key)?.name||roles[w.name]==='pod'||e?.role!=='drive'||e.status!=='observed'||!sign(w.driveSign)||!sign(e.sign))return null;
       motors[key]={name:w.name,sign:w.driveSign*e.sign};
     }
     return new Set(Object.values(motors).map(m=>m.name)).size===4?motors:null;
+  }
+  // For the line diagnostic only. A wheel circumference cannot replace a measured travel calibration.
+  // Both inputs come from the host's live wiring match. A single rerun may have just rechecked the motors.
+  function driveEstimate(project,general,checks){
+    const robot=project.robot;
+    if(project.controller!=='ftc'||robot?.drivetrain!=='mecanum'||!finite(robot.wheelDiameterMm)||robot.wheelDiameterMm<=0)return null;
+    const directions=checks?.directions,response=checks?.['motor-encoder'];
+    let motors;
+    if(response&&directions){
+      const wheels=Object.fromEntries(slots.map((key,i)=>[key,{name:directions.names[i],driveSign:directions.signs[i]}]));
+      motors=signedMotors(project,{wheels,encoders:response.encoders});
+    }else if(general&&general===project.calibration?.chassis?.byGeneral){
+      motors=feedback(project,'control-hub');
+    }
+    if(!motors)return null;
+    const st=wiring().state(project),models=(globalThis.DeckHardware||require('./sim-hardware.js')).MODELS;
+    const circumference=Math.PI*robot.wheelDiameterMm/25.4;
+    for(const key of slots){
+      const row=st.rows.find(r=>r.key==='robot.'+key),ratio=st.wiring.devices[row.key]?.ratio??1;
+      const cpr=row.model?models[row.model]?.cpr:(globalThis.DeckSimFtc||require('./sim-ftc.js')).ticksPerRev(robot.driveRpm);
+      if(!finite(cpr)||cpr<=0||!finite(ratio)||ratio<=0)return null;
+      motors[key].inchesPerTick=circumference/(cpr*ratio);
+    }
+    const scale=slots.reduce((sum,key)=>sum+motors[key].inchesPerTick,0)/4;
+    return {motors,source:'nominal',forwardInchesPerTick:scale,strafeInchesPerTick:scale};
   }
   const localizerSteps={
     fused:['Pinpoint','Select the installed pod type or measure custom resolution in ticks per mm. Push forward and left, then turn 180° about the chassis center.'],
@@ -447,5 +475,5 @@
     }
     return Object.keys(out).length?out:null;
   }
-  return {simulationDrive,encoderRoles,dependency,hubMismatch,measurementTarget,reusableChecks,storeMeasuredCheck,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
+  return {simulationDrive,encoderRoles,dependency,hubMismatch,measurementTarget,reusableChecks,storeMeasuredCheck,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,driveEstimate,recordEndpoint,endpoints};
 });

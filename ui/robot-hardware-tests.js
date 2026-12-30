@@ -17,7 +17,7 @@
     {id:'balance',title:'Drive wheel balance',detail:floor+' Torque compares the wheel counters and heading during two short moves.'},
     {id:'turn-response',title:'Turn response',detail:floor+' Torque sends one short pulse in each direction and records the heading change.'},
     {id:'relative-turn',title:'Relative turns to a target',detail:floor+' Torque turns left and then right by the selected angle.'},
-    {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque drives forward briefly and compares the onboard pose with the goal you enter.'},
+    {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque drives forward briefly at 25% power, estimates travel, then drives back.'},
     {id:'imu-orientation',title:'Verify a turn by hand',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
     {id:'motor-encoder',title:'Motor response and encoder ports on a stand',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'}
   ];
@@ -57,7 +57,9 @@
     return (moves?live.drive:live.hub)||(moves&&id!=='relative-turn'?live.motion:'')||
       (id==='motor-encoder'&&!live.manifest?.chassisPulseCurrent?'Torque is putting the current Torque Debug on the robot, which measures current during each motor pulse. This check can run once its readings come.':'')||
       (id==='relative-turn'&&!live.manifest?.relativeTurn?'Torque is putting the current Torque Debug on the robot. This check can run once its readings come.':'')||
-      (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?'Torque needs live position readings from the odometry sensor in Setup → Configure for the straight-line check.':'');
+      (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?
+        useDrive(project,live.manifest)?'Run Motor and encoder response and check wheel directions. This estimate needs four working drive encoders and live IMU readings.':
+          'Torque needs live position readings from the odometry sensor in Setup → Configure for the straight-line check.':'');
   }
   function wheelSetup(ch,directions){
     return slots.map((key,i)=>{
@@ -170,7 +172,9 @@
     })};
   }
   function poseError(pose,goal){return {goal,pose,alongError:pose.x-goal,crossError:pose.y,headingError:pose.h,source:'onboard-estimate'};}
-  const lineProblem=pose=>pose.x>Math.abs(pose.y)?'':'The position sensor did not confirm forward travel. Check its direction and cable in Setup → Configure.';
+  const lineProblem=(pose,localizer)=>pose.x>Math.abs(pose.y)?'':localizer==='Drive encoders and IMU'?
+    'The drive encoders did not confirm forward travel. Check wheel directions and the four encoder cables in Setup → Configure.':
+    'The position sensor did not confirm forward travel. Check its direction and cable in Setup → Configure.';
   function linePlan(project,goal,reference,general){
     const ch=project.calibration?.chassis;
     const reading=general&&ch?.motion?.source==='wheel-encoder-estimate'&&
@@ -184,18 +188,35 @@
     const ok=finite(goal)&&goal>=min&&goal<=max&&seconds>=.1&&seconds<=.5;
     return {power:linePower,seconds,ok,min,max,source};
   }
+  // A starter design can name a Pinpoint that isn't on this robot. Only disregard it once
+  // Configure and the live device list agree it is absent. A stale sensor stays selected.
+  function useDrive(project,manifest,setup=chassisCal().chassisOf(project,config())){
+    if(['encoders','gyro'].includes(setup.loc)||setup.loc==='fused'&&setup.pinpointImu)return true;
+    const kind=setup.loc==='fused'?'pinpoint':setup.loc==='optical'?'otos':null;
+    const devices=project.calibration?.hub?.config?.devices;
+    return !!kind&&Array.isArray(devices)&&Array.isArray(manifest?.i2c)&&
+      !devices.some(d=>d.kind===kind||d.name===setup[kind])&&!manifest.i2c.some(d=>d.k===kind||d.n===setup[kind]);
+  }
   function positionSource(project,ch,v,manifest,up,frame,reference){
     const k=chassisCal(),setup=k.chassisOf(project,config()),loc=setup.loc,mnames=manifest?.motors||[];
     const posKey=n=>`m:${n}:pos`;
-    if(loc==='encoders'||loc==='gyro'){
-      if(!reference||!slots.every(key=>mnames.includes(reference.motors[key]?.name)&&finite(v[posKey(reference.motors[key].name)])))return null;
-      const y=imuCal().yawReader('hub',ch.imu,up);let prior=null,pose={x:0,y:0,h:0};
-      return {name:'Drive encoders and IMU',step(values,t){
-        const heading=y(values,t),ticks=slots.map(key=>values[posKey(reference.motors[key].name)]*reference.motors[key].sign);
-        if(!finite(heading)||!ticks.every(finite))return null;
+    if(useDrive(project,manifest,setup)){
+      const motors=slots.map(key=>reference?.motors?.[key]),index=indexOfImu(manifest,ch.imu);
+      if(ch.driveEncoders===false||!motors.every(m=>m&&mnames.includes(m.name)&&!['none','pod'].includes(ch.encoderRoles?.[m.name])&&[1,-1].includes(m.sign))||
+         new Set(motors.map(m=>m.name)).size!==4||![reference.forwardInchesPerTick,reference.strafeInchesPerTick].every(n=>finite(n)&&n!==0))return null;
+      const valid=(values,f)=>!f?.hubUnresponsive&&![0,-1].includes(f?.on?.[index])&&!f?.i?.[index]?.v?.error&&
+        !(f?.i?.[index]?.age>300||values[`i:${ch.imu}:age`]>300)&&finite(values[yawKey(ch.imu,up.axis)])&&motors.every(m=>finite(values[posKey(m.name)]));
+      if(!valid(v,frame))return null;
+      const y=imuCal().yawReader('hub',ch.imu,up),nominal=reference.source==='nominal';
+      let prior=null,pose={x:0,y:0,h:0};
+      return {name:'Drive encoders and IMU',nominal,step(values,t,f){
+        if(!valid(values,f))return null;
+        const heading=y(values,t),ticks=motors.map(m=>values[posKey(m.name)]*m.sign);
+        if(!finite(heading))return null;
         if(prior){
-          const d=ticks.map((x,i)=>x-prior[i]),x=(d[0]+d[1]+d[2]+d[3])*reference.forwardInchesPerTick/4;
-          const dy=(-d[0]+d[1]+d[2]-d[3])*reference.strafeInchesPerTick/4,mid=(heading+pose.h)*Math.PI/360;
+          const d=ticks.map((x,i)=>(x-prior[i])*(nominal?motors[i].inchesPerTick:1));
+          const x=(d[0]+d[1]+d[2]+d[3])*(nominal?1:reference.forwardInchesPerTick)/4;
+          const dy=(-d[0]+d[1]+d[2]-d[3])*(nominal?1:reference.strafeInchesPerTick)/4,mid=(heading+pose.h)*Math.PI/360;
           pose={x:pose.x+x*Math.cos(mid)-dy*Math.sin(mid),y:pose.y+x*Math.sin(mid)+dy*Math.cos(mid),h:heading};
         }
         prior=ticks;return pose;
@@ -380,7 +401,7 @@
       if(lost||!ready||!pose||![pose.x,pose.y,pose.h].every(finite))throw Error('The odometry readings were incomplete.');
       // Back to where it started, so the next check has the same room. The line is measured already, so only a Stop or a lost robot ends it here.
       let back='';try{await pulse(forward.map(v=>-v),plan.power,there.ran);}catch(e){if(e.aborted)throw e;back=`The line was measured, but Torque could not drive back to where it began. ${e.message}`;}
-      return {...poseError(pose,goal),problem:lineProblem(pose)||back,localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
+      return {...poseError(pose,goal),problem:lineProblem(pose,sensor.name)||back,localizer:sensor.name,...(sensor.nominal?{nominal:true}:{}),control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
     }
     const direction=id==='turn-response'?left:forward,initial=id==='power'?[.2,.3,.4]:[.25],tried=initial.at(-1);
     const levels=[...initial,...imuCal().climbLevels().filter(p=>p>tried)],pairs=new Map(),verdicts=new Map();
@@ -431,7 +452,7 @@
       if(result.turns.length!==2||result.turns.some(t=>!t.settled))issue='The robot did not settle on both recorded targets.';
     }else if(id==='odometry-line'){
       if(![raw.pose?.x,raw.pose?.y,raw.pose?.h,raw.goal,raw.control?.power,raw.control?.seconds].every(finite))return null;
-      issue=lineProblem(raw.pose);
+      issue=lineProblem(raw.pose,raw.localizer);
       result={...raw,...poseError(raw.pose,raw.goal),problem:issue};
     }else if(id==='motor-encoder'){
       const sampleOk=m=>finite(m?.seconds)&&m.seconds>0&&[m.e0,m.e1].every(e=>Array.isArray(e)&&e.length===4&&e.every(n=>finite(n)||n===null));
@@ -489,6 +510,7 @@
     if(id==='odometry-line')return [`Ran at ${Math.round(r.control.power*100)}% power for ${f(r.control.seconds,3)} s, planned from the ${r.control.source}.`,
       `${r.localizer} estimated ${f(r.pose.x)} in forward, ${f(r.pose.y)} in left and ${f(r.pose.h)}° of turn.`,
       `Relative to the ${f(r.goal)} in goal, estimated along-line error ${f(r.alongError)} in, cross-line error ${f(r.crossError)} in and heading error ${f(r.headingError)}°.`,
+      ...(r.nominal?['Distance uses the configured wheel size and motor encoder resolution. Wheel slip can change actual travel.']:[]),
       'Actual travel and endpoint need a field mark or registered field camera.',...(r.problem?[r.problem]:[])];
     const lines=r.moves.map(m=>{
       const heading=`Heading change ${f(m.heading)}°.`;
@@ -525,9 +547,14 @@
       return optionalReadiness(currentSource(),specs,host.project().sensors?.localization)
         .filter(r=>specs.some(s=>s.id===r.id)&&!['field-camera','onboard-vision'].includes(r.id));
     }
+    function lineReference(project,manifest){
+      const measured=host.verifiedDriveReference?.();
+      if(measured||!useDrive(project,manifest))return measured;
+      return auto().driveEstimate(project,host.verifiedGeneral?.(),host.reusableChecks?.());
+    }
     function readiness(){
       const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource();
-      const live=liveState(project,ch,debug,source),reference=host.verifiedDriveReference?.();
+      const live=liveState(project,ch,debug,source),reference=lineReference(project,live.manifest);
       const blocked=Object.fromEntries(catalog.map(t=>[t.id,testBlocked(t.id,live,project,ch,reference)]));
       return {project,ch,debug,source,live,reference,blocked};
     }
@@ -602,7 +629,7 @@
         ...(id==='relative-turn'?{target:{degrees:[angle,-angle]}}:id==='odometry-line'?{target:{forwardIn:goal}}:{}),
         ...(localizer?{localizerHardware:localizer}:{})};
       try{
-        const reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
+        const reference=id==='odometry-line'?lineReference(project,live.manifest):null;
         const general=id==='relative-turn'||reference?host.verifiedGeneral?.():null;
         const result=await diagnostic(id,{...live,debug,ch,project,reference,general,turnRow:host.turnRow?.(),wheels:wheelSetup(ch,host.reusableChecks?.().directions),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
           finished,stop,say,setStop,sent},{angle,goal});
@@ -659,15 +686,14 @@
       const steps=sensors(project,source);
       const devices=steps.filter(s=>s.id.startsWith('device-')),localizer=steps.filter(s=>s.id.startsWith('odo-'));
       const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.());
-      // The straight-line check reads an odometry sensor. With drive encoders alone, Drive encoder speed and balance measures that travel.
-      const xy=['odometry','odometry3','fused','optical'].includes(chassisCal().chassisOf(project,config()).loc);
-      return {devices,localizer,blocked,tests:source==='control-hub'?guidedIds.filter(id=>xy||id!=='odometry-line'):[],min,max};
+      // Keep the line in Run All before its motor checks have supplied the encoder evidence.
+      return {devices,localizer,blocked,tests:source==='control-hub'?guidedIds.slice():[],min,max};
     }
     // The chassis runner owns the lease and Stop. Recheck live capability immediately before each diagnostic.
     async function automatic(id,o){
       if(active||!guidedIds.includes(id))return {outcome:'failed',lines:['Another check is running.']};
       const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
-      const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
+      const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?lineReference(project,live.manifest):null;
       const blocked=testBlocked(id,live,project,ch,reference);
       if(blocked){
         const unresponsive=blocked===hubFault(live.manifest);

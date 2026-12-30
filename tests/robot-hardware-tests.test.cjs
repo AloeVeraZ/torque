@@ -393,3 +393,145 @@ test('the odometry straight line goes on past a reading that comes twice or late
     if(!ok){await assert.rejects(go(),/readings were incomplete/);continue;}
     const r=await go();assert.ok(Math.abs(r.pose.x-5.5)<.01,`${r.pose.x}`);assert.equal(pulses,2,'and back');}
 });
+
+function lineRobot(localization='encoders',frontLeftRatio=1){
+  const A=require('../ui/auto-calibration.js'),slots=['frontLeft','frontRight','backLeft','backRight'];
+  const robot=C.robot({wheelDiameterMm:96,driveRpm:435},'ftc');
+  robot.wiring={devices:Object.fromEntries(slots.map(k=>['robot.'+k,{model:'gobilda-5203-435'}])),
+    sensors:slots.map(k=>({id:'e'+k,model:'motor-encoder',for:'robot.'+k}))};
+  robot.wiring.devices['robot.frontLeft'].ratio=frontLeftRatio;
+  const devices=[{name:'imu',kind:'imu'}],project={controller:'ftc',robot,sensors:{localization},calibration:{hub:{config:{devices}},chassis:{}}};
+  const rows=require('../ui/sim-wiring.js').state(project).rows,names=slots.map(k=>rows.find(r=>r.key==='robot.'+k).name);
+  const ch={imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'},guess:{},reversed:{},encoderRoles:A.encoderRoles(project)};
+  const wheels={},encoders={},motors={},v={'i:imu:yaw':179,'i:imu:age':0};
+  for(const [i,name] of names.entries()){
+    const key=slots[i],driveSign=i%2?1:-1,sign=i===0||i===3?-1:1;
+    ch.guess[key]=name;ch.reversed[name]=driveSign<0;devices.push({name,kind:'motor'});
+    wheels[key]={name,driveSign};encoders[name]={role:'drive',status:'observed',sign};motors[key]={name,sign:driveSign*sign};
+    v[`m:${name}:pos`]=500+i;
+  }
+  const general=project.calibration.chassis.byGeneral={source:'control-hub',hardware:A.dependency(project,'drive'),physicalDriveKey:'test-hub',
+    evidence:{wheels,encoders,heading:{name:'imu',kind:'hub'}}};
+  const reference={motors,forwardInchesPerTick:.01,strafeInchesPerTick:.02};
+  const manifest={motors:names,i2c:[{n:'imu',k:'imu',h:173,b:0}],chassisPulse:true},frame={t:1000,on:[1],i:[{age:0}]},listeners=new Set();
+  const debug={running:()=>true,latest:()=>({manifest,frame}),values:()=>v,send:async()=>true,listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
+  const host={project:()=>project,chassis:()=>ch,debug:()=>debug,source:()=>'control-hub',targetKey:()=>'k',
+    verifiedGeneral:()=>general,verifiedDriveReference:()=>null,evidence:()=>({manifest,frame,values:v})};
+  const tests=H.create({box:{addEventListener(){}},host});
+  const emit=(counts,yaw)=>{
+    counts.forEach((ticks,i)=>{v[`m:${names[i]}:pos`]+=ticks;});v['i:imu:yaw']=yaw;frame.t+=50;
+    for(const fn of listeners)fn(frame,v);
+  };
+  return {project,devices,names,general,reference,host,v,frame,manifest,emit,tests,
+    source:()=>H.positionSource(project,ch,v,manifest,ch.up,frame,reference),
+    run:()=>tests.automatic('odometry-line',{stopped:()=>false})};
+}
+
+test('the straight-line check uses signed drive counts and wrapped IMU yaw when the Hub has no dedicated odometry',async t=>{
+  global.DeckChassisOdometry=require('../ui/chassis-odometry.js');
+  t.after(()=>{delete global.DeckChassisOdometry;});
+  let bot,pulses;
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds,power)=>{
+    pulses.push({pattern,seconds,power});
+    if(pulses.length===1){
+      bot.emit([0,0,0,0],179);
+      bot.emit([200,100,-100,-100],-179); // Front left has a 2:1 reduction.
+    }
+    return {ok:true,ran:seconds};
+  }}));
+  for(const loc of ['encoders','fused','optical','gyro']){
+    bot=lineRobot(loc,2);pulses=[];
+    if(loc==='gyro'){
+      // Run All can use the checks from this run before General tuning is saved.
+      bot.host.verifiedGeneral=()=>null;
+      bot.host.reusableChecks=()=>({directions:{names:bot.names,signs:[-1,1,-1,1]},'motor-encoder':{encoders:bot.general.evidence.encoders}});
+      delete bot.project.calibration.chassis.byGeneral;
+    }
+    const plan=bot.tests.plan();
+    assert.ok(plan.tests.includes('odometry-line'),loc);
+    assert.equal(plan.blocked['odometry-line'],'');
+    const result=await bot.run();
+    assert.equal(result.outcome,'completed',result.problem);
+    assert.equal(result.readings.localizer,'Drive encoders and IMU');
+    assert.equal(result.readings.nominal,true);
+    const {x,y,h}=result.readings.pose,distance=100*Math.PI*96/25.4/384.5;
+    assert.equal(h,2);
+    assert.ok(Math.abs(x-distance*Math.cos(Math.PI/180))<1e-6,x);
+    assert.ok(Math.abs(y-distance*Math.sin(Math.PI/180))<1e-6,y);
+    assert.deepEqual(pulses.map(p=>p.pattern),[[-1,1,-1,1],[1,-1,1,-1]]);
+    assert.ok(pulses.every(p=>p.power===.25&&p.seconds<=.5));
+  }
+});
+
+test('a measured drive reference takes precedence over nominal wheel travel and keeps the strafe sign',async t=>{
+  const bot=lineRobot();
+  bot.host.verifiedDriveReference=()=>bot.reference;
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds)=>{
+    bot.emit([0,0,0,0],179);
+    bot.emit([180,220,-220,-180],179);
+    return {ok:true,ran:seconds};
+  }}));
+  const result=await bot.run();
+  assert.equal(result.outcome,'completed',result.problem);
+  assert.ok(!result.readings.nominal);
+  assert.deepEqual(result.readings.pose,{x:2,y:.4,h:0});
+});
+
+test('drive odometry requires all four verified encoders and a fresh IMU before moving',async t=>{
+  let starts=0;
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>{starts++;throw Error('unexpected pulse');});
+  for(const invalidate of [
+    b=>{b.v['i:imu:age']=301;},
+    b=>{delete b.v['i:imu:yaw'];},
+    b=>{delete b.v[`m:${b.names[2]}:pos`];},
+    b=>{b.general.evidence.encoders[b.names[1]].role='pod';},
+    b=>{b.general.evidence.encoders[b.names[0]].status='missing';},
+    b=>{b.host.verifiedGeneral=()=>null;}
+  ]){
+    const bot=lineRobot();invalidate(bot);
+    const result=await bot.run();
+    assert.equal(result.outcome,'skipped',result.problem);
+  }
+  assert.equal(starts,0);
+});
+
+test('a drive estimate cannot count a null encoder as zero or integrate an old IMU sample',()=>{
+  const {source,v,frame,names}=lineRobot();
+  for(const bad of [{[`m:${names[0]}:pos`]:null},{'i:imu:age':301}]){
+    const reader=source();
+    assert.ok(reader.step(v,1,frame));
+    assert.equal(reader.step({...v,...bad},1.05,frame),null);
+  }
+});
+
+test('Pinpoint and OTOS have priority and losing them never silently changes the source to drive encoders',async t=>{
+  let starts=0;
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>{starts++;throw Error('unexpected pulse');});
+  for(const [loc,kind,label] of [['fused','pinpoint','Pinpoint'],['optical','otos','OTOS']]){
+    const bot=lineRobot(loc),{devices,manifest,frame,v}=bot;
+    devices.push({name:kind,kind});
+    assert.equal((await bot.run()).outcome,'skipped','configured but missing from the live manifest');
+    manifest.i2c.push({n:kind,k:kind});frame.on.push(1);frame.i.push({age:0,v:{status:'READY'}});
+    for(const key of ['x','y','h','ex','ey','age'])v[`i:${kind}:${key}`]=0;
+    const sensor=bot.source();
+    assert.equal(sensor.name,label);
+    assert.ok(sensor.step(v,1,frame));
+    v[`i:${kind}:age`]=301;
+    assert.equal(sensor.step(v,1.05,frame),null);
+    assert.equal((await bot.run()).outcome,'skipped');
+  }
+  assert.equal(starts,0);
+});
+
+test('tracking pods remain the position source when configured, even with four available drive encoders',()=>{
+  for(const loc of ['odometry','odometry3']){
+    const bot=lineRobot(loc);
+    for(const row of require('../ui/sim-wiring.js').state(bot.project).rows.filter(r=>r.role==='pod')){
+      bot.manifest.motors.push(row.name);
+      bot.v[`m:${row.name}:pos`]=0;
+    }
+    assert.equal(bot.source().name,'Tracking wheels and IMU');
+    delete bot.v['m:perp:pos'];
+    assert.equal(bot.source(),null);
+  }
+});

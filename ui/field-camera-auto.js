@@ -1028,8 +1028,8 @@
         tests:plan?.tests?.filter(id=>testIds().includes(id))||[],odometry:[...plan?.devices||[],...plan?.localizer||[]].map(s=>s.id)};
     }
     // Chassis tuning comes in two parts: what the drive motors and the IMU alone can check (Run All), then, only when
-    // Setup → Configure has an odometry sensor, the rows that read it (its own Run). The straight-line check reads the
-    // odometry sensor, in part two when that sensor measures travel, else in part one. A robot with drive encoders alone has none.
+    // Setup → Configure has an odometry sensor, the rows that read it (its own Run). The straight-line check runs in part two
+    // with a travel sensor, or in part one with verified drive encoders and the IMU.
     function secondIds(p=fullPlan()){
       if(!p.odometry.some(id=>!passiveSensor(id)))return new Set();
       return new Set(['devices','odometry',...(p.odometry.includes('odo-travel')?['test:odometry-line']:[])]);
