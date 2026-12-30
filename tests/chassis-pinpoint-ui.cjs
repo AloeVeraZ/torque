@@ -40,7 +40,11 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
     assert.equal(cal.chassis.odometryChecks.checks.length,6);
     assert.equal(await page.locator('dialog[data-fca-input]').count(),0);
     await page.click('#cal-imucal [data-fca-detail=odometry]');
-    assert.match(await page.innerText('[data-fca-detail-view=odometry]'),/Pinpoint.*forward measured 8/s);
+    const report=await page.innerText('[data-fca-detail-view=odometry]');
+    assert.match(report,/goBILDA Pinpoint.*Absolute scale was kept/s);
+    for(const [move,x,y] of [['forward',8,0],['backward',-8,0],['left',0,8],['right',0,-8]]){
+      assert.ok(report.includes(`${move} · X ${x} in, Y ${y} in, heading 0° · Pinpoint X pod ${350*x}, Pinpoint Y pod ${350*y} ticks`),report);
+    }
     assert.deepEqual(errors,[]);
     console.log('Pinpoint readings followed all six moves, saved and reopened without operator measurements.');
   }finally{await app.close();await fs.rm(dir,{recursive:true,force:true});}

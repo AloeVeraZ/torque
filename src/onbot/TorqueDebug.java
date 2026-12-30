@@ -580,7 +580,7 @@ public class TorqueDebug extends LinearOpMode {
             for (int j = 0; !p.done && j < p.motors.length; j++) if (motorCut[p.motors[j]]) {
                 p.cutIndex = j; p.finish("A motor exceeded the current limit.");
             }
-            if (!p.done && (elapsed >= p.ms || time - p.last >= 20_000_000)) {
+            if (!p.done && (p.last == 0 || elapsed >= p.ms || time - p.last >= 20_000_000)) {
                 if (elapsed >= p.ms) for (int m : p.motors) motors.get(m).setPower(0);
                 HardwareDevice sensor = i2c.get(p.sensor);
                 if (sensor instanceof IMU) {
@@ -1376,7 +1376,7 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     String manifest() {
-        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true");
+        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseLineMax\":" + TorqueChassisLine.MAX_POWER + ",\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true");
         b.append(",\"controlHubSerial\":").append(str(com.qualcomm.robotcore.util.Device.getSerialNumberOrUnknown()));
         List<String> motorPorts = new ArrayList<>();
         for (DcMotorEx motor : motors) {
@@ -1512,11 +1512,14 @@ final class TorqueDebugLoop {
 // Feedback for one bounded A pulse. The app chooses each leg, but steering and the distance stop
 // use the Hub's own samples, independent of Wi-Fi latency. Every correction can only reduce power.
 final class TorqueChassisLine {
+    static final double MAX_POWER = .35, LAUNCH_POWER = .25;
+    static final long RAMP_NS = 120_000_000L;
     static final String[] WHEEL = {"front left", "front right", "back left", "back right"};
     final int[] ticks = new int[4], initial = new int[4];
     final double[] base = new double[4], scale = new double[4], travel = new double[4];
     int axis, up;
-    double initialError, goal, distance, turn, correction;
+    double initialError, goal, distance, turn, correction, peak;
+    long launchedAt;
     boolean reached, restored;
     final DcMotor.ZeroPowerBehavior[] before = new DcMotor.ZeroPowerBehavior[4];
 
@@ -1531,8 +1534,9 @@ final class TorqueChassisLine {
         for (int i = 0; i < 4; i++) {
             line.base[i] = powers[i];
             line.scale[i] = Double.parseDouble(f[17 + i]);
-            if (powers[i] == 0 || Math.abs(powers[i]) > .25 || !Double.isFinite(line.scale[i]) ||
+            if (powers[i] == 0 || Math.abs(powers[i]) > MAX_POWER || !Double.isFinite(line.scale[i]) ||
                     Math.abs(line.scale[i]) < 1e-6 || Math.abs(line.scale[i]) > 1) return null;
+            line.peak = Math.max(line.peak, Math.abs(powers[i]));
         }
         return line;
     }
@@ -1567,7 +1571,14 @@ final class TorqueChassisLine {
         }
         double left = direction * (goal - distance);
         if (left <= 0) { reached = true; p.finish(""); return; }
-        if (System.nanoTime() - p.start >= p.ms * 1_000_000L) return;
+        long now = System.nanoTime();
+        if (now - p.start >= p.ms * 1_000_000L) return;
+        // Start at the first powered sample, even if the initial sensor reads took time.
+        // Scale all four base powers together to preserve the wheel balance as speed rises.
+        if (p.last == 0) launchedAt = now;
+        double limit = peak;
+        if (peak > LAUNCH_POWER && now - launchedAt < RAMP_NS)
+            limit = LAUNCH_POWER + (peak - LAUNCH_POWER) * ((double) (now - launchedAt) / RAMP_NS);
         double slowZone = Math.min(1.5, Math.abs(goal) * .35);
         double speed = .55 + .45 * Math.min(1, left / slowZone);
         // A left correction holds back the left wheels going forward and the right wheels in reverse.
@@ -1580,9 +1591,11 @@ final class TorqueChassisLine {
         for (int i = 0; i < 4; i++) {
             double ahead = direction * (travel[i] - travel[i ^ 2]);
             double trim = Math.max(0, i % 2 == 0 ? steer : -steer) + TorqueDebug.clamp(.025 * ahead, 0, .03);
-            trim = Math.min(trim, .45 * Math.abs(base[i]));
+            double power = Math.abs(base[i]);
+            if (limit < peak) power = limit * (power / peak);
+            trim = Math.min(trim, .45 * power);
             correction = Math.max(correction, trim);
-            p.powers[i] = Math.copySign((Math.abs(base[i]) - trim) * speed, base[i]);
+            p.powers[i] = Math.copySign((power - trim) * speed, base[i]);
         }
     }
 

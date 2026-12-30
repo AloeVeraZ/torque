@@ -37,6 +37,27 @@ test('line pulses pass signed wheel powers and calibration to the Hub and return
   assert.deepEqual(result.line,proof);assert.equal(result.ran,.143);
 });
 
+test('only feedback lines with an advertised maximum can trim individual wheels above 25%',async()=>{
+  for(const max of [.3,.35,.8]){
+    const top=Math.min(max,.35),power=[.25,.28,top,.27];
+    const {result,pulses}=await sample({power,options:{chassisPulseLineMax:max}});
+    assert.equal(result.ok,true,result.text);assert.equal(pulses.length,1);
+    assert.deepEqual(pulses[0].slice(4,12).filter((v,i)=>i%2).map(Number),[-.25,.28,-top,.27]);
+    assert.equal(pulses[0][12],'line');assert.deepEqual(result.line,proof);
+  }
+  const power=[.25,.25,.31,.25],options={chassisPulseLineMax:.35};
+  for(const input of [
+    ...[undefined,null,'0.35',Infinity,NaN,.25,.3].map(max=>({options:{chassisPulseLineMax:max}})),
+    {options:{chassisPulseLineMax:.9},power:[.25,.25,.351,.25]},
+    {options:{chassisPulseLineMax:.3099},power:[.25,.25,.3098,.25]},
+    {options:{...options,chassisPulseLine:false}},{options:{...options,pulseMax:.3}},
+    {options,request:null},{options,power:.31}
+  ]){
+    const {result,pulses}=await sample({power,...input});
+    assert.deepEqual(pulses,[],JSON.stringify(input));assert.equal(result.ok,false);
+  }
+});
+
 test('a reverse line carries its signed goal, even when the Hub times out short of it',async()=>{
   const back={distance:-2.8,turn:-1,correction:.01,reached:false};
   const {result,pulses}=await sample({pattern:forward.map(v=>-v),request:{...line,goal:-4,error:-3},

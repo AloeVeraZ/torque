@@ -1554,10 +1554,15 @@
       finally{off?.();sendStop();}}
     async function sample(pattern,seconds,power,line){t0=now();poweredRun=true;const off=o.listen?.(frame);
       try{
-        const limit=(line||Array.isArray(power)) ? .25 : LIMITS.maxPower;
-        const validPower=n=>finite(n)&&n>0&&n<=limit;
+        // The higher limit requires per-wheel feedback on the Hub. Check the three-decimal
+        // command too, so rounding cannot exceed the limit advertised by the helper.
+        const perWheel=Array.isArray(power);
+        const lineMax=line&&perWheel&&o.chassisPulseLine===true&&finite(o.chassisPulseLineMax)?Math.min(.35,o.chassisPulseLineMax):.25;
+        const limit=line||perWheel?lineMax:LIMITS.maxPower;
+        const validPower=n=>finite(n)&&n>0&&n<=limit&&Number(n.toFixed(3))<=limit;
+        if(perWheel)power=Array.from(power); // Keep these validated values through the wait for a steady heading.
         if(!(o.boundedPulse||o.sim)||!o.listen||names.length!==4||!Array.isArray(pattern)||pattern.length!==4||!Array.from(pattern).every(p=>[-1,0,1].includes(p))||
-          !finite(seconds)||seconds<.02||seconds>.5||!(Array.isArray(power)?power.length===4&&Array.from(power).every(validPower):validPower(power)))
+          !finite(seconds)||seconds<.02||seconds>.5||!(perWheel?power.length===4&&power.every(validPower):validPower(power)))
           throw end('The chassis pulse settings are invalid.');
         if(line&&(!o.boundedPulse||o.chassisPulseLine!==true||o.imuKind==='pinpoint'||!['X','Y','Z'].includes(line.axis)||
           ![1,-1].includes(line.sign)||!finite(line.error)||Math.abs(line.error)>15||!finite(line.goal)||Math.abs(line.goal)<.1||Math.abs(line.goal)>18||
@@ -1570,7 +1575,7 @@
         start=look();startT=now();
         // Replaying a line after a fault could start it from a different position. On older
         // helpers the four trimmed powers identify the same move without a line command.
-        const result=line||Array.isArray(power)?
+        const result=line||perWheel?
           await pulseOnce(pattern,seconds,power,{trace:true,line,retryDisconnect:false}):
           await pulse(pattern,seconds,power,{trace:true});
         return {ok:true,...result};

@@ -1163,8 +1163,11 @@
         const miss=x.state==='done'&&(missedTurn||(!turn&&higher&&Math.round(higher.next*100)));
         const kept=Math.round((turn?.best?.power||higher?.kept)*100);
         const line=x.id==='test:odometry-line'&&x.state==='done'&&x.run?.tests?.find(t=>t.id==='odometry-line')?.readings;
+        const lastPower=line?.pairs?.at(-1)?.limit,keptPower=line?.control?.power;
+        const lineWord=line?.fallback?(lastPower>keptPower?`missed at ${Math.round(lastPower*100)}%, kept ${Math.round(keptPower*100)}%`:`missed pass ${line.pairs.length}, kept pass ${line.bestPass}`):
+          lastPower?`passed at ${Math.round(keptPower*100)}%`:'';
         const warning=turn?.headingLost&&x.state==='incomplete'||miss>kept||line?.fallback;
-        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):line?.fallback?`missed pass ${line.pairs.length}, kept pass ${line.bestPass}`:warning&&miss?`missed at ${miss}%, kept ${kept}%`:['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):higher?TUNE().higherWords(higher):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().needsConnection,
+        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):lineWord?lineWord:warning&&miss?`missed at ${miss}%, kept ${kept}%`:['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):higher?TUNE().higherWords(higher):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().needsConnection,
           saved=offline&&HISTORY().recheck(x.id,x),
           verb=saved?'Recheck saved readings':['todo','blocked'].includes(x.state)?'Run':'Run again';
         const reason=saved||running?'':unavailable||(['checks','devices','test:imu-still','test:imu-orientation'].includes(x.id)?readiness.hub:readiness.motion)||
@@ -1612,7 +1615,7 @@
         saved:sim?'':rec?`Torque saved this robot’s settings${finite(Date.parse(rec.at))?` on ${day(Date.parse(rec.at))}`:''}. The TeleOp in Export already uses them. For your own code, press Save the values for your code beside this report and read them from TorqueCalibration.java.`:'Torque has not saved settings for this robot yet. Run All saves them once its driving checks pass.'}));}
 
     // floorTests: driving checks follow without another prompt, so this one asks for their 3 ft on every side.
-    function confirmFloorSpace(checkId,driveLine,turns,step){
+    function confirmFloorSpace(checkId,linePlan,turns,step){
       const movements={
         'motor-encoder':'Each motor runs in both directions. The chassis can move as the wheels turn.',
         'wheel-map':'The robot turns and slides to identify which motor drives each wheel.',
@@ -1621,10 +1624,12 @@
         turn:'The robot turns in both directions to measure how accurately it stops.',
         'encoder-speed':'The robot drives forward and sideways to compare wheel speeds.'
       };
+      const ramp=linePlan?.lineCap>.25?`Starting at 25% power, Torque adds 5 percentage points after a good round trip, up to ${Math.round(linePlan.lineCap*100)}%.`:'The straight-line check uses up to 25% power.';
+      const lineText=linePlan?` The straight-line check makes up to three short round trips. ${ramp} ${linePlan.driveLine?'Distance is estimated from the drive encoders and IMU.':'Torque checks the stops with the configured position sensor.'}`:'';
       const title=checkId==='observer'?'Verify wheel directions':IMU().CHECKS.find(c=>c.id===checkId)?.label||'Run All';
       const dialog=box.ownerDocument.createElement('dialog');
       dialog.dataset.fcaClearance='';dialog.setAttribute('aria-labelledby','fca-clearance-title');
-      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>Put the robot on the floor with at least 1.5 ft clear on every side. It turns on the spot and drives a few inches each way.${driveLine?' The straight-line check makes three short round trips at up to 25% power. It adjusts wheel power and travel using the drive encoders and IMU.':''}</p>
+      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>Put the robot on the floor with at least 1.5 ft clear on every side. It turns on the spot and drives a few inches each way.${esc(lineText)}</p>
         <p>${esc(movements[checkId]||'The robot will turn, drive, and slide during tuning.')} Motor power can reach 100%. Keep everyone clear and stay beside Stop.</p>
         ${turns?`<p>${step?'':'Torque keeps the turn tuning’s progress in a file on the robot and removes it once the result is saved. '}If the connection drops during turn tuning, the robot starts turning again by itself when it comes back, so stay clear until the run ends.</p>`:''}
         <form method="dialog" class="button-row"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="primary" value="run">Space is clear · start</button></form>`;
@@ -1713,7 +1718,7 @@
       {const send=link.send;link.send=line=>{const sent=send(line);show({send:line});return sent;};}
       if(imuOnly&&powered&&pick.kind==='robot'&&box.ownerDocument){
         const only=options.continued?null:guided()?'observer':options.checks?.length===1?options.checks[0]:tests.length&&!options.all?'directions':null;
-        if(!await confirmFloorSpace(only,tests.includes('odometry-line')&&H().diagnostics?.()?.driveLine,keepsTurn&&selected.checks.includes('turn'),options.step))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
+        if(!await confirmFloorSpace(only,tests.includes('odometry-line')&&H().diagnostics?.(),keepsTurn&&selected.checks.includes('turn'),options.step))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
         floorCleared=true;
         if(!shown||!sameTarget()||!link.running()||choice().kind!=='robot'||H().tunerActive?.()||H().checkReadiness?.()?.motion)
           return refuse('The robot connection or setup changed. Check it and start again.');

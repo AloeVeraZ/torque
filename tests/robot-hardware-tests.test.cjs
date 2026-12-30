@@ -629,3 +629,130 @@ test('a safety stop during pass two keeps pass one visible without passing or se
   assert.match(r.lines.join(' '),/1 of 3 complete round trips.*incomplete/);
   assert.equal(H.reviewDiagnostic('odometry-line',r.readings),null);
 });
+
+function externalLineRobot(t,loc,fault){
+  const bot=lineRobot(loc),{manifest,frame,v,devices}=bot,moves=[];
+  const ch=require('../ui/chassis-odometry.js').trackingSetup(bot.project);
+  bot.host.verifiedDriveReference=()=>({...bot.reference,source:'measured'});
+  manifest.chassisPulseLine=true;
+  manifest.chassisPulseLineMax=.35;
+  if(loc==='fused'){
+    devices.push({name:'pinpoint',kind:'pinpoint'});
+    manifest.i2c.push({n:'pinpoint',k:'pinpoint'});
+    frame.on.push(1);frame.i.push({age:0,at:frame.t,v:{status:'READY'}});
+    for(const key of ['x','y','h','ex','ey','age'])v['i:pinpoint:'+key]=0;
+  }else{
+    manifest.motors=[...bot.names,...ch.pods.map(p=>p.name)];
+    for(const p of ch.pods)v['m:'+p.name+':pos']=0;
+  }
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds,power,hold)=>{
+    const direction=pattern[1],problem=moves.length===1&&fault;
+    moves.push({pattern,seconds,power,hold});
+    // The tires report 4.4 in each way. Independent tracking wheels cover exactly 4 in.
+    if(loc==='fused'){
+      frame.i[1].at=frame.t+50;
+      if(problem==='stale')v['i:pinpoint:age']=301;
+      if(problem!=='frozen'){
+        v['i:pinpoint:x']+=direction*4*25.4;
+        if(problem!=='frozen-counter')v['i:pinpoint:ex']+=direction*Math.round(4*25.4*C.POD_TYPES[ch.odo.pinpoint.pods].ticksPerMm);
+      }
+    }else{
+      for(const p of ch.pods)if(p.key!=='perp'&&problem!=='frozen'){
+        // Even a perfect average must not hide a frozen individual wheel.
+        const travel=problem==='frozen-counter'?(p.key==='par_left'?8:0):4;
+        v['m:'+p.name+':pos']+=direction*travel*ch.podTicksPerIn;
+      }
+      if(problem==='missing')delete v['m:'+ch.pods[0].name+':pos'];
+    }
+    bot.emit([440,440,-440,-440].map(n=>direction*n),179);
+    // The Hub sampled the encoder after crossing the cutoff. No post-cutoff coast.
+    return {ok:true,ran:seconds,line:{turn:0,distance:direction*4.4,correction:.01,reached:true}};
+  }}));
+  return {bot,moves};
+}
+
+test('external line feedback measures both legs independently and changes the next Hub distance',async t=>{
+  for(const loc of ['odometry','odometry3','fused']){
+    t.mock.restoreAll();
+    const {bot,moves}=externalLineRobot(t,loc);
+    const result=await bot.run(4);
+    assert.equal(result.outcome,'completed',loc+' '+result.problem);
+    assert.equal(result.readings.external,true,loc);
+    assert.equal(result.readings.localizer,loc==='fused'?'Pinpoint':'Tracking wheels and IMU');
+    assert.equal(moves.length,6,loc);
+    assert.equal(moves[0].hold.goal,4);
+    assert.ok(moves[1].hold.goal<0);
+    assert.ok(moves[2].hold.goal>4,loc+' must compensate for the difference measured on the first pass');
+    for(const {out,back} of result.readings.pairs){
+      for(const leg of [out,back]){
+        assert.ok(Math.abs(leg.driveDistance-4.4)<1e-6,loc+' signed drive distance');
+        assert.ok(Math.abs(leg.distance-4)<1e-6,loc+' signed external distance');
+      }
+      assert.ok(Math.abs(back.pose.x)<1e-6,loc+' returned to the starting position');
+    }
+  }
+});
+
+test('losing external feedback on the return stops the run while all four drive encoders keep counting',async t=>{
+  for(const [loc,fault] of [['odometry','missing'],['odometry3','frozen'],['odometry3','frozen-counter'],
+    ['fused','stale'],['fused','frozen'],['fused','frozen-counter']]){
+    t.mock.restoreAll();
+    const {bot,moves}=externalLineRobot(t,loc,fault);
+    const result=await bot.run(4);
+    assert.equal(result.outcome,'failed',loc+' '+fault+' '+result.problem);
+    assert.equal(result.blocksDrive,true,loc+' '+fault);
+    assert.equal(moves.length,2,loc+' '+fault+' must prevent the next forward command');
+  }
+});
+
+async function rampRobot(t,{cap=.35,first=400,second=400,speeds=[8,10,12]}={}){
+  const bot=lineRobot(),commands=[];
+  bot.host.verifiedDriveReference=()=>bot.reference;
+  Object.assign(bot.manifest,{chassisPulseLine:true,chassisPulseLineMax:cap});
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',opts=>({stop(){},sample:async(pattern,seconds,power,hold)=>{
+    const direction=pattern[1],pass=Math.floor(commands.length/2),ticks=direction*[first,second,400][pass];
+    commands.push({seconds,hold,power:Math.max(...power),max:opts.chassisPulseLineMax});
+    bot.emit([ticks,ticks,-ticks,-ticks],179);
+    return {ok:true,ran:seconds,line:{turn:0,distance:direction*seconds*speeds[pass],correction:.01,reached:false}};
+  }}));
+  const result=await bot.run(4);
+  return {...result,commands};
+}
+
+test('a faster line needs a full passing trip before each increase, with shorter deadlines and a 35% ceiling',async t=>{
+  const r=await rampRobot(t,{cap:1});
+  assert.equal(r.outcome,'completed',r.problem);
+  assert.deepEqual(r.commands.map(c=>c.power),[.25,.25,.3,.3,.35,.35]);
+  assert.ok(r.commands.every(c=>c.max===.35&&c.seconds<=.5));
+  assert.ok(r.commands[4].seconds<r.commands[0].seconds);
+  assert.equal(r.readings.control.power,.35);
+  assert.equal(r.readings.bestPass,3);
+  assert.match(r.lines.join(' '),/Pass 3 at 35%.*12\.0 in\/s/);
+  assert.equal(H.reviewDiagnostic('odometry-line',r.readings).state,'done');
+  const changed=structuredClone(r.readings);changed.pairs[0].limit=.35;
+  assert.equal(H.reviewDiagnostic('odometry-line',changed),null);
+});
+
+test('when a faster pair misses distance or speed, stop climbing and retain the last verified power',async t=>{
+  for(const trial of [{second:490},{second:300},{speeds:[9,8,10]}]){
+    t.mock.restoreAll();
+    const r=await rampRobot(t,trial);
+    assert.equal(r.outcome,'completed',r.problem);
+    assert.equal(r.blocksDrive,false);
+    assert.deepEqual(r.commands.map(c=>c.power),[.25,.25,.30,.30]);
+    assert.equal(r.readings.control.power,.25);
+    assert.equal(r.readings.fallback,true);
+    assert.match(r.lines.join(' '),/Missed at 30%.*Kept 25%/);
+    assert.match(r.lines.join(' '),trial.second===490?/Overshoot 0\.9 in/:trial.second===300?/Undershoot 1\.0 in/:/no speed increase/);
+    assert.equal(H.reviewDiagnostic('odometry-line',r.readings).state,'done');
+    assert.equal(H.reviewDiagnostic('odometry-line',{...r.readings,control:{...r.readings.control,power:.35}}),null);
+  }
+});
+
+test('a slow first attempt adjusts the time at 25% before raising power',async t=>{
+  const r=await rampRobot(t,{first:300});
+  assert.equal(r.outcome,'completed',r.problem);
+  assert.deepEqual(r.commands.map(c=>c.power),[.25,.25,.25,.25,.3,.3]);
+  assert.ok(r.commands[2].seconds>r.commands[0].seconds);
+  assert.equal(r.readings.control.power,.3);
+});

@@ -596,7 +596,7 @@ public class Pulse {
     String line = "A\\t14\\t500\\timu:imu\\tlf\\t-.25\\trf\\t.25\\tlb\\t-.25\\trb\\t.25" +
         "\\tline\\tZ\\t1\\t0\\t4\\t-.01\\t.02\\t-.01\\t.02";
     for (String bad : Arrays.asList(line.replace("Z", "Yz"), line.replace("Z\\t1", "Z\\t0"),
-          line.replace("Z\\t1\\t0", "Z\\t1\\t16"), line.replace(".25", ".26"), line.replace("500", "501"),
+          line.replace("Z\\t1\\t0", "Z\\t1\\t16"), line.replace(".25", ".3501"), line.replace("500", "501"),
           line.replace("line", "wrong"), line.replace(".02", "0"), line.replace(".02", "NaN"), line.replace(".02", "Infinity"),
           line.replace("0\\t4", "0\\t19"), line.replace("0\\t4", "0\\t0"), line + "\\texcess", line.substring(0, line.lastIndexOf('\\t')))) {
       d.apply(bad, d.client); d.runChassisPulse(now);
@@ -631,7 +631,33 @@ public class Pulse {
       d.restoreLineBrakes(false);
       require(zero[0] == DcMotorEx.ZeroPowerBehavior.FLOAT && zero[3] == DcMotorEx.ZeroPowerBehavior.BRAKE, "restore per motor");
       System.out.println(d.chassisPulse.json());
+
+      // The right side has an 80% balance adjustment. Keep that ratio throughout each launch.
+      String faster = command.replace(".25", ".35").replace("rf\\t.35", "rf\\t.28").replace("rf\\t-.35", "rf\\t-.28")
+          .replace("rb\\t.35", "rb\\t.28").replace("rb\\t-.35", "rb\\t-.28");
+      d.apply(faster, d.client);
+      d.chassisPulse.start -= 150_000_000L; // Delayed first sample must not skip the launch.
+      d.runChassisPulse(now);
+      control = d.chassisPulse.line;
+      require(!d.chassisPulse.done && d.motorPower[0] == -.25 * sign && Math.abs(d.motorPower[1] - .20 * sign) < 1e-8,
+          "balanced launch at 25%: " + d.chassisPulse.problem);
+      control.launchedAt = System.nanoTime() - 60_000_000L;
+      d.chassisPulse.last -= 20_000_000L; d.runChassisPulse(now);
+      require(Math.abs(d.motorPower[0] + .30 * sign) < .015 && Math.abs(d.motorPower[1] + .8 * d.motorPower[0]) < 1e-8,
+          "balanced halfway through launch");
+      control.launchedAt -= 65_000_000L;
+      d.chassisPulse.last -= 20_000_000L; d.runChassisPulse(now);
+      require(d.motorPower[0] == -.35 * sign && d.motorPower[1] == .28 * sign, "reach requested wheel powers");
+      for (int i = 0; i < 4; i++) ticks[i] += (i%2 == 0 ? -350 : 175) * sign;
+      d.chassisPulse.last -= 20_000_000L; d.runChassisPulse(now);
+      require(!d.chassisPulse.done && Math.abs(d.motorPower[0]) < .35 && d.motorPower[0] * sign < 0, "brake near target at 35%");
+      for (DcMotorEx.ZeroPowerBehavior z : zero) require(z == DcMotorEx.ZeroPowerBehavior.BRAKE, "brake during faster line");
+      d.runChassisPulse(now + TorqueDebug.WATCHDOG_MS + 1);
+      require(d.chassisPulse.problem.contains("disconnected") && Arrays.equals(d.motorPower, new double[4]), "watchdog during faster line");
     }
+    d.apply(line.replace(".25", ".18"), d.client); d.runChassisPulse(now);
+    require(d.motorPower[0] == -.18 && d.motorPower[1] == .18, "never boost a slower launch");
+    d.apply("X", d.client);
     turn(q, 0, 0);
     d.apply(line.replace("Z\\t1\\t0", "X\\t-1\\t3"), d.client); d.runChassisPulse(now);
     require(Math.abs(d.motorPower[0]) < d.motorPower[1], "positive initial error requests left correction");
@@ -881,6 +907,7 @@ public class Hub {
     compile(dir,['Hub.java']);
     const lines=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Hub'],{encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
     assert.ok(lines.every(l=>JSON.parse(l).chassisPulseLine===true),'the Hub advertises steering during straight-line pulses');
+    assert.ok(lines.every(l=>JSON.parse(l).chassisPulseLineMax===.35),'the Hub advertises the numeric straight-line limit');
     assert.deepEqual(lines.map(l=>JSON.parse(l).railPorts),[[],['2:5']],'the first line names the port that gets the pulse, and none without an analog input');
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

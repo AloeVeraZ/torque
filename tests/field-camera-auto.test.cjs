@@ -1637,7 +1637,7 @@ test('the pane is drawn again on its first tick after it shows, even when the re
 
 // A pause the run waits at is counted and stopped, so a prompt that should not appear fails the test instead of hanging it.
 function watchPauses(pane){const seen={count:0},id=setInterval(()=>{if(pane.state().paused){seen.count++;pane.stop();}},5);seen.end=()=>clearInterval(id);return seen;}
-function floorHost(prompts,calls){
+function floorHost(prompts,calls,overrides={}){
   const dialog=()=>({dataset:{},innerHTML:'',open:false,setAttribute(){},remove(){},
     showModal(){this.open=true;prompts.push(this.innerHTML);this.returnValue='run';queueMicrotask(()=>{this.open=false;this.onclose();});},
     close(v){this.open=false;this.returnValue=v;this.onclose?.();}});
@@ -1646,7 +1646,7 @@ function floorHost(prompts,calls){
   A.host({robotConnected:()=>true,simulationSelected:()=>false,drivetrain:()=>'mecanum',chassis:()=>({imu:'imu',names:NAMES,guess:GUESS}),
     debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:()=>true},
     diagnostics:()=>({blocked:{},min:12,max:48}),records:{snapshot:()=>({}),write(){}},
-    runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.']};}});
+    runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.']};},...overrides});
   return box;
 }
 for(const [name,options] of [['Run All',{all:true,checks:[],tests:['power','turn-response']}],
@@ -1970,4 +1970,26 @@ test('Stop, leaving the page and another robot each end a simulated tuning, what
   for(const mode of ['imu','camera'])for(const [name,end] of Object.entries(ends))for(const at of [500,9000,21000,40000]){const r=simPane({mode,late:5});let out=null;r.pane.shown(true);r.camera();r.pane.start().then(x=>{out=x;});
     await r.page.until(()=>{r.camera();return r.page.now()>=at;});assert.equal(out,null,`${mode} ${name} still running at ${at}`);const t=r.page.now();end(r);if(name==='left'&&mode==='imu')r.pane.stop();
     await r.page.until(()=>{r.camera();return out;},t+15000);assert.equal(out.ok,false,name);assert.equal(r.pane.state().running,false);assert.equal(r.written.length,0);r.pane.shown(false);}
+});
+
+test('line clearance names the feedback source and power cap, and a higher miss marks only its own row',async t=>{
+  const imu=globalThis.DeckImuDriveCal,prompts=[],calls=[];
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},
+    go:async()=>({ok:true,general:true,partial:true,checks:o.checks,checkResults:passed})})};
+  const line='odometry-line',readings={control:{power:.25},pairs:[{limit:.25},{limit:.3}],fallback:true,bestPass:1};
+  let driveLine=false,lineCap=.35;
+  const box=floorHost(prompts,calls,{
+    diagnostics:()=>({blocked:{},lineCap,driveLine,tests:[line],min:1,max:7}),
+    runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.'],readings};}
+  }),pane=A.create({box,mode:'imu'}),pauses=watchPauses(pane);
+  t.after(()=>{pauses.end();pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;});
+  pane.shown(true);
+  const go=()=>pane.start({all:true,checks:['imu-still','motor-encoder','directions'],tests:[line]});
+  const result=await go();assert.equal(result.ok,true,result.text);
+  assert.match(prompts[0],/25%.*35%.*configured position sensor/);
+  assert.match(box.innerHTML,/data-phase="test:odometry-line" data-state="done" data-turn-warning.*?<small>missed at 30%, kept 25%</);
+  assert.equal((box.innerHTML.match(/data-turn-warning/g)||[]).length,1);
+  driveLine=true;lineCap=.25;
+  await go();assert.match(prompts[1],/up to 25% power.*drive encoders and IMU/);
+  assert.doesNotMatch(prompts[1],/35%/);assert.deepEqual(calls,[line,line]);
 });
