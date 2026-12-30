@@ -4,19 +4,24 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      use_arm:
+        description: Use an ARM runner if the default Linux pool is delayed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # Finish an active deployment and keep the latest queued push.
 concurrency:
-  group: torque-pages
+  group: ${{ inputs.use_arm && 'torque-pages-arm' || 'torque-pages' }}
   cancel-in-progress: false
 
 jobs:
   build:
     if: github.repository == 'AloeVeraZ/torque' && github.ref == 'refs/heads/main' && !github.event.deleted
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.use_arm && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -41,7 +46,9 @@ jobs:
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    # Independent runner queues may build concurrently. Only one can update Pages at a time.
+    concurrency: torque-pages-deployment
+    runs-on: ${{ inputs.use_arm && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
