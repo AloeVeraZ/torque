@@ -654,7 +654,45 @@ public class Pulse {
       for (DcMotorEx.ZeroPowerBehavior z : zero) require(z == DcMotorEx.ZeroPowerBehavior.BRAKE, "brake during faster line");
       d.runChassisPulse(now + TorqueDebug.WATCHDOG_MS + 1);
       require(d.chassisPulse.problem.contains("disconnected") && Arrays.equals(d.motorPower, new double[4]), "watchdog during faster line");
+
+      // One tick at launch is insufficient. A slow wheel can catch up on the following sample.
+      for (int wheel = 0; wheel < 4; wheel++) for (double ratio : new double[]{0, .08, .40}) {
+        Arrays.fill(ticks, 0);
+        d.heard = now = TorqueDebug.nowMs();
+        d.apply(faster, d.client); d.runChassisPulse(now);
+        for (int progress : new int[]{220, 300, 500}) {
+          for (int j = 0; j < 4; j++) {
+            int count = j%2 == 0 ? progress : progress / 2; // .01 in/tick on the left, .02 on the right.
+            if (j == wheel) count = progress == 220 ? 1 : Math.max(1, (int) (ratio * count));
+            ticks[j] = count * sign * (j%2 == 0 ? -1 : 1);
+          }
+          d.chassisPulse.last -= 20_000_000L; d.runChassisPulse(now);
+          if (progress == 220) require(!d.chassisPulse.done, "allow a sample for a delayed encoder");
+          if (d.chassisPulse.done) break;
+        }
+        require(d.chassisPulse.done && Arrays.equals(d.motorPower, new double[4]), "all four outputs stopped");
+        if (ratio == .40) require(d.chassisPulse.line.reached && d.chassisPulse.problem.isEmpty(), "slow wheel falsely rejected");
+        else require(!d.chassisPulse.line.reached && d.chassisPulse.problem.contains(TorqueChassisLine.WHEEL[wheel]) &&
+            d.chassisPulse.problem.contains("encoder"), "identify the encoder with too little travel");
+      }
+      // A target reached on the first sample has no later sample to check against.
+      Arrays.fill(ticks, 0);
+      d.apply(faster, d.client); d.runChassisPulse(now);
+      ticks[0] = ticks[2] = -540 * sign; ticks[1] = 270 * sign; ticks[3] = sign;
+      d.chassisPulse.last -= 20_000_000L; d.runChassisPulse(now);
+      require(!d.chassisPulse.line.reached && d.chassisPulse.problem.contains("back right") &&
+          Arrays.equals(d.motorPower, new double[4]), "one tick cannot confirm the endpoint");
     }
+    // Go through the current monitor instead of setting a simulated cut flag directly.
+    d.motorAmps = new double[]{8.6, 0, 0, 0};
+    d.apply(line, d.client); d.runChassisPulse(now);
+    d.stall(0, now - 420); d.stall(0, now - 120);
+    require(!d.motorCut[0], "a 300 ms surge is below the stall timeout");
+    d.stall(0, now); d.runChassisPulse(now);
+    require(d.motorCut[0] && d.chassisPulse.cutIndex == 0 && Arrays.equals(d.motorPower, new double[4]), "sustained current stops line");
+    d.apply(line, d.client);
+    require(d.chassisPulse.done && d.chassisPulse.problem.contains("current limit"), "stall stays latched");
+    d.apply("X", d.client);
     d.apply(line.replace(".25", ".18"), d.client); d.runChassisPulse(now);
     require(d.motorPower[0] == -.18 && d.motorPower[1] == .18, "never boost a slower launch");
     d.apply("X", d.client);
@@ -830,6 +868,24 @@ public class Hub {
     d.apply(auto, d.client); loopUntilPowered();
     require(d.motorPower[0] != 0, "and the next one runs: " + d.imuTurn.state);
     d.apply("X", d.client); waitFinished();
+
+    require(allOff() && d.imuTurn.state.equals("stopped"), "Stop is never retryable");
+
+    // Both watchdog paths release power immediately and report a retryable gap.
+    for (boolean main : new boolean[]{true, false}) {
+      d.heard = TorqueDebug.nowMs(); d.apply(auto, d.client); loopUntilPowered();
+      require(!allOff(), "automatic job started");
+      d.heard = TorqueDebug.nowMs() - TorqueDebug.WATCHDOG_MS - 1;
+      if (main) { d.endUnheardTurn(d.imuTurn, TorqueDebug.nowMs()); d.stopOutputs(false, true); }
+      else d.runTurn(TorqueDebug.nowMs());
+      require(allOff(), "expired heartbeat releases motors");
+      d.heard = TorqueDebug.nowMs(); d.runTurn(d.heard); waitFinished();
+      require(allOff() && d.imuTurn.finished && d.imuTurn.state.equals("ended") && d.imuTurn.result == null, "retry requires a new id: " + d.imuTurn.state);
+    }
+    d.heard = TorqueDebug.nowMs(); d.apply(auto, d.client); loopUntilPowered();
+    d.client = new Socket(); d.runTurn(TorqueDebug.nowMs()); waitFinished();
+    require(allOff() && d.imuTurn.state.equals("stopped"), "a change of owner is never retryable");
+    d.heard = TorqueDebug.nowMs();
 
     // Every wheel gets what it needs to turn on top of its share, on the motors too.
     d.apply(${JSON.stringify(boosted)}, d.client); loopUntilPowered();

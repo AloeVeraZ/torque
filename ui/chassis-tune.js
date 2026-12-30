@@ -39,7 +39,8 @@
     ampsRatio:1.5,   // ... drawing this many times the others' current at the reference power costs battery
     driftShare:.15,  // a straight move that turns it more than this share of a test turn pulls to one side
     balanceSpread:.03, // wheels within this of each other's speed are left even
-    balanceLeast:.75, // a wheel is never slowed below this share: one that cannot keep up (a stiff wheel at the power limit) is reported, not made up for by slowing the robot down
+    balanceLeast:.75, // conservative lower share for a single speed measurement or a stiff wheel
+    matchedLeast:.4, // only for a repeatable speed loss observed over two powers, matching the TeleOp limit
     deadband:.02     // a power this small is no power: compensation keeps 0 at 0
   };
 
@@ -287,8 +288,18 @@
   // kS: how much more power each motor needs to start than the freest one (needOf over the freest one's), so a
   // stiff wheel starts with the rest. balance: each wheel's power times this (1 or less), so the faster wheels slow to the
   // slowest one's speed and the robot drives straight. -> {kS: {name}, balance: {name}}
-  function compensation(motors={},speeds=null){const names=Object.keys(motors),fine=names.map(n=>needOf(n,motors[n])),step=fine.some(x=>x<=0),need=Object.fromEntries(names.map((n,i)=>[n,step?motors[n].breakaway:fine[i]])),b=Object.values(need).filter(finite),least=b.length?Math.min(...b):NaN,kS={},balance={};
+  function compensation(motors={},speeds=null,weak=null){const names=Object.keys(motors),fine=names.map(n=>needOf(n,motors[n])),step=fine.some(x=>x<=0),need=Object.fromEntries(names.map((n,i)=>[n,step?motors[n].breakaway:fine[i]])),b=Object.values(need).filter(finite),least=b.length?Math.min(...b):NaN,kS={},balance={};
     for(const n of names){const x=need[n];kS[n]=finite(x)&&finite(least)?+(x-least).toFixed(2):0;balance[n]=1;}
+    // A proportional loss looks like extra friction during the first pulse. Adding that
+    // offset again would overdrive the weak wheel at low power and underdrive it at high power.
+    if(weak&&names.includes(weak.name)&&finite(weak.fraction)&&weak.fraction>0&&weak.fraction<1){
+      // When all four matched at low power, keep the commands equal across the range.
+      // The upper sample only establishes a useful speed, not the exact ceiling.
+      for(const n of names){
+        if(weak.limited||n===weak.name)kS[n]=0;
+        if(weak.limited||n!==weak.name)balance[n]=Math.max(LIMITS.matchedLeast,weak.fraction);
+      }
+      return {kS,balance};}
     const v=names.map(n=>Math.abs(speeds?.[n])).filter(x=>finite(x)&&x>0);
     if(speeds&&v.length===names.length&&names.length){const lo=Math.min(...v),hi=Math.max(...v);if((hi-lo)/hi>LIMITS.balanceSpread)for(const n of names)balance[n]=+Math.max(LIMITS.balanceLeast,lo/Math.abs(speeds[n])).toFixed(3);}
     return {kS,balance};}
@@ -296,6 +307,57 @@
   const compensates=c=>!!c&&(Object.values(c.kS||{}).some(x=>x>0)||Object.values(c.balance||{}).some(x=>x!==1));
 
   // ---------------------------------------------------------------- 5. X and Y
+  // Compare each wheel's ticks per second per unit of *sent* duty, including the
+  // starting compensation. Friction takes a larger fraction at low power. Only a
+  // consistent outlier against three similar peers on every measured axis qualifies.
+  const validWheelSample=({sent,each})=>sent?.length===4&&each?.length===4&&
+    sent.every(p=>finite(p)&&Math.abs(p)>0&&Math.abs(p)<=1)&&each.every(x=>finite(x)&&x>0);
+  function wheelResponse(names,axes){
+    if(names.length!==4||!axes.length)return null;
+    let weak=-1;const fractions=[],limits=[];
+    for(const rows of axes){
+      if(rows.length!==2||!rows.every(validWheelSample))return null;
+      for(const [index,{sent,each}] of rows.entries()){
+        const gains=each.map((x,i)=>x/Math.abs(sent[i])),lo=Math.min(...gains),hi=Math.max(...gains),i=gains.indexOf(lo);
+        // A loss only at higher power needs agreement on both axes. Require equal
+        // starting commands so a known friction offset isn't discarded.
+        const duty=sent.map(Math.abs);
+        if(index===0&&axes.length===2&&(hi-lo)/hi<=.05&&Math.max(...duty)-Math.min(...duty)<.001)continue;
+        const peers=gains.filter((_,j)=>j!==i),fraction=lo/median(peers);
+        if(fraction>.9||(hi-Math.min(...peers))/hi>LIMITS.balanceSpread||(weak>=0&&i!==weak))return null;
+        weak=i;fractions.push(fraction);
+        if(index===1)limits.push(duty[i]*fraction);
+      }
+      if(rows[0].sent.some((p,i)=>Math.abs(rows.at(-1).sent[i])-Math.abs(p)<.05))return null;
+    }
+    if(Math.max(...fractions)-Math.min(...fractions)>LIMITS.balanceSpread)return null;
+    if(fractions.length===2&&axes.length===2){
+      if(Math.abs(limits[0]-limits[1])>LIMITS.balanceSpread)return null;
+      return {name:names[weak],fraction:+median(limits).toFixed(2),limited:true};
+    }
+    return fractions.length===2*axes.length?{name:names[weak],fraction:+median(fractions).toFixed(3)}:null;
+  }
+  // If the same wheel lags by different amounts, the fastest forward
+  // sample alone can make it look like the wheel to slow down. Compare
+  // speed relative to three matching peers across both powers and axes.
+  // Keep the ordinary 75% floor and the measured starting offsets here.
+  function variableSpeeds(names,axes){
+    if(names.length!==4||axes.length!==2||axes.some(rows=>rows.length!==2))return null;
+    const rows=axes.flat();
+    if(!rows.every(validWheelSample))return null;
+    const gains=rows.map(({each,sent})=>each.map((v,i)=>v/Math.abs(sent[i])));
+    for(let i=0;i<4;i++){
+      const others=a=>a.filter((_,j)=>j!==i),relative=a=>a[i]/median(others(a));
+      const fractions=gains.map(relative);
+      if(Math.min(...fractions)>.95||Math.max(...fractions)>1+LIMITS.balanceSpread)continue;
+      // A predictable loss from starting friction still uses the high-speed reading.
+      if(Math.max(...fractions)<.9&&Math.max(...fractions)-Math.min(...fractions)<.15)continue;
+      if(gains.some(a=>Math.min(...others(a))<(1-LIMITS.balanceSpread)*Math.max(...others(a))))continue;
+      const share=Math.min(1,median(rows.map(({each})=>relative(each))));
+      return Object.fromEntries(names.map((n,j)=>[n,j===i?share:1]));
+    }
+    return null;
+  }
   // trace: [{t seconds, pos: [ticks, one a motor]}] while a move was powered; signs: each motor's direction in it. -> {speed
   // (ticks a second, the mean of the motors' last half), accel (ticks a second², from rest to 63 % of that speed), each: [ticks a second]}
   // Whether a straight move ran into something: the wheels, at one steady power, turned clearly slower at the end than in the middle.
@@ -344,6 +406,7 @@
     // Two moves can each have missed: what was kept is in the sentence of the one named.
     const said=m?why.split(/(?<=[.!?]) /).find(s=>s.includes(m[0])):why,keptAt=/ kept (\d+)%/.exec(said)?.[1];
     const kept=t?(t.best&&!t.unsaved?`, kept ${at(t.best.power)}`:', kept nothing'):mo?(keptAt?`, kept ${keptAt}%`:', kept nothing'):'';
+    if(mo?.weak&&mo.issue&&!m)return sentence(mo.issue).replace(/\.$/,'')+', readings kept';
     if(t?.headingLost&&!t.unsaved){
       const stopped=t.verifyLost?'45° check stopped':t.afterTurn?'heading lost after tuning':finite(t.failedPower)?`stopped at ${at(t.failedPower)}`:'heading unavailable';
       const defaultPower=(globalThis.DeckChassisCal||require('./sim-chassis-cal.js')).TURN_DEFAULT.top;
@@ -403,5 +466,5 @@
     return `<article class="wheel-sheet tuning-sheet">${out.join('')}</article>`;}
 
   return {turnPowers,TURN_HEAD,turnRow,higher,higherWords,stiffWords,slowWords,ranInto,missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
-    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
+    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,wheelResponse,variableSpeeds,motionOf,turnProfile,join};
 });

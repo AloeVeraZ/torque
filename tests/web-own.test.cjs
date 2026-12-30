@@ -181,6 +181,18 @@ ownTest('runDebug: waits out refusals, hands on the manifest and readings, beats
   assert.equal(manifests.length,1);assert.equal(manifests[0].deck,'debug');assert.deepEqual(frames.map(f=>f.t),[1,2,3]);assert.equal(frames[0].note,'éééé');
   assert.deepEqual(h.ds.sentCmds,['INIT '+name,'START '+name]);
   const link=h.links.at(-1);await sleep(350);const beats=link.writes.filter(w=>w==='P\n').length;assert.ok(beats>=2&&beats<=5,`${beats} heartbeats in 350 ms`);
+  for(const command of ['U\ttune-auto\t42','A\t43\t400']){
+    const since=link.writes.length;
+    assert.ok(d.send(command));
+    await sleep(370);
+    const extra=link.writes.slice(since);
+    assert.deepEqual(extra.filter(line=>line!=='P\n'),[command+'\n']);
+    assert.ok(extra.length>=6&&extra.length<=10,'automatic turns and pulses get more frequent heartbeats');
+    assert.ok(d.send('X'));
+  }
+  const stopped=link.writes.length;
+  await sleep(350);
+  assert.ok(link.writes.length-stopped<=4);
   assert.equal(d.send('x'.repeat(401)),false);assert.equal(d.send('a\nb'),false);assert.equal(d.send(''),false);
   assert.equal(d.send('motor leftFront 0.2'),true);assert.equal(link.writes.at(-1),'motor leftFront 0.2\n');
   d.stop();assert.equal(await d.ended,'stopped');

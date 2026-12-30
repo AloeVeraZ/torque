@@ -578,7 +578,7 @@ test('line tuning adjusts distance and signed steering then keeps the closest co
 });
 
 test('line tuning does not continue blindly after a stale return, a reversed leg, excessive yaw, a stalled wheel or Stop',async t=>{
-  for(const what of ['stale','reversed','heading','stall','stop','missing']){
+  for(const what of ['stale','reversed','heading','stall','one tick','stop','missing']){
     t.mock.restoreAll();
     const bot=lineRobot();
     bot.host.verifiedDriveReference=()=>bot.reference;
@@ -591,7 +591,7 @@ test('line tuning does not continue blindly after a stale return, a reversed leg
         if(what==='stale')bot.v['i:imu:age']=301;
         if(what!=='missing')bot.emit(what==='reversed'?[100,100,-100,-100]:[-400,-400,400,400],what==='heading'?160:179);
       }
-      return {ok:true,ran:seconds,...(pulses===2&&what==='stall'?{e0:[0,0,0,0],e1:[-400,-400,400,0]}:{})};
+      return {ok:true,ran:seconds,...(pulses===2&&['stall','one tick'].includes(what)?{e0:[0,0,0,0],e1:[-400,-400,400,what==='stall'?0:1]}:{})};
     }}));
     const r=await bot.run(4,()=>stopped);
     assert.equal(r.outcome,what==='stop'?'aborted':'failed',what+' '+r.problem);
@@ -630,8 +630,8 @@ test('a safety stop during pass two keeps pass one visible without passing or se
   assert.equal(H.reviewDiagnostic('odometry-line',r.readings),null);
 });
 
-function externalLineRobot(t,loc,fault){
-  const bot=lineRobot(loc),{manifest,frame,v,devices}=bot,moves=[];
+function lineWithExternalSensor(loc){
+  const bot=lineRobot(loc),{manifest,frame,v,devices}=bot;
   const ch=require('../ui/chassis-odometry.js').trackingSetup(bot.project);
   bot.host.verifiedDriveReference=()=>({...bot.reference,source:'measured'});
   manifest.chassisPulseLine=true;
@@ -645,6 +645,11 @@ function externalLineRobot(t,loc,fault){
     manifest.motors=[...bot.names,...ch.pods.map(p=>p.name)];
     for(const p of ch.pods)v['m:'+p.name+':pos']=0;
   }
+  return {bot,ch};
+}
+
+function externalLineRobot(t,loc,fault){
+  const {bot,ch}=lineWithExternalSensor(loc),{frame,v}=bot,moves=[];
   t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds,power,hold)=>{
     const direction=pattern[1],problem=moves.length===1&&fault;
     moves.push({pattern,seconds,power,hold});
@@ -719,6 +724,48 @@ async function rampRobot(t,{cap=.35,first=400,second=400,speeds=[8,10,12]}={}){
   return {...result,commands};
 }
 
+test('at 40% wheel response, shorten the goal and match the other wheels without exceeding the power cap',async t=>{
+  const bot=lineRobot(),sent=[];
+  bot.host.verifiedDriveReference=()=>bot.reference;
+  Object.assign(bot.manifest,{chassisPulseLine:true,chassisPulseLineMax:.35});
+  global.DeckChassisOdometry=require('../ui/chassis-odometry.js');
+  t.after(()=>{delete global.DeckChassisOdometry;});
+  const max=bot.tests.plan().max;
+  bot.project.calibration.chassis.comp={balance:Object.fromEntries(bot.names.map((n,i)=>[n,i===3?1:.4]))};
+  assert.ok(Math.abs(bot.tests.plan().max-.4*max)<.11);
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds,power,hold)=>{
+    sent.push(power);
+    const ticks=Math.round(hold.goal*100);
+    bot.emit([ticks,ticks,-ticks,-ticks],179);
+    return {ok:true,ran:.1/power[3],line:{turn:0,distance:hold.goal,correction:0,reached:true}};
+  }}));
+  const r=await bot.run();
+  assert.equal(r.outcome,'completed',r.problem);
+  assert.deepEqual(sent.map(p=>p[3]),[.25,.25,.3,.3,.35,.35]);
+  for(const row of sent)assert.ok(row.slice(0,3).every(p=>Math.abs(p/row[3]-.4)<.001));
+});
+
+test('a delayed Wi-Fi frame at rest requires fresh unchanged readings, and a moving gap stops the check',async t=>{
+  for(const gap of ['rest','moving','stale','long']){
+    t.mock.restoreAll();
+    const bot=lineRobot();bot.host.verifiedDriveReference=()=>bot.reference;
+    bot.manifest.chassisPulseLine=true;
+    let n=0;
+    t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds)=>{
+      n++;
+      bot.frame.t+=gap==='long'?1050:350;
+      if(gap==='stale')bot.frame.i[0].age=301;
+      bot.emit([gap==='moving'?12:0,0,0,0],179);
+      const d=pattern[1]*400;bot.emit([d,d,-d,-d],179);
+      return {ok:true,ran:seconds,line:{turn:0,distance:d/100,correction:0,reached:true}};
+    }}));
+    const r=await bot.run(4);
+    assert.equal(n,gap==='rest'?6:1,gap);
+    assert.equal(r.outcome,gap==='rest'?'completed':'failed',r.problem);
+    if(gap==='moving'||gap==='long')assert.match(r.problem,/paused for .* ms/);
+  }
+});
+
 test('a faster line needs a full passing trip before each increase, with shorter deadlines and a 35% ceiling',async t=>{
   const r=await rampRobot(t,{cap:1});
   assert.equal(r.outcome,'completed',r.problem);
@@ -755,4 +802,71 @@ test('a slow first attempt adjusts the time at 25% before raising power',async t
   assert.deepEqual(r.commands.map(c=>c.power),[.25,.25,.25,.25,.3,.3]);
   assert.ok(r.commands[2].seconds>r.commands[0].seconds);
   assert.equal(r.readings.control.power,.3);
+});
+
+// Model only the hardware boundary. Every leg responds to the real controller's
+// latest cutoff, deadline, heading hold and individual motor powers.
+async function simulateLine(t,loc,{forward=1,reverse=forward,coast=0,curve=0,stalled=false,frozen=false}){
+  const {bot,ch}=lineWithExternalSensor(loc),commands=[];
+  const driveCounts=()=>bot.names.map(n=>bot.v['m:'+n+':pos']);
+  let heading=0;
+  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({stop(){},sample:async(pattern,seconds,power,hold)=>{
+    const sign=pattern[1],speed=power.reduce((s,p)=>s+p,0)*30;
+    const target=Math.abs(hold.goal),powered=Math.min(target,(seconds-.025)*speed);
+    const ran=.025+powered/speed,drive=sign*(powered+coast);
+    const floor=drive*(sign>0?forward:reverse);
+    const steering=sign*(-power[0]+power[1]-power[2]+power[3])/4;
+    const turn=hold.error*.8+curve*drive/4+steering*180,theta=turn*Math.PI/180;
+    commands.push({power,seconds,goal:hold.goal});
+    const e0=driveCounts();
+    for(let i=0;i<3;i++){
+      // Rotation adds displacement at each wheel's measured offset from center.
+      if(!frozen)for(const p of ch.pods){
+        const travel=p.key==='perp'?p.x*theta:floor-p.y*theta;
+        bot.v['m:'+p.name+':pos']+=travel*ch.podTicksPerIn/3;
+      }
+      heading+=turn/3;
+      const counts=hold.scales.map((s,j)=>stalled&&j===0?0:(drive+(j%2?6:-6)*theta)/(3*s));
+      bot.emit(counts,(heading+179+540)%360-180);
+    }
+    return {ok:true,ran,e0,e1:driveCounts(),line:{turn,distance:sign*powered,correction:steering,reached:powered===target}};
+  }}));
+  const result=await bot.run(4);
+  return {...result,commands};
+}
+
+test('line controller corrects simulated travel errors and stops on unsafe motion or lost feedback',async t=>{
+  const cases=[
+    ['ideal',{}],
+    ['small slip',{forward:.97,reverse:.98}],
+    ['undershoot',{forward:.85,reverse:.88}],
+    ['overshoot',{forward:1.15,reverse:1.12}],
+    ['coast',{coast:.35}],
+    ['curve',{curve:2.5}],
+    ['harsh slip',{forward:.45},true],
+    ['severe curve',{curve:18},true],
+    ['stalled motor',{stalled:true},true],
+    ['frozen pods',{frozen:true},true]
+  ];
+  for(const loc of ['odometry','odometry3'])for(const [name,options,stop] of cases){
+    t.mock.restoreAll();
+    const r=await simulateLine(t,loc,options),label=loc+' '+name;
+    assert.ok(r.commands.every(c=>c.power.every(p=>p>=0&&p<=.35)&&c.seconds<=.5),label);
+    if(stop){
+      assert.equal(r.outcome,'failed',label+' '+r.problem);
+      assert.equal(r.blocksDrive,true,label);
+      assert.equal(r.commands.length,1,label);
+      continue;
+    }
+    assert.equal(r.outcome,'completed',label+' '+r.problem);
+    const pairs=r.readings.pairs;
+    const error=p=>Math.max(Math.hypot(4-p.out.pose.x,p.out.pose.y),Math.hypot(p.back.pose.x,p.back.pose.y));
+    const first=pairs[0],last=pairs.at(-1);
+    t.diagnostic(label+' '+pairs.map(p=>error(p).toFixed(4)+' in / '+Math.max(Math.abs(p.out.pose.h),Math.abs(p.back.pose.h)).toFixed(3)+' deg').join(' -> '));
+    assert.equal(pairs.length,3,label);
+    assert.ok(error(last)<.5,label);
+    if(name==='ideal')assert.ok(error(last)<1e-6,label);
+    else assert.ok(error(last)<error(first),label);
+    if(options.curve)assert.ok(Math.abs(last.out.pose.h)<Math.abs(first.out.pose.h),label);
+  }
 });

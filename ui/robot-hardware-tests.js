@@ -183,7 +183,11 @@
         .sort((a,b)=>Math.abs(a.power-linePower)-Math.abs(b.power-linePower))[0];
     const measured=reading&&reference?Math.abs(reading.ticks*reference.forwardInchesPerTick)*linePower/reading.power:0;
     const robot=project.robot||{},nominal=Math.PI*(robot.wheelDiameterMm||104)/25.4*(robot.driveRpm||312)/60*linePower;
-    const rate=measured||nominal,source=measured?'recent encoder speed estimate':'configured wheel speed estimate';
+    // The speed rows precede balancing and describe the median wheel. If three
+    // wheels now run much slower to match the fourth, shorten the target too.
+    const shares=general&&reference?slots.map(k=>ch?.comp?.balance?.[reference.motors?.[k]?.name]).sort((a,b)=>a-b):[];
+    const matching=shares.length===4&&shares.every(x=>finite(x)&&x>=.4&&x<=1)&&shares[2]<.75;
+    const rate=(measured||nominal)*(matching?shares[2]:1),source=measured?'recent encoder speed estimate':'configured wheel speed estimate';
     const min=Math.ceil(.1*rate*10)/10,max=Math.floor(Math.min(18,.5*rate)*10)/10;
     const seconds=Math.round(goal/rate*1000)/1000;
     const ok=finite(goal)&&goal>=min&&goal<=max&&seconds>=.1&&seconds<=.5;
@@ -332,22 +336,34 @@
       return motor.sign*(drive.nominal?motor.inchesPerTick:reference.forwardInchesPerTick);
     });
     const balance=ctx.general&&ctx.project.calibration?.chassis?.comp?.balance;
-    const base=wheels.map(w=>finite(balance?.[w.name])?clamp(balance[w.name],.86,1):1);
+    // A measured speed deficit can require much more than steering trim.
+    // Reduce the fast wheels, without asking the slow wheel for extra power.
+    const base=wheels.map(w=>finite(balance?.[w.name])?clamp(balance[w.name],.4,1):1);
     // Short moves spend part of the deadline accelerating. Model the settled
     // distance with this fixed allowance, including the coast after power-off.
     const firstTime=Math.min(.5,plan.seconds*(hub?1.4:1)),launch=hub?Math.min(.09,firstTime*.3):0;
     const pairs=[],models=[1,-1].map(()=>({rate:goal/(firstTime-launch),yaw:0,side:0,ratio:1,coast:0}));
     const total=values=>values.reduce((a,b)=>a+b,0);
     const baseline=total(base)*linePower;
-    let pose={x:0,y:0,h:0},drivePose=pose,counts,fault='',last,frames=0;
+    let pose={x:0,y:0,h:0},drivePose=pose,counts,fault='',last,lastTicks,frames=0;
     const fail=message=>{if(!fault){fault=message;ctx.stop?.();}};
     function read(frame,values){
       if(fault)return;
       const t=frame?.t;
       if(finite(t)&&t<=last&&last-t<1000)return;
-      const next=finite(t)&&!(t<last||t-last>300)&&sensor.step(values,t/1000,frame);
+      if(!finite(t)||t<last)return fail('The odometry readings were incomplete. The Hub clock changed.');
+      if(frame.hubUnresponsive)return fail(hubFault(ctx.manifest));
+      const ticks=wheels.map(w=>values[`m:${w.name}:pos`]);
+      if(ticks.some(x=>!finite(x)))return fail('The odometry readings were incomplete. A drive encoder reading is missing.');
+      const next=sensor.step(values,t/1000,frame);
       if(!next||![next.x,next.y,next.h].every(finite))return fail(external?
-        `The odometry readings were incomplete. Check ${sensor.name} in Setup.`:'The odometry readings were incomplete. Check all four drive encoders and the IMU.');
+        `The odometry readings were incomplete. Check ${sensor.name} in Setup.`:'The odometry readings were incomplete. Check for a fresh Control Hub IMU reading.');
+      // A short gap at rest can span the wait for a steady heading before a pulse.
+      // Require fresh sensors and unchanged counts on every wheel. Never bridge
+      // motion, a restarted Hub, or a gap in independent tracking-wheel data.
+      if(t-last>300&&(!hub||external||t-last>1000||ticks.some((v,i)=>v!==lastTicks[i])||Math.abs(next.h-pose.h)>.5))
+        return fail(`The odometry readings were incomplete. Live readings paused for ${Math.round(t-last)} ms. Check the Wi-Fi connection.`);
+      lastTicks=ticks;
       drivePose=external?drive.step(values,t/1000,frame):next;
       if(!drivePose||![drivePose.x,drivePose.y,drivePose.h].every(finite))
         return fail('The independent drive encoder or IMU readings stopped. Check the four drive channels.');
@@ -367,7 +383,7 @@
       const side=clamp(model.side-(hub?.005:.012)*before.y,-.015,.015);
       const mixed=base.map((b,i)=>limit*b+direction*(yaw*[-1,1,-1,1][i]+side*[-1,1,1,-1][i]));
       const excess=Math.max(0,Math.max(...mixed)-limit);
-      const power=mixed.map(x=>+clamp(x-excess,.17,limit).toFixed(3));
+      const power=mixed.map((x,i)=>+clamp(x-excess,Math.min(.17,limit*base[i]),limit).toFixed(3));
       // Steering reduces the available drive power. Account for that once, in
       // both the deadline and the learned speed, without raising motor power.
       const effort=hub?clamp(total(power)/baseline,.8,limit/linePower):1;
@@ -387,8 +403,12 @@
       if(!(distance>Math.max(.08,Math.abs(cross)))||!finite(result.ran)||result.ran<=0)
         throw Error(external?`${sensor.name} did not confirm the requested travel direction. Check the sensor and wheel directions.`:
           'The drive encoders did not confirm the requested travel direction. Check all four wheel directions and encoder connections.');
-      if(result.e0&&result.e1&&scales.some((s,i)=>!finite(result.e0[i])||!finite(result.e1[i])||direction*s*(result.e1[i]-result.e0[i])<=0))
-        throw Error('A wheel encoder stopped counting or turned the wrong way. Check the four drive wheels before retrying.');
+      if(result.e0&&result.e1){
+        const travel=scales.map((s,i)=>finite(result.e0[i])&&finite(result.e1[i])?direction*s*((result.e1[i]-result.e0[i])|0):NaN);
+        const mean=total(travel)/travel.length;
+        if(travel.some((x,i)=>!(x>0)||x+2*Math.abs(scales[i])<.2*mean))
+          throw Error('A wheel encoder counted too little travel or turned the wrong way. Check the four drive wheels before retrying.');
+      }
       if(hub&&!result.line)throw Error('The Hub did not confirm straight-line feedback.');
       const driveDistance=direction*(drivePose.x-priorDrive.x);
       if(!(driveDistance>.08)||external&&(priorCounts?.some((n,i)=>counts[i]===n)||
@@ -398,7 +418,7 @@
       // Train the controller against the independent distance, never rescale the
       // reported measurements. A rolling drive wheel can overstate floor travel.
       if(external)model.ratio=clamp(model.ratio+.6*(driveDistance/distance-model.ratio),.85,1.15);
-      if(hub&&result.line.reached){
+      if(hub&&(result.line.reached||distance>requested)){
         const coast=clamp(driveDistance-Math.abs(result.line.distance),0,.15*requested);
         model.coast+=.6*(coast-model.coast);
       }

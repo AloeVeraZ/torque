@@ -1303,3 +1303,214 @@ test('Stop while the Hub reports heading loss still cancels the run',async()=>{
   assert.equal(stops,1);assert.equal(r.ok,false);assert.equal(r.stopped,true);
   assert.equal(r.checkResults.turn,'stopped');assert.equal(saved,undefined);
 });
+
+test('proportional loss requires the same single wheel at two different duties on every axis',()=>{
+  const row=(p,gain=.4)=>({sent:[p+.1,p,-p,-p],each:[(p+.1)*gain,p,p,p].map(x=>x*1800)});
+  const good=[row(.3),row(.45)];
+  assert.deepEqual(CT.wheelResponse(NAMES,[good,good]),{name:'lf',fraction:.4});
+  for(const bad of [[],[row(.3)],[row(.3),row(.3)],[row(.3),row(.45,.55)],[row(.3,0),row(.45,0)],[row(.3,NaN),row(.45)]]){
+    assert.equal(CT.wheelResponse(NAMES,[good,bad]),null);
+  }
+  const twoSlow=[row(.3),row(.45)];for(const s of twoSlow)s.each[1]*=.5;
+  assert.equal(CT.wheelResponse(NAMES,[twoSlow]),null);
+  const below=CT.wheelResponse(NAMES,[[row(.3,.2),row(.45,.2)]]);
+  assert.equal(below.fraction,.2);
+  const motors=Object.fromEntries(NAMES.map(name=>[name,{breakaway:.2}]));
+  assert.deepEqual(CT.compensation(motors,null,below).balance,{lf:1,rf:.4,lb:.4,rb:.4});
+});
+
+// Model speed loss after the power command. The motor sees full duty but delivers a
+// fraction of the normal wheel speed. The simulator computes current, counts, IMU
+// readings and the motion of the other wheels from that reduced output.
+function limitWheel(robot,truth,key,gain){
+  const send=robot.send,name=GUESS[key];
+  robot.send=line=>{
+    const [command,n,power]=line.split('\t');
+    if(command==='M'&&n===name){
+      const duty=Math.abs(Number(power)),fraction=typeof gain==='function'?gain(duty,robot.time()):gain;
+      truth.friction[name]=duty*(1-fraction);
+    }
+    return send(line);
+  };
+}
+// Drive a fresh copy of the same chassis for one second. Measure the final 200 ms
+// of encoder rates and the settled field pose, independent of estimated odometry.
+function straightTrial({friction,key,gain},cal,power){
+  const truth=A.simTruth(GUESS,{},{friction});
+  const robot=A.createSimRobot({start:{x:72,y:72,heading:0},wheels:A.wheelsOf(),truth,friction:truth.friction,rollFree:true});
+  if(key)limitWheel(robot,truth,key,gain);
+  const motors=NAMES.map(name=>({name})),powers=T.compensate(NAMES.map(n=>power*(cal?.signs[n]??1)),T.compOf(cal?.comp,motors));
+  assert.ok(powers.every(p=>p>0&&p<=1));
+  const positions=()=>{const v=robot.values();return NAMES.map(n=>v['m:'+n+':pos']);};
+  let steady;
+  for(let i=0;i<20;i++){
+    NAMES.forEach((n,j)=>robot.send('M\t'+n+'\t'+powers[j]));
+    for(let n=0;n<5;n++)robot.step(.01);
+    if(i===15)steady=positions();
+  }
+  const counts=positions().map((n,i)=>n-steady[i]);
+  robot.send('X');for(let n=0;n<60;n++)robot.step(.01);
+  const {x,y,heading}=robot.pose();
+  // At the simulator's 60 in/s and 30 ticks/in, 360 ticks in 200 ms is full speed.
+  return {forward:x-72,side:y-72,heading,ratio:Math.min(...counts)/Math.max(...counts),powers,speeds:counts.map(t=>t/360)};
+}
+async function loadedRun({friction,key,gain},options={}){
+  const s=setup({friction},{imu:{mount:MOUNT},rollFree:true,sensing:{mount:MOUNT},more:{checks:ALL,automaticOnly:true,...options}});
+  if(key)limitWheel(s.robot,s.truth,key,gain);
+  const result=await s.run.go();
+  assert.deepEqual(s.asked,[],'no manual help during automatic calibration');
+  return result;
+}
+const loads=[
+  {name:'clean chassis'},
+  {name:'uneven starting friction',friction:{frontLeft:.04,frontRight:.08,backLeft:.11,backRight:.14}},
+  {name:'dragging back right',friction:{backRight:.23}},
+  {name:'left side rolling resistance',friction:{frontLeft:.1,backLeft:.1}},
+  ...[.4,.55,.7,.85].flatMap(gain=>KEYS.map(key=>({name:key+' limited to '+Math.round(100*gain)+'% speed',key,gain})))
+];
+for(const fixture of loads)test('repeated automatic tuning with '+fixture.name,async t=>{
+  const tuned=await loadedRun(fixture),repeat=await loadedRun(fixture);
+  for(const r of [tuned,repeat]){
+    assert.ok(r.ok,r.text);
+    assert.deepEqual(r.roles,GUESS);
+    assert.ok(r.turn.best?.worst<=r.turn.tolerance);
+    for(const samples of [r.motion.forward,r.motion.strafe])assert.ok(samples.length>=2&&samples.every(x=>x.speed>0));
+    const severe=fixture.gain<.65;
+    for(const id of ALL)assert.equal(r.checkResults[id],severe&&id==='encoder-speed'?'incomplete':'completed',id);
+    if(severe){
+      assert.ok(r.motion.issue.includes('('+GUESS[fixture.key]+')'));
+      assert.ok(r.motion.issue.includes(Math.round(100*fixture.gain)+'%'));
+      assert.match(r.motion.issue,/drag|gearing/);
+      assert.match(CT.missWords({id:'xy',run:r}),/readings kept/);
+    }
+    if(fixture.key){
+      assert.equal(r.comp.kS[GUESS[fixture.key]],0);
+      for(const n of NAMES)assert.ok(Math.abs(r.comp.balance[n]-(n===GUESS[fixture.key]?1:fixture.gain))<.015);
+    }
+  }
+  assert.deepEqual(repeat.comp,tuned.comp);
+  const results=[];
+  for(const power of [.25,.4,.7,1]){
+    const before=straightTrial(fixture,null,power),after=straightTrial(fixture,tuned,power);
+    const summary=o=>`${o.forward.toFixed(2)} in forward, ${o.side.toFixed(2)} in left, ${o.heading.toFixed(2)}°, ${(100*o.ratio).toFixed(1)}% wheel speed ratio`;
+    const wheels=after.powers.map((p,i)=>`${NAMES[i]} ${(100*p).toFixed(1)}→${(100*after.speeds[i]).toFixed(1)}`).join(', ');
+    t.diagnostic(`${power*100}% command. Before ${summary(before)}. After ${summary(after)}. Power → speed (% of rated) ${wheels}.`);
+    results.push({power,before,after});
+  }
+  for(const {power,before,after} of results){
+    if(!fixture.key&&!fixture.friction){
+      assert.deepEqual(after,before);
+      assert.ok(after.ratio===1&&Math.abs(after.heading)<.01&&Math.abs(after.side)<.01);
+      continue;
+    }
+    if(fixture.key){
+      const weak=NAMES.indexOf(GUESS[fixture.key]);
+      // Equal wheel rates by stopping or crawling would not be a valid correction.
+      assert.ok(after.forward>=.8*60*power*fixture.gain);
+      for(const trial of [before,after])for(let i=0;i<NAMES.length;i++){
+        const gain=i===weak?fixture.gain:1;
+        assert.ok(Math.abs(trial.speeds[i]/trial.powers[i]-gain)<.015);
+      }
+    }
+    assert.ok(after.forward>0&&after.ratio>before.ratio);
+    assert.ok(Math.abs(after.heading)<Math.abs(before.heading));
+    assert.ok(Math.abs(after.side)<Math.abs(before.side));
+    assert.ok(after.ratio>=.9&&Math.abs(after.heading)<3,JSON.stringify(after));
+  }
+});
+test('a turn rerun retains the measured speed correction only for the same wheels',async()=>{
+  const fixture={key:'frontLeft',gain:.4},all=await loadedRun(fixture);
+  const savedWeak={weak:all.motion.weak,wheels:all.evidence.wheels,prior:all.comp};
+  const checks=ALL.filter(id=>id!=='encoder-speed');
+  const same=await loadedRun(fixture,{checks,savedWeak});
+  assert.ok(same.ok,same.text);assert.deepEqual(same.comp,all.comp);
+  const changed=structuredClone(savedWeak);changed.wheels.frontLeft.driveSign*=-1;
+  const other=await loadedRun(fixture,{checks,savedWeak:changed});
+  assert.ok(other.ok,other.text);assert.equal(other.comp.balance.rf,1);assert.ok(other.comp.kS.lf>0);
+});
+test('a fully stalled wheel cannot earn a successful calibration',async()=>{
+  const result=await loadedRun({key:'frontLeft',gain:0});
+  assert.equal(result.ok,false);assert.equal(result.checkResults['motor-encoder'],'failed');
+  assert.equal(result.checkResults['encoder-speed'],'not-run');assert.equal(result.checkResults.turn,'not-run');
+  assert.match(result.text,/front left.*100%.*encoder/);
+});
+
+// A hard speed ceiling leaves the low end of the command range intact.
+const ceilingGain=cap=>duty=>duty>cap?cap/duty:1;
+for(const key of KEYS)test('a 40% speed ceiling on '+key+' keeps all four wheels matched across the command range',async()=>{
+  const fixture={key,gain:ceilingGain(.4)},name=GUESS[key],weak=NAMES.indexOf(name);
+  const tuned=await loadedRun(fixture),repeat=await loadedRun(fixture);
+  for(const r of [tuned,repeat]){
+    assert.ok(r.ok,r.text);
+    assert.deepEqual(r.roles,GUESS);
+    for(const id of ALL)assert.equal(r.checkResults[id],id==='encoder-speed'?'incomplete':'completed',id);
+    assert.equal(r.motion.weak?.name,name);
+    assert.equal(r.motion.weak.limited,true);
+    assert.ok(Math.abs(r.motion.weak.fraction-.4)<.01);
+    assert.ok(r.motion.issue.includes(name));
+    assert.ok(r.turn.best?.worst<=r.turn.tolerance);
+    for(const n of NAMES){
+      assert.equal(r.comp.kS[n],0);
+      assert.equal(r.comp.balance[n],.4);
+    }
+  }
+  assert.deepEqual(tuned.comp,repeat.comp);
+  for(const power of [.25,.4,.55,.7,1]){
+    const before=straightTrial(fixture,null,power),after=straightTrial(fixture,tuned,power);
+    assert.ok(Math.abs(before.speeds[weak]-Math.min(power,.4))<.005);
+    assert.ok(before.speeds.every((v,i)=>i===weak||Math.abs(v-power)<.005));
+    assert.ok(after.powers.every(p=>Math.abs(p-.4*power)<1e-6));
+    assert.ok(after.speeds.every(v=>Math.abs(v-.4*power)<.005));
+    assert.ok(Math.abs(after.forward-60*.4*power)<.05);
+    assert.ok(Math.abs(after.heading)<.01&&Math.abs(after.side)<.01);
+  }
+});
+
+test('a turn-only rerun keeps the verified common limit for the same four wheels',async()=>{
+  const fixture={key:'backRight',gain:ceilingGain(.4)},all=await loadedRun(fixture);
+  const savedWeak={weak:all.motion.weak,wheels:all.evidence.wheels,prior:all.comp};
+  assert.equal(savedWeak.weak?.limited,true);
+  const repeat=await loadedRun(fixture,{checks:ALL.filter(id=>id!=='encoder-speed'),savedWeak});
+  assert.ok(repeat.ok,repeat.text);
+  assert.deepEqual(repeat.comp,all.comp);
+});
+
+test('a high-power limit needs the same response on both axes and a normal low-power response',()=>{
+  const row=(duty,ceiling,wheel=0)=>{
+    const sent=[duty,-duty,-duty,duty];
+    return {sent,each:sent.map((p,i)=>1800*(i===wheel?Math.min(duty,ceiling):Math.abs(p)))};
+  };
+  const good=[row(.3,.4),row(.45,.4)];
+  assert.equal(CT.wheelResponse(NAMES,[good,good])?.limited,true);
+  for(const bad of [[],[good[0]],[good[0],good[0]],[good[0],row(.45,.4,2)],
+    [good[0],row(.45,.45)],[row(.3,.21),good[1]],[good[0],row(.45,.28)]]){
+    assert.notEqual(CT.wheelResponse(NAMES,[good,bad])?.limited,true);
+  }
+  assert.notEqual(CT.wheelResponse(NAMES,[good])?.limited,true);
+});
+
+test('intermittent loads, inconsistent gains and unobserved limits do not earn a common speed limit',async()=>{
+  for(const gain of [(_,t)=>Math.floor(t/.27)%2===0?1:.55,(_,t)=>Math.floor(t/.15+.5)%2===0?1:.55,
+    duty=>duty>.4?.55:.8,ceilingGain(.55)]){
+    const r=await loadedRun({key:'frontLeft',gain});
+    assert.ok(r.ok,r.text);
+    assert.ok(r.motion.forward.length>=2&&r.motion.strafe.length>=2);
+    assert.notEqual(r.motion.weak?.limited,true);
+    assert.ok(Object.values(r.comp.balance).some(b=>b===1));
+  }
+});
+
+test('a changing load on any corner uses all four samples and stays inside the normal balance range',async()=>{
+  for(const key of KEYS)for(const period of [.12,.23,.39,.53,.73]){
+    const gain=(_,t)=>Math.floor(t/period)%2===0?1:.55;
+    const tuned=await loadedRun({key,gain});
+    assert.ok(tuned.ok,tuned.text);
+    assert.ok(Object.values(tuned.comp.balance).every(x=>x>=CT.LIMITS.balanceLeast&&x<=1));
+    // Start some trials at a different point in the drag cycle than the calibration.
+    const fixture={key,gain:(d,t)=>gain(d,t+(period>.4?.34:0))};
+    for(const power of [.25,.4,.55,.7,1]){
+      const before=straightTrial(fixture,null,power),after=straightTrial(fixture,tuned,power);
+      assert.ok(after.forward>0&&Math.abs(after.heading)<Math.abs(before.heading),JSON.stringify({key,period,power,before,after}));
+    }
+  }
+});

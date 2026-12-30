@@ -1355,6 +1355,25 @@ test('hub turn tuning stuck on one step for 45 s ends as too long, long before t
 // The page's relink (field-camera-auto start): wait() -> true when Torque Debug is back on the same robot, 'gone' after 2½ minutes, false with no drop.
 function fakeRelink(answers){const r={arms:[],waits:0,arm(on){r.arms.push(on);},async wait(){return answers[r.waits++]??false;}};return r;}
 
+test('losing the session during 45° verification retains the finished tune only on the same Hub, without repeating motion',async t=>{
+  for(const back of [true,false,'gone','stop']){
+    const relink=fakeRelink([back]);let down=false;
+    const h=hubTuning(t,(job,s,done)=>({fin:1,result:done}),{relink,
+      up:()=>!down||back===true&&relink.waits>0,
+      check:()=>{down=true;if(back==='stop')h.run.stop();return [];}});
+    const r=await h.run.done;
+    assert.deepEqual(relink.arms,[true,false]);
+    assert.equal(relink.waits,back==='stop'?0:1);
+    assert.equal(kinds(h.commands).filter(x=>x==='U angles-auto').length,1);
+    assert.equal(kinds(h.commands).filter(x=>x==='U tune-auto').length,1);
+    if(back===true){
+      assert.equal(r.best.power,.75);assert.ok(r.verifyLost&&r.linkPaused&&r.headingLost);
+      assert.match(r.issue,/45° check stopped.*kept 75%/);
+      assert.equal(r.relative,undefined);
+    }else assert.ok(r.interrupted);
+  }
+});
+
 test('hub turn tuning picks Torque Debug up again after two drops in a row, then finishes',async t=>{
   // Each of the first two jobs loses its session 5 s in; the page brings a new one up on the same robot each time.
   let down=0;const relink=fakeRelink([true,true]);
@@ -1396,6 +1415,14 @@ test('hub turn tuning whose connection drops and does not come back stops with S
   assert.deepEqual(kinds(h.commands),['U tune-auto','X']);
 });
 
+test('an explicit Hub stop never retries a turn, even with a lower power on record',async t=>{
+  const h=hubTuning(t,()=>({fin:1,state:'stopped',at:.85,kept:.8}));
+  const result=await h.run.done;
+  assert.equal(result.interrupted,true);
+  assert.match(result.problem,/the Hub stopped the turn/);
+  assert.deepEqual(kinds(h.commands),['U tune-auto','X']);
+});
+
 test('hub turn tuning stopped by a person is not tuned again, whatever the link does',async t=>{
   const relink=fakeRelink([true]);let h=null;
   h=hubTuning(t,(job,s)=>{if(s>=5)h.run.stop();return {state:'round 1'};},{relink});
@@ -1411,7 +1438,10 @@ test('hub turn tuning the hub let go of by itself (a Wi-Fi stall) runs once more
   // A hub that lets go every time is tuned again 3 times, then the run stops.
   const again=hubTuning(t,(job,s)=>s<5?{state:'round 1'}:{fin:1,state:'ended'});
   const lost=await again.run.done;
-  assert.equal(lost.problem,'Stopped: ended');assert.deepEqual(kinds(again.commands),Array(4).fill(['U tune-auto','X']).flat());
+  assert.equal(lost.headingLost,true);assert.equal(lost.linkPaused,true);assert.equal(lost.best,null);
+  assert.match(lost.issue,/Control messages paused.*default/);
+  assert.doesNotMatch(lost.issue,/IMU/);
+  assert.deepEqual(kinds(again.commands),Array(4).fill(['U tune-auto','X']).flat());
   assert.deepEqual(again.ids.map(x=>x-again.ids[0]),[0,2,4,6],'a new id each time');
 });
 
@@ -1763,6 +1793,17 @@ test('a check that kept a lower power passed there and could be higher; the run�
   assert.doesNotMatch(some.html+none.html,/<small>failed<\/small>/);
   const rated=await runAll({ok:true,partial:false,roles:GUESS,signs:{},log:[],slides:0,confidence:1,level:'high',reasons:[],problems:[],checkResults:results,health:{score:44,grade:'poor',reasons:['The back right wheel needs 40 % to start turning, 2.0 times what the others need. Something there rubs.']},turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
   assert.equal(word(rated.html,'results'),'44 out of 100, poor. The back right wheel needs 40% to start turning, 2.0 times what the others need');
+});
+test('a confirmed speed loss marks only the balance row and Run All still finishes',async()=>{
+  const issue='Back right (rb) fell behind at higher power. Torque limited all four wheels to 40%.';
+  const motion={weak:{name:'rb',fraction:.4,limited:true},issue,forward:[],strafe:[]};
+  const {r,calls,html}=await runAll({ok:true,checkResults:{...passed,'encoder-speed':'incomplete'},turn:{best:lostRound},motion});
+  assert.equal(r.ok,true,r.text);assert.deepEqual(calls,['imu-still','power']);
+  assert.match(html,/data-phase="xy" data-state="incomplete" data-turn-warning/);
+  assert.match(html,/fell behind at higher power, readings kept/);
+  assert.match(html,/data-phase="results" data-state="done"/);
+  assert.equal((html.match(/data-turn-warning/g)||[]).length,1);
+  assert.doesNotMatch(html,/data-fca-said|data-state="failed"|data-state="blocked"/);
 });
 test('a heading timeout marks just Turn tuning yellow, keeps Results and continues only with fresh readings',async()=>{
   for(const headingRecovered of [true,false]){

@@ -257,6 +257,26 @@ test('registered camera travel recovers independent axes from synchronized stati
   assert.equal(A.driveCalibration(p),null);assert.equal(p.calibration.runs[0].outcome,'miss');
 });
 
+test('accepted wheel losses lower simulated and exported speeds once, and stale matches do not',()=>{
+  for(const limited of [false,true]){
+    const p=project('fused');general(p);
+    const c=p.calibration.chassis,r=c.byGeneral,names=Object.keys(r.evidence.encoders);
+    r.at='2026-12-12T10:00:00Z';
+    r.tracking={hardware:A.dependency(p,'localizer'),forward:.02,strafe:.016};
+    c.motion={at:r.at,source:'wheel-encoder-estimate',weak:{name:names[3],fraction:.4,limited},
+      forward:[{power:.3,ticks:600},{power:.45,ticks:900}],strafe:[{power:.3,ticks:450},{power:.45,ticks:675}]};
+    c.comp={at:r.at,kS:Object.fromEntries(names.map(n=>[n,0])),
+      balance:Object.fromEntries(names.map((n,i)=>[n,i===3&&!limited?1:.4]))};
+    assert.deepEqual(A.simulationDrive(p),{forward:16,strafe:9.6});
+    assert.deepEqual(F.autonomousHardware(p).response,{maxForward:16,maxStrafe:9.6});
+    assert.deepEqual(F.autonomousHardware(p).drive.comp.balance,[.4,.4,.4,limited?.4:1]);
+    c.comp.at='unrelated';
+    assert.deepEqual(A.simulationDrive(p),{forward:40,strafe:24});
+    c.comp.at=r.at;c.comp.balance[names[0]]=1;
+    assert.deepEqual(A.simulationDrive(p),{forward:40,strafe:24});
+  }
+});
+
 test('route estimates use matching accepted drive and localizer measurements, never preview or stale readings',()=>{
   const p=project('fused');general(p);
   const c=p.calibration.chassis,r=c.byGeneral;

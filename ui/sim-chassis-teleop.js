@@ -682,7 +682,7 @@
   // General chassis tuning's compensation for the motors in order [{name}]: {kS: [..], balance: [..]}, or null when it
   // changes nothing (no record, every kS 0 and every balance 1). comp: {kS: {name: power}, balance: {name: factor}}.
   function compOf(comp,motors){if(!comp||!Array.isArray(motors))return null;const num=(v,d,lo,hi)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):d;
-    const kS=motors.map(x=>num(comp.kS?.[x.name],0,0,.6)),balance=motors.map(x=>num(comp.balance?.[x.name],1,.5,1));
+    const kS=motors.map(x=>num(comp.kS?.[x.name],0,0,.6)),balance=motors.map(x=>num(comp.balance?.[x.name],1,.4,1));
     return kS.some(x=>x>0)||balance.some(x=>x!==1)?{kS,balance}:null;}
   // What the TeleOp does with each wheel's power once wheelPowers has mixed it (the Java above is these steps): each power
   // times its balance plus its kS, a power under 0.02 left at 0, then all scaled together so none is over full power.

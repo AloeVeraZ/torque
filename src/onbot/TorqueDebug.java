@@ -204,13 +204,26 @@ public class TorqueDebug extends LinearOpMode {
     TorqueDebugTurn poweredTurn;
     /** A turn that ended lets go of its drive motors now, not when their power runs out WATCHDOG_MS later. */
     void releaseTurn(TorqueDebugTurn t) { if (t == null || t.outputsReleased) return; t.outputsReleased = true; for (int m : t.motors) motorPower[m] = 0; }
+    // Both the turn worker and the motor loop can see the 300 ms gap first.
+    // Latch the expired job off in either order. Only silence on the same live
+    // connection is eligible for the page's bounded retry under a new job id.
+    void endUnheardTurn(TorqueDebugTurn t, long now) {
+        boolean quiet = t.automatic && running && connected && !isStopRequested() &&
+            t.robot instanceof TorqueDebugTurnHub && ((TorqueDebugTurnHub)t.robot).owner == client &&
+            now - heard >= WATCHDOG_MS && t.headingFault == null;
+        for (int i : t.motors) if (motorCut[i]) quiet = false;
+        if (quiet) t.expire(); else t.stop();
+        releaseTurn(t);
+    }
+
     /** Once a loop: the running turn's power on its drive motors. A stall cut or a lost owner stops any turn, hand-started or automatic. */
     void runTurn(long now) {
         TorqueDebugTurn tt = turnRunning();
         if (poweredTurn != null && poweredTurn != tt) { releaseTurn(poweredTurn); poweredTurn = null; }
         if (tt == null) return;
         // alive() already gives a hand-started turn its 2.5 s grace, so this ends only what its own thread would end a step later.
-        for (int i : tt.motors) if (motorCut[i] || !tt.alive()) { tt.stop(); if (motorCut[i]) tt.state = TorqueDebugTurn.CUT.replace("A drive motor", "The drive motor “" + motorNames.get(i) + "”"); }
+        for (int i : tt.motors) if (motorCut[i]) { tt.stop(); tt.state = TorqueDebugTurn.CUT.replace("A drive motor", "The drive motor “" + motorNames.get(i) + "”"); }
+        if (!tt.stopped && !tt.alive()) endUnheardTurn(tt, nowMs());
         if (tt.stopped) {
             releaseTurn(tt);
             // A hand-started turn's page reads the cut from its state and sends no X after it, so its motors' cut ends here.
@@ -349,10 +362,9 @@ public class TorqueDebug extends LinearOpMode {
                 // The watchdog: Deck went quiet or hung up.
                 // An IMU turning only pauses for that (its power is held off below): a moment of Wi-Fi that drops a few pings does not end a six-minute tuning.
                 if (!connected || served != client || now - heard > WATCHDOG_MS) {
-                    TorqueDebugTurn keep = imuTurn != null && !imuTurn.automatic ? imuTurn : null;
-                    if (keep != null) imuTurn = null;
-                    stopOutputs(false);
-                    if (keep != null) imuTurn = keep;
+                    TorqueDebugTurn active = turnRunning();
+                    if (active != null && active.automatic) endUnheardTurn(active, now);
+                    stopOutputs(false, true);
                 }
                 // A power Deck stopped repeating has expired (a slider let go without its 0 arriving).
                 for (int i = 0; i < motors.size(); i++) if (now - motorAt[i] > WATCHDOG_MS && loopOn(false, i) == null) motorPower[i] = 0;
@@ -663,7 +675,7 @@ public class TorqueDebug extends LinearOpMode {
             int m = motorNames.indexOf(f[i]); String[] w = f[i + 1].split(":");
             if (m < 0) { missing = f[i]; continue; }
             if (w.length == 3) boosted = true;
-            starts[drive.size()] = w.length == 3 ? clamp(Double.parseDouble(w[1]), 0, 0.6) : 0; balances[drive.size()] = w.length == 3 ? clamp(Double.parseDouble(w[2]), 0.5, 1) : 1;
+            starts[drive.size()] = w.length == 3 ? clamp(Double.parseDouble(w[1]), 0, 0.6) : 0; balances[drive.size()] = w.length == 3 ? clamp(Double.parseDouble(w[2]), 0.4, 1) : 1;
             drive.add(m); powers.add(clamp(Double.parseDouble(w[0]), -1, 1));
         }
         final String[] mnt = mount.split(":");
@@ -1517,6 +1529,7 @@ final class TorqueChassisLine {
     static final String[] WHEEL = {"front left", "front right", "back left", "back right"};
     final int[] ticks = new int[4], initial = new int[4];
     final double[] base = new double[4], scale = new double[4], travel = new double[4];
+    final boolean[] lagging = new boolean[4];
     int axis, up;
     double initialError, goal, distance, turn, correction, peak;
     long launchedAt;
@@ -1564,12 +1577,23 @@ final class TorqueChassisLine {
             }
             distance += travel[i] / 4;
         }
-        if (direction * distance > 1.5 || direction * distance >= Math.abs(goal)) {
-            for (int i = 0; i < 4; i++) if (direction * travel[i] <= 0) {
-                p.finish("The " + WHEEL[i] + " drive encoder did not confirm movement."); return;
+        double left = direction * (goal - distance);
+        double mean = direction * distance;
+        if (mean > 1.5 || left <= 0) {
+            for (int i = 0; i < 4; i++) {
+                double progress = direction * travel[i];
+                if (progress <= 0) {
+                    p.finish("The " + WHEEL[i] + " drive encoder did not confirm movement."); return;
+                }
+                // A single tick followed by silence cannot verify the leg. Compare total travel,
+                // not instantaneous speed at launch or braking. Allow two ticks and a sample to catch up.
+                boolean slow = progress + 2 * Math.abs(scale[i]) < .20 * mean;
+                if (slow && (lagging[i] || left <= 0)) {
+                    p.finish("The " + WHEEL[i] + " drive encoder counted too little travel. Check the wheel and encoder."); return;
+                }
+                lagging[i] = slow;
             }
         }
-        double left = direction * (goal - distance);
         if (left <= 0) { reached = true; p.finish(""); return; }
         long now = System.nanoTime();
         if (now - p.start >= p.ms * 1_000_000L) return;
@@ -1705,7 +1729,7 @@ final class TorqueDebugTurn implements Runnable {
     }
     /** Which I2C device the heading comes from, so the op mode's own round of reads leaves it alone. */
     int i2cIndex = -1;
-    volatile boolean stopped, finished;
+    volatile boolean stopped, finished, expired;
     /** Set when a turn was told to go and the heading did not change (turnTo). */
     boolean blind;
     /** Set when a heading came late (late()): the power being tuned then counts as a miss. */
@@ -1773,7 +1797,9 @@ final class TorqueDebugTurn implements Runnable {
     }
 
     boolean alive() { return !stopped && robot.alive(); }
-    void stop() { stopped = true; }
+    void stop() { expired = false; stopped = true; }
+    void expire() { if (!stopped) { expired = true; stopped = true; } }
+    String endState() { return stopped && !expired ? "stopped" : "ended"; }
     void power(double p) { if (p != 0) checkHeading(); powerNow = p; robot.power(p); }
     void pause(long ms) throws InterruptedException { robot.pause(ms); }
 
@@ -1949,12 +1975,12 @@ final class TorqueDebugTurn implements Runnable {
         }
         // Thrown only with words for the student (a dead IMU at setUp, or an automatic turn's stop): said as they are, for every job.
         // A turn stopped with its own problem (a stall cut) keeps saying that, not the stop it then ran into.
-        catch (IllegalStateException e) { result = null; if (!(stopped && state.startsWith("problem:"))) state = !GONE.equals(e.getMessage()) ? "problem: " + e.getMessage() : stopped ? "stopped" : "ended"; }
+        catch (IllegalStateException e) { result = null; if (!(stopped && state.startsWith("problem:"))) state = !GONE.equals(e.getMessage()) ? "problem: " + e.getMessage() : endState(); }
         catch (RuntimeException e) {
             if (automatic) { result = null; if (!(stopped && state.startsWith("problem:"))) state = "problem: " + e.getMessage(); }
             else if (result == null) finish(false, 0, "It stopped: " + e.getClass().getSimpleName());
         }
-        finally { power(0); try { robot.tearDown(); } catch (RuntimeException ignored) { } if (result == null && !state.startsWith("problem:")) state = stopped ? "stopped" : "ended"; finished = true; }
+        finally { power(0); try { robot.tearDown(); } catch (RuntimeException ignored) { } if (result == null && !state.startsWith("problem:")) state = endState(); finished = true; }
     }
 
     void relativeTurns() throws InterruptedException {

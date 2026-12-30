@@ -194,12 +194,15 @@ function connectRetry(c,ms,stopped){
       limit=setTimeout(()=>{drop();end(()=>fail(Error(`Torque Debug did not open its port on the robot (${why}).`)));},ms);
     stopped?.then(()=>{drop();end(()=>ok(null));});attempt();});}
 
-// Runs Torque Debug as a Driver Station does (INIT, START), then reads its port (20886) and keeps a heartbeat every 100 ms, which
+// Runs Torque Debug as a Driver Station does (INIT, START), then reads its port (20886) and keeps a heartbeat every 100 ms (50 ms during chassis pulses and automatic turns), which
 // its watchdog needs to keep any output on. Commands sent through it can MOVE THE ROBOT. ended resolves with stopped, ended, time or lost.
 export function runDebug(c,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=60*60e3,timeout=8000,opMode=null,startWait=20000}={}){
   const bytes=s=>new TextEncoder().encode(s);
-  let finish=()=>{},stopping=false,link=null,closed=true,station=null,wantCamera=false,abandoned=false,confirmStop=false,began=false,dsNow=null;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
+  let finish=()=>{},stopping=false,link=null,closed=true,ping=null,station=null,wantCamera=false,abandoned=false,confirmStop=false,began=false,dsNow=null;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
   const write=s=>{if(link&&!closed)link.write(bytes(s)).catch(()=>{});};
+  // A turn can run for minutes without another command. Give its 300 ms
+  // watchdog additional chances to hear the page, without replaying movement.
+  const heartbeat=ms=>{clearInterval(ping);ping=setInterval(()=>write('P\n'),ms);};
   // STOP now, in this turn of the event loop, not from the finally a microtask later: the page may be going (web/usb.js hushes the cable
   // right after its pagehide listeners). Only Torque Debug this session ran, or one left running, is stopped, never a team's op mode.
   const halt=()=>{if(abandoned)return;write('X\n');const ds=dsNow;
@@ -215,7 +218,7 @@ export function runDebug(c,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},lim
     if(!stopping&&ds.state.opModeState==='stopped'){began=true;ds.initOpMode(mode);await step(s=>s.activeOpMode===mode&&(s.opModeState==='init'||s.opModeState==='running'),10000,'The robot did not INIT Torque Debug.');}
     if(!stopping&&ds.state.opModeState!=='running'){began=true;ds.startOpMode(mode);await step(s=>s.opModeState==='running',10000,'The robot did not START Torque Debug.');}
     // The camera as the Driver Station's Camera Stream asks: one frame, then the next once it has come.
-    let ping=null,timer=null,offState=()=>{},asked=0,offFrame=ds.on('frame',b=>{onCamera(b);asked=0;if(wantCamera){asked=Date.now();ds.requestFrame();}});station=ds;const asking=setInterval(()=>{if(wantCamera&&Date.now()-asked>1000){asked=Date.now();ds.requestFrame();}},250);
+    let timer=null,offState=()=>{},asked=0,offFrame=ds.on('frame',b=>{onCamera(b);asked=0;if(wantCamera){asked=Date.now();ds.requestFrame();}});station=ds;const asking=setInterval(()=>{if(wantCamera&&Date.now()-asked>1000){asked=Date.now();ds.requestFrame();}},250);
     try{
       const opened=stopping?null:await connectRetry(c,startWait,done);
       if(opened){link=opened.link;closed=false;
@@ -224,7 +227,7 @@ export function runDebug(c,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},lim
           if(first){first=false;onManifest(value);}else onFrame(value);}if(buffer.length>1e6)buffer='';};
         link.onData(take);take(opened.first);
         link.onClose(()=>{closed=true;finish('lost');});
-        ping=setInterval(()=>write('P\n'),100);
+        heartbeat(100);
         offState=ds.on('state',s=>{if(s.connection!=='connected')finish('lost');else if(s.opModeState==='stopped')finish('ended');});
         timer=setTimeout(()=>finish('time'),limit);}
       return await done;
@@ -242,7 +245,10 @@ export function runDebug(c,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},lim
   ended.catch(()=>{});
   return {ended,
     // can MOVE THE ROBOT: one command line to Torque Debug (see DeckDebug.apply).
-    send(line){if(!link||closed||typeof line!=='string'||!line||line.length>400||/[\r\n]/.test(line))return false;write(line+'\n');return true;},
+    send(line){if(!link||closed||typeof line!=='string'||!line||line.length>400||/[\r\n]/.test(line))return false;write(line+'\n');
+      if(/^(?:A|U\t(?:tune|keep|angles)-auto)\t/.test(line))heartbeat(50);
+      else if(line==='X')heartbeat(100);
+      return true;},
     camera(on){wantCamera=!!on;return !!station;},
     stop(why='stopped',confirm=false){confirmStop ||= confirm;finish(why);},
     halt,

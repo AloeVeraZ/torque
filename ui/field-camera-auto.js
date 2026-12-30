@@ -126,6 +126,7 @@
           await clock.wait(40);
         }
         if(!current())return {...interrupted('the turn was cancelled or the connection changed.'),at:state,walk};
+        if(frame?.state==='stopped'&&!frame.result)return interrupted('the Hub stopped the turn. Check that the robot is clear, then run the check again.');
         // 'ended' with no result: the hub let go by itself, having heard nothing from the page for 300 ms (a Wi-Fi stall).
         // cut: the drive motor whose current limit stopped it, as the hub names it.
         return frame?.result?{raw:frame.result}:{cut:/“([^”]+)” drew too much current/.exec(frame?.state)?.[1],...interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,'')),lost:frame?.state==='ended',walk:{at:frame?.at??walk.at,kept:frame?.kept??walk.kept}};
@@ -170,10 +171,10 @@
         const prior=step?.was,keepPrior=prior?.best&&step.power>prior.best.power;
         const measured=keepPrior?prior:r,best=measured.best||null;
         const sensor=pin?'The Pinpoint':'The IMU';
-        const reason=!verifyLost&&r.issue||`${sensor} stopped sending fresh heading readings.`;
+        const reason=r.linkPaused?'Control messages paused and the Hub stopped the motors.':!verifyLost&&r.issue||`${sensor} stopped sending fresh heading readings.`;
         const failed=verifyLost?'The 45° check stopped':failedPower?`Turn tuning stopped at ${pct(failedPower)}`:'Turn tuning stopped before a power was measured';
         const fallback=best?`Torque kept ${pct(best.power)}.`:`No power passed. Torque uses the ${pct(CHASSIS().TURN_DEFAULT.top)} default.`;
-        return {...measured,best,headingLost:true,failedPower,verifyLost,rounds:tried,issue:`${failed}. ${reason} ${fallback}`};};
+        return {...measured,best,headingLost:true,failedPower,verifyLost,...(r.linkPaused?{linkPaused:true}:{}),rounds:tried,issue:`${failed}. ${reason} ${fallback}`};};
       const tryLower=(jobId,down,before)=>tune(jobId,{most:down.at,down:{...down,rounds:tried.map(({power,worst,ok})=>({power,worst,ok}))},label:`Turn tuning. ${pct(before)} missed, so Torque is trying ${pct(down.at)}`});
       const below=power=>level(Math.round((power-.05)*100)/100);
       // The connection dropped at a lower power: that power once more, and a second drop there is a miss, as in the climb.
@@ -199,7 +200,7 @@
         const down=job.down?{...job.down,at,drops:drops[at]||0}:{at,drops:drops[at]||0,why:dropped?`${gaveUp()}, and ${pct(dropped.kept)} did not land when Torque checked it again`:
           result.issue.replace(/, so .*$/,'')||`Turn tuning missed at ${pct(before)}`,...(!dropped&&job.from?{had:job.from}:{})};
         return tryLower(jobId,down,before);};
-      try{
+      {
         // The hub's file can still hold the miss from before the lower power the row names: that one is tried, not passed over.
         if(step)run=await tune(id,{most:step.power,keep:true,label:`Turn tuning. Trying ${pct(step.power)}`});
         else if(typeof was.result==='string'&&!(wasDown&&was.id!==resume.tt?.id)){job={down:wasDown,most:wasDown?.at??(dropped?keptPower:landed)};run=use(was.result);}
@@ -258,7 +259,13 @@
             run=await tune(id+2*n,{most:finite(kept)?kept:.75,from:kept});continue;}
           if(back==='gone')return {interrupted:true,problem:`The connection to the robot dropped during turn tuning${run.at?` (${run.at})`:''} and did not come back within two and a half minutes. Check that Setup → Connect shows the robot connected, then run the check again. Over Wi-Fi, check that this computer has not joined another Wi-Fi.`};
           break;}}
-      finally{relink?.arm(false);}
+      // A completed watchdog stop on the same link has no outstanding command.
+      // Reuse the fresh-heading gate before independent checks. Never convert a
+      // lost connection, explicit Stop, motor cut or unknown state to a soft miss.
+      if(run.lost&&current()&&!run.cut){
+        const at=level(run.walk?.at)??step?.power??job.most??null;
+        return partialTurn({linkPaused:true},at);
+      }
       if(run.interrupted)return run;
       if(!result)return interrupted('the turn did not return usable readings.');
       if(step)tried.push(...step.was.rounds,...result.rounds);
@@ -284,6 +291,15 @@
           verify=await watch(check.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t45',jobId,`${finished}Checking a 45° turn each way${again}`,16);
           if(verify.interrupted)return;
           relative=parse(JSON.parse(verify.raw));return relative.turns.length<2?undefined:relative.turns.every(t=>t.settled);});
+        // A disconnect during the separate 45° pair cannot invalidate a
+        // finished tune. Never replay a partly executed pair. Wait for the
+        // original robot, then require fresh headings before other checks.
+        if(verify.interrupted&&!verify.cut&&!stopped&&!away()&&(!link.running()||verify.quiet||relink?.pending?.())){
+          const back=await relink?.wait();
+          if(back===true&&current())return partialTurn({...result,linkPaused:true},null,true);
+          return verify;
+        }
+        if(verify.lost&&current())return partialTurn({...result,linkPaused:true},null,true);
         if(lostHeading(verify))return partialTurn(result,null,true);
         if(verify.interrupted)return verify;
         const short=relative.turns.length<2?'The 45° check of Turn tuning made one turn that did not come to rest, so Torque did not turn the robot back.':
@@ -291,7 +307,7 @@
         if(step&&short)return keepWas(`${pct(step.power)} landed, but the 45° turns after it did not settle`);
         return {...result,relative:{...relative,profile:'measured',...(short?{problem:short}:{})}};}
       catch{return interrupted('the relative turn did not return usable readings.');}
-    })();
+    })().finally(()=>relink?.arm(false));
     return {done,stop(){stopped=true;link.send('X');}};
   }
   // One Debug prompt lists every part the run found faulty.
@@ -1087,7 +1103,7 @@
           else if(now&&failed&&!(result.checkIssues&&result.recoverable))issue=[result.text,...(result.faults||[]).map(f=>f.check)].filter(Boolean).join(' ');
           else if(x.id==='wheels')issue='Torque could not verify every drive encoder. Check that each encoder cable is plugged in beside its motor cable, then run this check again.';
           else if(x.id==='xy')issue=!result?.motion?.issue?'Wheel speed needs four working drive encoders. Check the selected ports in Setup → Configure and run Motor and encoder response again.':
-            result.motion.issue+(state==='incomplete'?' Check the drive encoder cables and that no wheel slips or rubs, then run this check again.':'');
+            result.motion.issue+(state==='incomplete'&&!result.motion.weak?' Check the drive encoder cables and that no wheel slips or rubs, then run this check again.':'');
           else if(x.id==='turn'){const t=result?.turn,missed=t?.issue||!t?.problem&&t?.relative?.problem;
             issue=t?.headingLost||t?.unsaved||t?.problem&&t.issue?.endsWith(t.problem)?t.issue:missed?`${missed} ${TURN_ADVICE}`:t?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';}
         }
@@ -1109,7 +1125,8 @@
       }
       if(result&&!running&&!single&&lastOptions.all&&!lastOptions.held){
         const first=rows.find(r=>!two.has(r.id)&&['failed','incomplete','stopped','blocked'].includes(r.state)&&
-          !(r.id==='turn'&&r.state==='incomplete'&&r.run?.turn?.headingLost&&!r.run.turn.unsaved));
+          !(r.id==='turn'&&r.state==='incomplete'&&r.run?.turn?.headingLost&&!r.run.turn.unsaved)&&
+          !(r.id==='xy'&&r.state==='incomplete'&&r.run?.motion?.weak));
         for(const row of rows){
           if(two.has(row.id))continue;
           if(row.id==='results'){
@@ -1166,7 +1183,7 @@
         const lastPower=line?.pairs?.at(-1)?.limit,keptPower=line?.control?.power;
         const lineWord=line?.fallback?(lastPower>keptPower?`missed at ${Math.round(lastPower*100)}%, kept ${Math.round(keptPower*100)}%`:`missed pass ${line.pairs.length}, kept pass ${line.bestPass}`):
           lastPower?`passed at ${Math.round(keptPower*100)}%`:'';
-        const warning=turn?.headingLost&&x.state==='incomplete'||miss>kept||line?.fallback;
+        const warning=(turn?.headingLost||x.id==='xy'&&x.run?.motion?.weak)&&x.state==='incomplete'||miss>kept||line?.fallback;
         const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):lineWord?lineWord:warning&&miss?`missed at ${miss}%, kept ${kept}%`:['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):higher?TUNE().higherWords(higher):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().needsConnection,
           saved=offline&&HISTORY().recheck(x.id,x),
           verb=saved?'Recheck saved readings':['todo','blocked'].includes(x.state)?'Run':'Run again';
@@ -1872,6 +1889,9 @@
       const automaticOnly=imuOnly&&!manual&&!guided()&&!demo;
       const autoOdo=!manual&&ids.some(id=>!passiveSensor(id))&&runBase;
       const tracker=autoOdo&&!demo&&installed&&targetProject?installed.automatic(targetProject,H().debug,H().verifiedDriveReference?.()):null;
+      const savedChassis=imuOnly&&runBase?H().savedChassis?.():null,weak=savedChassis?.motion?.weak;
+      const savedWeak=weak&&ch.hardware&&accepted()?.hardware===ch.hardware?
+        {weak,wheels:savedChassis.byGeneral?.evidence?.wheels,prior:savedChassis.comp}:null;
       const run=!runBase?null:imuOnly?IMU().createRun({general:true,checks:selected.checks,reused,automaticOnly,...(demo?{observer:'simulator'}:{}),observeMotion:tracker?.observe,
           onCheckComplete:(check,sample)=>{
             const id=phaseOf(check);if(!id)return;
@@ -1881,7 +1901,7 @@
             return Promise.resolve(saved).then(ok=>{if(ok!==false&&check==='turn'&&keepsTurn)void link.send('N\t');
               const why=ok===false&&H().saveProblem?.();if(why)throw Error(why);return ok;});
           },
-          ...(carry?{carry}:{}),balance:H().savedChassis?.()?.comp?.balance,
+          ...(carry?{carry}:{}),savedWeak,balance:weak?null:savedChassis?.comp?.balance,
           portOf:name=>ch.motorPorts?.[name]||'',
           saveReusableCheck:(id,record)=>{if(current()&&!module)H().saveReusableCheck?.(id,record,demo?'simulation':'control-hub',checkTarget);},
           clearReusableCheck:id=>{if(current()&&!module)H().clearReusableCheck?.(id,demo?'simulation':'control-hub',checkTarget);},
@@ -1974,7 +1994,7 @@
       // the robot: long enough for a Control Hub that restarted (a brownout at full power) to come back.
       const BACK_S=150;
       // wait() -> true: back on the same robot; 'gone': it dropped and did not come back in BACK_S; false: it did not drop.
-      const relink={arm(on){drop.armed=on;},async wait(){
+      const relink={arm(on){drop.armed=on;},pending:()=>drop.lost,async wait(){
         // Readings can stop a moment before the page hears that the session ended.
         for(const told=clock.now()+5;!drop.lost&&drop.uses<RELINKS&&!demo&&clock.now()<told&&!stopped&&!away();)await clock.wait(100);
         if(!drop.lost||drop.uses>=RELINKS||demo)return false;drop.uses++;drop.lost=false;const d=H().debug,until=clock.now()+BACK_S;
@@ -2258,7 +2278,7 @@
         // The run's own notice names every check that stopped short, in the list's order.
         if(imuOnly&&out.ok){
           const said={turn:out.turn?.issue||`Turn tuning · ${out.turn?.problem||out.turn?.relative?.problem||'The turns did not settle within the target angle.'}`,'encoder-speed':out.motion?.issue};
-          const short=[...(options.all?IMU().CHECKS.filter(c=>out.checkResults?.[c.id]==='incomplete'&&!(c.id==='turn'&&out.turn?.headingLost&&!out.turn.unsaved)).map(c=>said[c.id]||`${c.label} needs another try.`):[]),
+          const short=[...(options.all?IMU().CHECKS.filter(c=>out.checkResults?.[c.id]==='incomplete'&&!(c.id==='turn'&&out.turn?.headingLost&&!out.turn.unsaved)&&!(c.id==='encoder-speed'&&out.motion?.weak)).map(c=>said[c.id]||`${c.label} needs another try.`):[]),
             ...(out.tests||[]).filter(t=>['failed','missed'].includes(t.outcome)).map(t=>testTitle(t.id)+' · '+t.problem)];
           // A check held back did not stop short; it is named only when nothing else says why the run is not clean.
           const held=(out.tests||[]).find(t=>t.outcome==='blocked');if(!short.length&&held)short.push(testTitle(held.id)+' · '+held.problem);

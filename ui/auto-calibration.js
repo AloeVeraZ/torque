@@ -462,6 +462,15 @@
       const reference=driveCalibration(project),tracking=rec.tracking;
       const matched=tracking&&tracking.hardware===dependency(project,'localizer');
       const nominal=Math.PI*project.robot.wheelDiameterMm/25.4*project.robot.driveRpm/60;
+      // Both speed rows were sampled before the wheel correction. The median
+      // reports the faster three wheels. Use the new share only when it still
+      // matches the accepted wheel mapping and compensation.
+      const weak=motion.weak,comp=ch.comp;
+      const share=finite(weak?.fraction)?Math.max(.4,weak.fraction):1;
+      const names=slots.map(k=>rec.evidence.wheels[k].name);
+      const matchedSpeed=share<1&&names.includes(weak?.name)&&comp?.at&&
+        (comp.at===rec.at||comp.at===rec.turnProfile?.at)&&
+        names.every(n=>comp.balance?.[n]===(n===weak.name&&!weak.limited?1:share))?share:1;
       for(const axis of ['forward','strafe']){
         const scale=Math.abs(reference?.[axis+'InchesPerTick']||(matched&&tracking[axis])||0);
         const rows=motion[axis];
@@ -470,7 +479,7 @@
           .map(r=>r.ticks*scale/r.power);
         if(rates.length<2||Math.max(...rates)>1.5*Math.min(...rates))continue;
         const speed=rates.reduce((a,b)=>a+b,0)/rates.length;
-        if(speed>=nominal*.15&&speed<=nominal*1.1)out[axis]=+speed.toFixed(3);
+        if(speed>=nominal*.15&&speed<=nominal*1.1)out[axis]=+(speed*matchedSpeed).toFixed(3);
       }
     }
     return Object.keys(out).length?out:null;

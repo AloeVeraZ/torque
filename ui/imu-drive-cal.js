@@ -847,8 +847,8 @@
     // Each measured move begins half its length behind the middle, so it runs through it and needs half the room, and every way
     // back is sized by what the wheels counted, so no leftover adds up. A move that something stopped or bumped is a miss.
     async function motion(d,comp,least,turners){const powers=[...new Set(LIMITS.xyAbove.map(x=>+Math.min(LIMITS.maxPower,(finite(least)?least:LIMITS.climbFrom)+x).toFixed(2)))],out={forward:[],strafe:[],speeds:null,issue:''},per=o.inPerTick>0?o.inPerTick:NaN,inch=x=>finite(per)&&finite(x)?+(x*per).toFixed(1):NaN;
-      const counts=()=>encOf(link.values?.()||{}),home=counts();
-      for(const [id,label,pat] of [['forward','Drive forward',d.forward],['strafe','Slide right',d.right]]){if(!pat)continue;const rows=[],each=[];
+      const counts=()=>encOf(link.values?.()||{}),home=counts(),axes=[];
+      for(const [id,label,pat] of [['forward','Drive forward',d.forward],['strafe','Slide right',d.right]]){if(!pat)continue;const rows=[],samples=[];
         // way: which way each wheel counts in this move; pace: ticks for each second at full power, both from the last measured one.
         let way=null,pace=NaN,hit=false;const along=c=>way.reduce((sum,w,i)=>sum+(c[i]-home[i])*w,0)/way.length;
         // A move that is not measured; turned by a kick, the robot is turned back.
@@ -864,16 +864,21 @@
           // Turned by it, the robot is turned back first, so the way back runs along the way it came.
           if(hit)await trim(turners);
           if(!finite(m.speed)||hit)return false;
-          rows[i]={power,speed:inch(m.speed),accel:inch(m.accel),ticks:Math.round(m.speed)};each[i]=m.each;return true;},{misses:powers.length,keepVerified:true});
+          rows[i]={power,speed:inch(m.speed),accel:inch(m.accel),ticks:Math.round(m.speed)};samples[i]={sent,each:m.each};return true;},{misses:powers.length,keepVerified:true});
         await goTo(0,powers[0],pace*powers[0]*LIMITS.xyS*.1);
         out[id]=rows.filter((_,i)=>walk.good[i]);
-        if(id==='forward'&&walk.kept>=0)out.speeds=Object.fromEntries(names.map((n,i)=>[n,each[walk.kept][i]]));
+        axes.push(samples.filter((_,i)=>walk.good[i]));
+        if(id==='forward'&&walk.kept>=0)out.speeds=Object.fromEntries(names.map((n,i)=>[n,samples[walk.kept].each[i]]));
         const under=powers.findIndex((_,i)=>i<walk.kept&&!walk.good[i]);
         const missed=walk.issue>=0?walk.words(label):under>=0?`${label} missed at ${pct(powers[under])} twice, so Torque kept ${pct(powers[walk.kept])}.`:'';
         if(missed)out.issue=[out.issue,missed,hit?'The robot ran into something or was bumped, so give it more room.':''].filter(Boolean).join(' ');}
+      if(!out.issue){
+        out.weak=o.tune.wheelResponse(names,axes);
+        if(!out.weak)out.speeds=o.tune.variableSpeeds(names,axes)||out.speeds;
+      }
       return out;}
 
-    const motionOut=mot=>({forward:mot.forward,strafe:mot.strafe,unit:finite(o.inPerTick)&&o.inPerTick>0?'in':'ticks',source:o.sim?'simulation':'wheel-encoder-estimate',...(mot.issue?{issue:mot.issue}:{})});
+    const motionOut=mot=>({forward:mot.forward,strafe:mot.strafe,unit:finite(o.inPerTick)&&o.inPerTick>0?'in':'ticks',source:o.sim?'simulation':'wheel-encoder-estimate',...(mot.weak?{weak:mot.weak}:{}),...(mot.issue?{issue:mot.issue}:{})});
     async function general(checks,checkResults,reused,progress){const CT=o.tune,phases=[];
       // A continued Run All (o.carry): what a check measured before the drop stands in, only for a check this run does not make.
       const kept=(check,key)=>checks.includes(check)?null:o.carry?.[key]||null;
@@ -1450,16 +1455,30 @@
       // tuned with it too.
       let mot=null,comp=CT.compensation(health.motors);
       // A turn tuned by itself: the balance saved with the settings, by which the exported code turns.
-      if(o.balance&&!checks.includes('encoder-speed'))for(const n of names)comp.balance[n]=o.balance[n]??1;
+      if(!checks.includes('encoder-speed')){
+        if(o.savedWeak){
+          // A turn-only rerun must not restore the startup offset discarded by a verified speed fit.
+          const {weak,wheels,prior}=o.savedWeak;
+          const same=names.every((n,i)=>{const w=wheels?.[SLOTS[i].key];return w?.name===n&&w.driveSign===d.signs[i];});
+          if(same&&prior?.kS?.[weak.name]===0&&names.every(n=>prior.balance?.[n]===(n===weak.name&&!weak.limited?1:Math.max(CT.LIMITS.matchedLeast,weak.fraction))))
+            comp=CT.compensation(health.motors,null,weak);
+        }else if(o.balance)for(const n of names)comp.balance[n]=o.balance[n]??1;
+      }
       if(checks.includes('encoder-speed')){
         begin('encoder-speed');enter('xy');const driveCount=Object.values(encoderEvidence).filter(e=>e.role==='drive'&&e.status==='observed').length;
         // The sample moves have just shown forward and sideways going the wrong way, and the speed runs drive those same two.
         const not=movesIssue&&'Torque did not run this check, because the sample moves did not go the way they were told. Fix those first, then run it again.';
         if(not)say(not);else if(driveCount<4)say(o.noEncoders?'This robot has no drive encoders, so Torque cannot measure its X and Y speed.':'Torque needs all four drive encoders for the X and Y encoder estimates.');
         mot=not||driveCount<4?{forward:[],strafe:[],speeds:null,...(not?{issue:not}:{})}:await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)),turners2);
-        comp=CT.compensation(health.motors,mot.speeds);if(!not)await trim(turners2);
+        comp=CT.compensation(health.motors,mot.speeds,mot.weak);if(!not)await trim(turners2);
+        if(mot.weak?.limited||mot.weak?.fraction<.65){
+          const {name,fraction}=mot.weak;
+          mot.issue=mot.weak.limited?
+            `${label(names.indexOf(name))} (${motor(name)}) fell behind at higher power. Torque limited all four wheels to ${pct(Math.max(CT.LIMITS.matchedLeast,fraction))}. Check for drag or mismatched gearing.`:
+            `${label(names.indexOf(name))} (${motor(name)}) ran at ${pct(fraction)} of the other wheels’ speed per unit of power. Torque limited the other wheels to ${pct(Math.max(fraction,CT.LIMITS.matchedLeast))} and kept the readings. Check for drag or mismatched gearing.`;
+        }
         const short=mot.issue&&!CT.higher({id:'xy',run:{motion:mot}});
-        await finish(not||driveCount<4?'unavailable':short?'incomplete':'completed',{motion:mot,...(short?{issue:not||`${mot.issue} Check the drive encoder cables and that no wheel slips or rubs, then run this check again.`}:{})});
+        await finish(not||driveCount<4?'unavailable':short?'incomplete':'completed',{motion:mot,...(short?{issue:not||(mot.weak?mot.issue:`${mot.issue} Check the drive encoder cables and that no wheel slips or rubs, then run this check again.`)}:{})});
       }
       // ---- 6. Turn tuning
       let turnRes=kept('turn','turn'),turnMissed='';
