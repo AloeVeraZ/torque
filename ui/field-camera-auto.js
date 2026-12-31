@@ -136,7 +136,15 @@
         if(!current()||await link.send(command)===false)return interrupted('Torque Debug did not receive the turn.');
         while(current()&&!frame?.fin){
           const now=clock.now();
-          if(now-last>gap||!frame&&now-began>gap)return {...interrupted('Torque Debug stopped sending turn readings.'),at:state,walk,quiet:true};
+          if(now-last>gap||!frame&&now-began>gap){
+            // Stop immediately, but keep listening for this job's terminal
+            // report. A delayed reply must never cause a blind replay.
+            await link.send('X');
+            const until=now+3;
+            while(current()&&!frame?.fin&&clock.now()<until)await clock.wait(50);
+            if(frame?.fin)break;
+            return {...interrupted('Torque Debug stopped sending turn readings.'),at:state,walk,quiet:true};
+          }
           if(frame?.state!==state){state=frame?.state;moved=now;}
           if(seen&&finite(frame?.at)&&(frame.at!==walk.at||frame.kept!==walk.kept))seen(frame);walk={at:frame?.at,kept:frame?.kept};
           if(now-began>timeout||now-moved>stuck)return interrupted('turn tuning took too long.');

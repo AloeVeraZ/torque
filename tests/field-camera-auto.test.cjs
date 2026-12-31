@@ -2088,3 +2088,16 @@ test('a stale IMU reason expires with the reading that caused it',async()=>{
   });
   assert.deepEqual(calls,['imu-still','power']);
 });
+
+test('a delayed final report after a telemetry stop is read without replaying the climb',async t=>{
+  const h=hubTuning(t,(_,s,done)=>s<.2?{at:.8,kept:.75}:s<3?null:{fin:1,result:done});
+  const result=await h.run.done;
+  assert.equal(result.best.power,.75);
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75']);
+  assert.equal(h.commands[1],'X');
+});
+test('a delayed explicit stop never resumes motion',async t=>{
+  const h=hubTuning(t,(_,s)=>s<3?null:{fin:1,state:'stopped',at:.8,kept:.75});
+  assert.ok((await h.run.done).interrupted);
+  assert.equal(h.commands.filter(x=>x.startsWith('U\t')).length,1);
+});
