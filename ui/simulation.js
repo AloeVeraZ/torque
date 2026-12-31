@@ -130,16 +130,25 @@ public class MyAuto implements DeckAutonomous {
   const kiwiSize={length:13.002,width:17.523,heightIn:8.117,wheelDiameterMm:52};
   const kiwiWheels={front:{x:4.923,y:0,from:'cad'},backLeft:{x:-5.218,y:5.855,from:'cad'},backRight:{x:-5.218,y:-5.855,from:'cad'}};
   const kiwiStarter=p=>p.starterSwerve&&!p.model&&p.robot.drivetrain==='kiwiSwerve';
+  const demonStarter=p=>p.starterSwerve&&!p.model&&p.robot.drivetrain==='coaxSwerve';
+  const demonWheels=Object.fromEntries(['frontLeft','frontRight','backLeft','backRight'].map((key,i)=>[key,{x:i<2?4.736:-4.736,y:i%2?-4.692:4.692,from:'cad'}]));
   function starterGeometry(r){
     const {length,width,heightIn,wheelDiameterMm,wheelPos}=r;
     return {length,width,heightIn,wheelDiameterMm,wheelPos};
   }
   function setStarterGeometry(p){
+    if(!demonStarter(p)&&p.beforeDemon){
+      Object.assign(p.robot,p.beforeDemon);delete p.beforeDemon;
+    }
     if(kiwiStarter(p)&&!p.beforeKiwi){
       p.beforeKiwi=starterGeometry(p.robot);
       Object.assign(p.robot,kiwiSize,{wheelPos:structuredClone(kiwiWheels)});
     }else if(!kiwiStarter(p)&&p.beforeKiwi){
       Object.assign(p.robot,p.beforeKiwi);delete p.beforeKiwi;
+    }
+    if(demonStarter(p)&&!p.beforeDemon){
+      p.beforeDemon=starterGeometry(p.robot);
+      Object.assign(p.robot,{length:13.236,width:12.39,heightIn:4.591,wheelDiameterMm:60,wheelPos:structuredClone(demonWheels)});
     }
   }
   function sanitize(raw){
@@ -186,6 +195,7 @@ public class MyAuto implements DeckAutonomous {
     }
     if(raw.starterSwerve===true){
       p.starterSwerve=true;
+      if(raw.beforeDemon&&!p.model)p.beforeDemon=starterGeometry(C.robot(raw.beforeDemon,'ftc'));
       if(raw.beforeKiwi&&!p.model)p.beforeKiwi=starterGeometry(C.robot(raw.beforeKiwi,'ftc'));
       setStarterGeometry(p);
     }
@@ -4049,7 +4059,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const seq=placeModel.seq=(placeModel.seq||0)+1;
     // A kit that failed to load is tried again, not dropped until a reload.
     if(placeModel.failed&&Date.now()-placeModel.failed.at>10000){builtins.add(placeModel.failed.id);placeModel.failed=null;appearanceOptions();}
-    const imported=oldStarter()?null:project.model,builtin=kiwiStarter(project)?'kiwi':!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
+    const imported=oldStarter()?null:project.model,builtin=demonStarter(project)?'demon':kiwiStarter(project)?'kiwi':!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
     const motion=project.controller==='motionmodule'&&(builtin==='strafer'||imported&&(imported.name===window.DeckTestRobot?.NAME||!!PR()?.ofModel(imported)));
     if(!identity||!native){model=null;modelUi();draw();view3d?.setModel(null);return;}
     try{await three();if(seq!==placeModel.seq)return;
@@ -4175,23 +4185,26 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const show=previewStarter();$('#sim-starter-swerve').hidden=!show;
     if(!show){starterPreview?.dispose();starterPreview=null;return;}
     const pods=C.moduleCount(project.robot.drivetrain);
-    const kiwi=kiwiStarter(project)&&model?.builtin==='kiwi'&&model.holder;
+    const demon=demonStarter(project);
+    const kiwi=(demon?model?.builtin==='demon':kiwiStarter(project)&&model?.builtin==='kiwi')&&model.holder;
     $('#sim-starter-pods').value=String(pods);
-    $('#sim-starter-description').textContent=kiwi?'Kiwi Swerve V2 · 52 mm wheels':kiwiStarter(project)?(placeModel.failed?.id==='kiwi'?'Kiwi CAD unavailable · Showing layout':'Loading Kiwi Swerve V2…'):'Layout preview · '+({4:'Four corners',3:'One front and two rear pods',2:'Left and right pods'})[pods];
+    $('#sim-starter-description').textContent=demon?(kiwi?'Thank you to Demon Dogs for providing this CAD.':placeModel.failed?.id==='demon'?'Demon Dogs CAD unavailable':'Loading Demon Dogs…'):kiwi?'Kiwi Swerve V2 · 52 mm wheels':kiwiStarter(project)?(placeModel.failed?.id==='kiwi'?'Kiwi CAD unavailable · Showing layout':'Loading Kiwi Swerve V2…'):'Layout preview · '+({4:'Four corners',3:'One front and two rear pods',2:'Left and right pods'})[pods];
     if(!M()){starterLoading??=three().then(starterPanel).catch(e=>status('#sim-starter-description',e.message));return;}
     if(!starterPreview){
       const host=$('#sim-starter-preview');
       starterPreview=M().preview(host);
       const marks=document.createElement('div');marks.className='sim-wheel-view kiwi-labels';
       host.querySelector('.model-view').append(marks);
-      for(const m of C.modulesOf('kiwiSwerve')){
+      for(const m of [...C.modulesOf('kiwiSwerve'),...C.modulesOf('coaxSwerve').filter(m=>m.key.startsWith('front'))]){
         const tag=document.createElement('span');tag.textContent=m.name;tag.dataset.module=m.key;marks.append(tag);
       }
       starterPreview.onFrame(()=>{
         if(marks.hidden||!starterPreview)return;
         const b=marks.getBoundingClientRect();
         for(const tag of marks.children){
-          const at=kiwiWheels[tag.dataset.module],q=starterPreview.screenAt([at.x,at.y,3.3]);
+          const four=demonStarter(project),at=(four?demonWheels:kiwiWheels)[tag.dataset.module];
+          tag.hidden=!at;if(!at)continue;
+          const q=starterPreview.screenAt([at.x,at.y,four?1.9:3.3]);
           tag.style.left=(q.x-b.left)+'px';tag.style.top=(q.y-b.top)+'px';
         }
       });
@@ -4208,11 +4221,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       $('.sim-robot-cad').toggleAttribute('data-kit-missing',missing);
       $('#sim-model-drop p').textContent=missing?(kitLoading.has('strafer')?'Loading the Starter Mecanum model…':'The Starter Mecanum model isn’t available on this device yet, so the robot uses its measurements.'):'Drop a CAD file here.';
     }
-    $('#sim-model-box').hidden=!meta&&(!builtin||builtin==='kiwi');$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin||!!previewStarter());
+    $('#sim-model-box').hidden=!meta&&(!builtin||builtin==='kiwi'||builtin==='demon');$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin||!!previewStarter());
     $('#sim-model-credit').textContent=builtin?model.meta?.credit||'':meta?'Its moving parts, such as turrets, hoods, rollers and ramps, are found and checked in Setup → Mechanisms.':'Choose a bundled chassis or import your own.';
     // The Mechanisms page shows the same model with its parts marked.
     queueMicrotask(()=>{mechModel();runPaint();});
-    if(!meta&&(!builtin||builtin==='kiwi')){modelPreview?.dispose();modelPreview=null;partsPanel();return;}
+    if(!meta&&(!builtin||builtin==='kiwi'||builtin==='demon')){modelPreview?.dispose();modelPreview=null;partsPanel();return;}
     $('#sim-model-help').hidden=false;
     // A saved model that cannot be read (its file gone) says so where the model would be, and the side buttons wait for one.
     {if(model?.holder)placeModel.lost='';const lost=!model?.holder&&placeModel.lost||'',box=$('#sim-model-lost');if(box){box.hidden=!lost;box.textContent=lost?`${lost.replace(/\s*Import it again\.?$/,'')} Import it again with Import CAD… above. Until then, the robot uses the size typed beside it.`:'';}
@@ -4417,7 +4430,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Remove model asks first: one slip of the finger took a robot's CAD (and its fitted orientation) off the setup.
   // Escape or No keeps it; only Yes removes it.
   $('#sim-model-remove').onclick=()=>{const d=$('#sim-remove-confirm');if(!project.model||!d?.showModal){return;}$('#sim-remove-confirm-file').textContent=project.model.name||'';d.returnValue='no';d.showModal();$('#sim-remove-no').focus();};
-  $('#sim-remove-confirm')?.addEventListener('close',e=>{if(e.target.returnValue!=='yes'||!project.model)return;project.model=null;project.robot.appearance='plain';setStarterGeometry(project);model=null;save();robotPanel();modelUi();draw();view3d?.setModel(null);if(kiwiStarter(project))void placeModel();});
+  $('#sim-remove-confirm')?.addEventListener('close',e=>{if(e.target.returnValue!=='yes'||!project.model)return;project.model=null;project.robot.appearance='plain';setStarterGeometry(project);model=null;save();robotPanel();modelUi();draw();view3d?.setModel(null);if(kiwiStarter(project)||demonStarter(project))void placeModel();});
 
   // ------------------------------------------------------------------ layouts and files
   function layoutPanel(){
@@ -7381,7 +7394,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // No robot to run on: the run drives the simulated pods, and keeps what it finds in the simulated robot's own calibration.
   const swerveSim=()=>!calConnection();
   swerveRun=window.DeckSwerveRun&&calRoot?window.DeckSwerveRun.create({box:$('#cal-swerve'),preview:$('[data-swerve-preview]'),dialog:$('#cal-swerve-config'),host:{
-    cad:()=>kiwiStarter(project)&&model?.builtin==='kiwi'?model.picture?.url:null,
+    cad:()=>((kiwiStarter(project)&&model?.builtin==='kiwi')||(demonStarter(project)&&model?.builtin==='demon'))?model.picture?.url:null,
     project:()=>swerveSim()?sampleProject():project,realProject:()=>project,sim:swerveSim,target:()=>swerveSim()?project.setupId:calTargetKey(),
     debug:()=>({servoNote:()=>liveDebug?.servoNote()||'',send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},running:()=>!!liveDebug?.running(),latest:()=>liveDebug?.latest()||{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''}),
     readout:()=>swerveSim()?(sampleRobot()?.readout||[]):configReadout(),

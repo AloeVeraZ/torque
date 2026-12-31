@@ -26,10 +26,13 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
       assert.equal(p.layouts[0].pins.length,4);
       if(n===3){
         await page.getByText('Kiwi Swerve V2 · 52 mm wheels',{exact:true}).waitFor();
-        assert.deepEqual(await page.locator('.kiwi-labels span').allTextContents(),['Front','Back left','Back right']);
+        assert.deepEqual(await page.locator('.kiwi-labels span:visible').allTextContents(),['Front','Back left','Back right']);
         assert.equal(p.robot.wheelDiameterMm,52);
         assert.deepEqual(C.moduleLayout(p.robot).map(m=>[m.key,m.x,m.y]),[['front',4.923,0],['backLeft',-5.218,5.855],['backRight',-5.218,-5.855]]);
         await page.waitForFunction(()=>document.querySelector('.kiwi-labels span')?.style.left);
+      }else if(n===4){
+        await page.getByText('Thank you to Demon Dogs for providing this CAD.',{exact:true}).waitFor();
+        assert.equal(p.robot.wheelDiameterMm,60);
       }else{
         assert.equal(p.beforeKiwi,undefined);
         assert.ok(await page.locator('.kiwi-labels').isHidden());
@@ -42,7 +45,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
       if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'starter-'+n+'.png')});
       await page.click('#calibrate-tab');
       await page.locator('#cal-swerve [data-swr-layout]').filter({hasText:n+'-pod coaxial'}).waitFor();
-      assert.equal(await page.locator('[data-swr-cad][href]').count(),n===3?1:0);
+      assert.equal(await page.locator('[data-swr-cad][href]').count(),n>=3?1:0);
       assert.ok(await page.isDisabled('#cal-swerve [data-swr=all]'));
       assert.deepEqual(await page.locator('#cal-swerve [data-phase]').evaluateAll(rows=>rows.map(r=>r.dataset.phase)),
         ['straight','pair','order','wheels','tune','together','speed','still','forward','left','turn','results']);
@@ -55,7 +58,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
     await page.selectOption('#sim-drive-count','4');
     await page.click('#simulate-tab');await page.click('#sim-tab-plan');
     await page.click('[data-view="3d"]:visible');
-    await page.waitForSelector('#sim-3d[data-robot="swerve 4"] canvas');
+    await page.waitForSelector('#sim-3d[data-robot="model"] canvas');
     await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await check(4);
     await page.selectOption('#sim-starter-pods','2');await check(2);
     await page.reload();await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await check(2);

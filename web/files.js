@@ -648,12 +648,13 @@
         fields:{decode:false, biobuzz:true}};
       case 'kit-cache': return cacheKit(data);
       case 'builtin-model':
-        if(data==='kiwi'){
-          const response=await fetch('assets/robots/kiwi.glb.gz');
-          if(!response.ok)throw Error('Could not load Kiwi Swerve V2.');
+        if(data==='kiwi'||data==='demon'){
+          const name=data==='kiwi'?'Kiwi Swerve V2':'Demon Dogs';
+          const response=await fetch('assets/robots/'+data+'.glb.gz');
+          if(!response.ok)throw Error('Could not load '+name+'.');
           let bytes=await bytesOf(response);
           if(bytes[0]===31&&bytes[1]===139)bytes=await bytesOf(new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))));
-          return {bytes,meta:{id:'kiwi',name:'Kiwi Swerve V2'}};
+          return {bytes,meta:{id:data,name}};
         }
         if (data !== 'strafer') throw Error('Unknown bundled robot.');
         return loadingKit ??= builtinKit().finally(() => { loadingKit = null; });

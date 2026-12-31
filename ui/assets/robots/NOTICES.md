@@ -71,3 +71,6 @@ named wheel compounds and measured lower-pod height ranges are separated for ani
 For the MotionModule enclosure, run `tools/simulation/prepare-robot.py <STEP file> motionmodule` with the same
 Python environment. Run `gzip -n -9 -c .cache/simulation-cad/motionmodule-native.glb > ui/assets/robots/components/motionmodule.glb.gz`
 to store the mesh. The output coordinates are inches, with +Z up.
+
+### Demon Dogs
+Four-pod starter adapted from DD_V2.999, provided by Demon Dogs. The front frame is mirrored from the rear. Belt and pulley geometry is illustrative.

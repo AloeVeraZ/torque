@@ -264,7 +264,7 @@
   async function builtin(bytes,meta){
     const {THREE:T}=three(),scene=await parseMesh('glb',bytes),wheels=[],podParts=[];scene.traverse(o=>{if(o.userData.deckWheel)wheels.push(o);if(o.userData.deckSteerBody)podParts.push(o);if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.material.roughness=.52;o.material.metalness=.28;}});
     // Kiwi arrives with the axle nested under its own pre-aligned steering pivot.
-    if(meta?.id==='kiwi'){scene.userData.builtin=meta.id;return scene;}
+    if(meta?.id==='kiwi'||meta?.id==='demon'){scene.userData.builtin=meta.id;return scene;}
     for(const wheel of wheels){const spec=wheel.userData.deckWheel,location=wheel.position.clone();
       if(spec.kind==='swerve'){const steer=new T.Group();steer.name='DeckSteer';steer.position.copy(location);steer.userData.deckSteer={x:location.x,y:location.y};wheel.parent.add(steer);steer.add(wheel);wheel.position.set(0,0,0);scene.updateMatrixWorld(true);for(const part of podParts)if(part.userData.deckSteerBody.pod===wheel.name)steer.attach(part);}
       wheel.userData.deckWheel={...spec,x:location.x,y:location.y,angle:0,driven:meta?.id!=='swechanum'||spec.kind==='swerve'};
