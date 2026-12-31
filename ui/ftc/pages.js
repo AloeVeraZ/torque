@@ -438,6 +438,7 @@ async function readReport(kind,quiet=false,choose=false){
 // For the page around this one (web/station.js), which may put another Driver Station in this one's place (web/unplug.js): whether that would
 // lose changes nobody saved, and what to say about a restart still owed, which the new one is told of as owed.
 window.deckUnsaved=()=>!!edit?.dirty;
+window.deckConfigBusy=()=>working||changed||!!edit?.dirty;
 // moved: the robot was reached another way after a while away, in which it may have been switched off and on.
 window.deckRestartOwed=(shown,moved)=>!changed?'':moved?needsRestart(`If you have not switched it off and on since, ${shown?'choose':'open Drive, then choose'} Restart Robot in the three-dot menu.`,'')
   :needsRestart(`${shown?'Choose':'Open Drive, then choose'} Restart Robot in the three-dot menu.`);

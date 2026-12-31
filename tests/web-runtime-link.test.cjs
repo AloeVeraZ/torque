@@ -31,7 +31,7 @@ const UP='  2: 2B00A8C0:5194 00000000:0000 07\n',XML='<Robot type="FirstInspires
 const fakeLink=()=>({send(){},onPacket:()=>()=>{},onClose(){},async close(){}});
 // Every world stops following the hub's USB ports after its test, so no read timer outlives it.
 const worlds=[];test.afterEach(async()=>{for(const w of worlds.splice(0))await w.link('usb-watch',{on:false}).catch(()=>{});});
-async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,helper:false}),udp=UP,grace,first='Arm.xml\nOld.xml\nnotes.txt\n',tab=new Map(),deafTo=()=>false}={}){
+async function world({BroadcastChannel,hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,helper:false}),udp=UP,grace,first='Arm.xml\nOld.xml\nnotes.txt\n',tab=new Map(),deafTo=()=>false}={}){
   const log=[],store=new Map(),files={'/sdcard/FIRST/':first};
   const usb={kind:'usb',host:'usb',id:'usb:HUB1',serial:'HUB1',robocol:async()=>{log.push('robocol usb');return fakeLink();},
     async shell(cmd){log.push('sh '+cmd);if(cmd.includes('/proc/net/udp'))return w.udp;if(cmd.startsWith('am start')){w.udp=UP;return '';}
@@ -51,7 +51,7 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
     querySelector:q=>q==='#robot-mount'?mount:q==='dialog[open]'?(w.dialogOpen?{}:null):null,
     createElement:()=>({setAttribute(){},addEventListener(t,fn){this['on'+t]=fn;},remove(){},contentWindow:{}})};
   // grace: the Servo Test's 30 s before its switch-off, shortened.
-  const context={console,setTimeout:grace===undefined?setTimeout:(f,ms)=>setTimeout(f,ms===30000?grace:ms),clearTimeout,queueMicrotask,TextEncoder,TextDecoder,URL,crypto:globalThis.crypto,localStorage:storage,sessionStorage:{getItem:k=>tab.get(k)??null,setItem:(k,v)=>tab.set(k,String(v)),removeItem:k=>tab.delete(k)},screen:{},devicePixelRatio:1,
+  const context={BroadcastChannel,console,setTimeout:grace===undefined?setTimeout:(f,ms)=>setTimeout(f,ms===30000?grace:ms),clearTimeout,queueMicrotask,TextEncoder,TextDecoder,URL,crypto:globalThis.crypto,localStorage:storage,sessionStorage:{getItem:k=>tab.get(k)??null,setItem:(k,v)=>tab.set(k,String(v)),removeItem:k=>tab.delete(k)},screen:{},devicePixelRatio:1,
     document,TorquePhysics:{practiceInput(){}},addEventListener:(t,fn)=>{listeners[t]=fn;},__log:log,
     toast:text=>w.toasts.push(text),open:(url,target)=>{log.push(`tab ${url} ${target}`);const tab={opener:'me'};w.tabs.push(tab);return tab;},
     TorqueStorageUI:null,__own:{servoTestName:()=>'Torque_Servo',servoTestSource:()=>'servo',servoTestCurrent:async()=>true,servoPlanText:()=>'',
@@ -1040,4 +1040,39 @@ linkTest('Drive and an active calibration keep the Hub out of the reset flow',as
   await w.deck.page('setup');await w.link('debug-start',{host:'usb',session:'tuning'});
   await assert.rejects(request(),/busy/);
   w.usbChange({why:'unplugged'});
+});
+
+linkTest('only an explicit Wi-Fi connection moves the same idle robot between tabs',async t=>{
+  const channels=[];
+  class Channel extends BroadcastChannel{constructor(name){super(name);channels.push(this);}}
+  t.after(()=>channels.forEach(c=>c.close()));
+  const host='10.0.0.5',input={url:host,kind:'ftc'},opts={BroadcastChannel:Channel,hubs:[],ping:()=>({robot:true,helper:true})};
+  const old=await world(opts);
+  await old.deck.open(input);old.frames[0].onload();
+  const frame=old.frames[0].contentWindow;
+  let closed=false,busy=true,dirty=false;
+  Object.assign(frame,{deckShutdown(){closed=true;},deckWifiIdle:()=>true,deckBusy:()=>busy,deckUnsaved:()=>dirty});
+  const tab=Object.assign(Error('another tab'),{code:'tab'});
+  let cooling=true;
+  const next=await world({...opts,deafTo:h=>h!==host?false:!closed?tab:cooling?(cooling=false,Object.assign(Error('Another Driver Station is using the link'),{code:'held'})):false});
+  for(let n=0;n<28;n++)await world(opts);
+  await next.deck.open({url:'10.0.0.7',kind:'ftc'});assert.equal(closed,false);
+  assert.equal((await next.deck.open(input)).opened,false);assert.equal(closed,false,'driving');
+  busy=false;dirty=true;
+  assert.equal((await next.deck.open(input)).opened,false);assert.equal(closed,false,'unsaved changes');
+  dirty=false;frame.deckWifiIdle=()=>false;
+  assert.equal((await next.deck.open(input)).opened,false);assert.equal(closed,false,'configuration in progress');
+  frame.deckWifiIdle=()=>true;
+  for(const [action,api,key] of [['check',old.context.__wire,'connectionCheck'],['send',old.context.__own,'send']]){
+    let finish;api[key]=()=>new Promise(resolve=>{finish=resolve;});
+    const work=old.link(action,{host,files:{'A.java':'x'}});await settle();
+    assert.equal(typeof finish,'function',action);
+    assert.equal((await next.deck.open(input)).opened,false);assert.equal(closed,false,action);
+    finish(action==='check'?[]:{});await work;
+  }
+  assert.equal((await next.deck.open(input)).opened,true);
+  assert.ok(closed&&!cooling);
+  assert.equal((await stateOf(old)).url,'');
+  await old.link('detect');assert.equal(old.frames.length,1,'no automatic reclaim');
+  await next.deck.close();
 });

@@ -516,6 +516,10 @@ async function boot(){
   window.deckShutdown=()=>{torqueStopped=true;session.shutdown();return true;};window.addEventListener('pagehide',()=>{torqueStopped=true;session.shutdown();});
   // An op mode in init or running on a connected robot: the app moves this robot to the USB cable only when it is not.
   window.deckBusy=()=>session.state.connection==='connected'&&opActive();
+  // Ordinary heartbeat traffic is idle. Pending commands (including STOP)
+  // and a configuration in progress must finish before another tab can drive.
+  window.deckWifiIdle=()=>session.state.connection==='connected'&&!opActive()&&!updating&&
+    !session.pending.some(c=>!c.acknowledged)&&window.deckConfigBusy?.()===false;
   window.addEventListener('blur',pollGamepads);window.addEventListener('focus',pollGamepads);
   session.start();render();setInterval(pollGamepads,20);
 }

@@ -104,8 +104,28 @@ function openTabRobot(){
   dismissed=false;askedHost=hostOf(r.url);askedOne=true;
   void openFtc(r,true).catch(e=>{forgetTabRobot();window.toast?.(e.message);});
 }
+function stationOpener(c,explicit,wired,current){
+  // The robot refuses Wi-Fi while the cable's relay on it is still ending: asked again for 5 s, as web/unplug.js does.
+  // Only an explicit Connect may request a handoff. A later relink, tab
+  // restore or background discovery must never take the robot back.
+  let mayAsk=explicit;
+  return async()=>{let moved=false,end=Date.now()+5000;
+    for(;;)try{const link=await c.robocol();mayAsk=false;return link;}catch(e){
+      if(!current())throw e;
+      if(e.code==='tab'&&mayAsk){
+        mayAsk=false;
+        if(!await requestStation(c.host)||!current())throw e;
+        // The browser releases the lock first. The Hub may still remember
+        // the previous station name for three seconds after its last poll.
+        moved=true;end=Date.now()+5000;
+      }else if(e.code!=='held'||Date.now()>end||
+        !(wired&&/USB cable/.test(e.message)||moved&&/Another Driver Station/.test(e.message)))throw e;
+      else await delay(moved?350:500);
+      if(!current())throw e;
+    }};
+}
 // named: this saved robot was asked for, so another one that answers at an address every hub shares is said, never opened as it.
-async function openFtc(r,named=false){
+async function openFtc(r,named=false,explicit=false){
   if(kept())throw Error(KEPT);
   const host=hostOf(r.url),press=presses,wired=drive.current()?.host==='usb'||!!TorqueUsb.current();opening=true;
   try{
@@ -114,10 +134,7 @@ async function openFtc(r,named=false){
     // The robot open now closes first, so a cancel meanwhile still counts, and before the hold, which would keep Torque's own cable open.
     if(drive.current())await drive.close();if(press!==presses)return {opened:false};
     cableOut.forget();letGo();
-    // The robot refuses Wi-Fi while the cable's relay on it is still ending: asked again for 5 s, as web/unplug.js does.
-    const robocol=async()=>{for(const end=Date.now()+5000;;)try{return await c.robocol();}catch(e){
-      if(!wired||e.code!=='held'||!/USB cable/.test(e.message)||Date.now()>end)throw e;
-      await delay(500);if(press!==presses||drive.current()?.id!==c.id)throw e;}};
+    const robocol=stationOpener(c,explicit,wired,()=>press===presses&&drive.current()?.id===c.id);
     return await hold(()=>drive.open({...c,robocol},r,{ready:async()=>{const p=await TorqueWifi.ping(host,1500);if(p.robot&&!p.helper)throw Error(TorqueWifi.missing(host));
       if(!named||!p.helper||!r.ssid||!HUB_HOSTS.includes(host))return;
       const info=await hubInfo(c),names=namesOf(info);
@@ -167,7 +184,7 @@ async function openWifi(){
     r=at?await savedAt(at.host)||{url:at.host,kind:'ftc'}:ftcRobots()[0]||{url:HUB_HOSTS[0],kind:'ftc'};}
   finally{opening=false;}
   if(press!==presses)return {opened:false};
-  dismissed=false;return openFtc(r);
+  dismissed=false;return openFtc(r,false,true);
 }
 // Cancel in Connect by address: the attempt stops wherever it is, a robot already open stays, and none opens by itself, as after Close robot.
 function cancelOpen(){presses++;if(!drive.current())dismissed=true;}
@@ -185,7 +202,7 @@ async function open(input){
   if(press!==presses)return {opened:false};
   if(inDrive){
     if(!one){opening=true;try{r=await known(r);}finally{opening=false;}if(press!==presses)return {opened:false};}
-    dismissed=false;askedHost=url.hostname;askedOne=!!(input.id||nameOf(input));return openFtc(r,!!one);
+    dismissed=false;askedHost=url.hostname;askedOne=!!(input.id||nameOf(input));return openFtc(r,!!one,true);
   }
   const there=taken(r);if(there)throw TAKEN(there);
   openTab(url.href);
@@ -448,14 +465,41 @@ let holds=0,wanted=true;
 const usbBusy=()=>holds>0||drive.current()?.host==='usb'||usbPending()||servo.pending();
 // A passive Setup watcher does not own the cable. Guard entire multi-step
 // jobs as well as the individual USB transfers guarded by the carrier.
+const robotInUse=()=>holds||usbPending()||servo.pending()||robotWork||changingWifi||updating||resetting||linking||sending||checking||kept()||debug.active()||servo.active()||opening;
 TorqueUsb.onYield?.(()=>{
-  if(holds||usbPending()||servo.pending()||robotWork||changingWifi||updating||linking||sending||checking||kept()||debug.active()||servo.active()||opening)return false;
+  if(robotInUse())return false;
   if(drive.current()?.host==='usb'){
     if(page==='drive'&&!document.hidden||drive.busy()||drive.unsaved()||!drive.linked()||drive.state().loading)return false;
     void drive.close().catch(()=>{});
     return false;
   }
   letRobotGo();return true;
+});
+// The Web Lock remains authoritative. Only the linked station for this
+// address can respond. Other open tabs (including failed attempts) stay quiet.
+let stationChannel;
+try{if(window.BroadcastChannel)stationChannel=new BroadcastChannel('torque-wifi-handoff');}catch{}
+function requestStation(host){
+  if(!stationChannel)return false;
+  const id=crypto.randomUUID();
+  return new Promise(resolve=>{
+    const finish=ok=>{clearTimeout(timer);stationChannel.removeEventListener('message',reply);resolve(ok);};
+    const reply=({data})=>{if(data?.reply===id)finish(data.released===true);};
+    const timer=setTimeout(()=>finish(false),2400);
+    stationChannel.addEventListener('message',reply);
+    stationChannel.postMessage({host,id,until:Date.now()+2000});
+  });
+}
+stationChannel?.addEventListener('message',async({data})=>{
+  const s=drive.current();
+  if(!data?.id||!(data.until>=Date.now())||!s||s.host==='usb'||s.host!==data.host||!drive.linked())return;
+  let released=false;
+  if(!robotInUse()&&!drive.state().loading&&!drive.busy()&&!drive.unsaved()&&drive.wifiIdle()){
+    presses++;dismissed=true;askedHost=setupHost='';forgetTabRobot();cableOut.forget();
+    await drive.close();released=true;
+    window.toast?.('Released the robot for another Torque tab.');
+  }
+  stationChannel.postMessage({reply:data.id,released});
 });
 function letGo(){if(!wanted&&!usbBusy()){letRobotGo();TorqueUsb.close();}}
 async function hold(task){holds++;try{return await task();}finally{if(!--holds)letGo();}}
@@ -495,6 +539,17 @@ async function connectAddress(host){
   const result=await TorqueWifi.ping(host);
   if(!result.helper)throw Error(result.robot?TorqueWifi.missing(host):`No Control Hub answered at ${host}. Check its address and Wi-Fi.`);
   const robot=await known({url:host,kind:'ftc'});
+  // Setup normally needs only a ping. If another tab holds this address,
+  // complete the handoff before Setup starts its first configuration read.
+  if(!current&&stationChannel&&window.navigator?.locks?.query){
+    const press=presses,{held}=await navigator.locks.query();
+    if(held.some(lock=>lock.name==='torque-wifi:'+host)){
+      const c=await carrier(host);
+      const open=stationOpener(c,true,false,()=>press===presses&&!drive.current());
+      await hold(async()=>{const link=await open();await link.close();});
+    }
+    if(press!==presses)throw Error('Another connection was selected.');
+  }
   robots.upsert(robot,{connected:true});
   setupHost=host;render();
 }

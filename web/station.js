@@ -88,6 +88,7 @@ export function station(env){
 
   // ---- what the frame's ftcHost calls (src/ftc-preload.cjs, answered as src/main.cjs answers it)
   const open1=()=>{if(!cur)throw Error('No FTC robot is open.');};
+  let stationWork=0;
   const api={
     info(){open1();const open=openPage,select=env.selected?.(host()),{carried,owed}=cur,ended=[cur.ended,owed].filter(Boolean).join(' ');openPage=null;cur.carried=cur.ended=cur.owed='';wasHidden=hidden();
       return {name:cur.robot.name||cur.c.host,host:host(),address:cur.c.host,ssid:cur.name||(usb()?'':cur.robot.ssid||cur.network),controllerCount:2,
@@ -155,6 +156,10 @@ export function station(env){
     async inspectDriverHub(){return env.driverHub.read(text=>emit('driverHubNote',text));},
     async chooseDriverHub(){return env.driverHub.choose(text=>emit('driverHubNote',text));},onDriverHubNote:on('driverHubNote')
   };
+  for(const name of ['rcInfo','rcNetwork']){
+    const operation=api[name];
+    api[name]=async(...args)=>{stationWork++;try{return await operation(...args);}finally{stationWork--;}};
+  }
   // can MOVE THE ROBOT: the gamepads the frame's Driver Station sends, read at once by web/station-host.js (src/controller-preload.cjs on the desktop).
   if(env.pads){
     env.pads.onInput(config=>emit('controllerInput',config));
@@ -232,6 +237,7 @@ export function station(env){
     linked:()=>!!cur&&!!link,
     // An op mode is in INIT or running, or on its way there.
     busy,unsaved,owed,
+    wifiIdle(){try{return !stationWork&&frame?.contentWindow?.deckWifiIdle?.()===true;}catch{return false;}},
     // What the status line says instead of the link's own reason while its robot is looked for over Wi-Fi ('' ends that, as the link does).
     waiting(text){if(!cur)return;cur.waiting=text;if(text)note(text);},
     current:()=>cur&&{id:cur.c.id,host:cur.host,serial:cur.serial,name:cur.robot.name},
