@@ -18,8 +18,6 @@
       h('label',{className:'check'},h('input',{id:'sim-export-keep',type:'checkbox'}),' Keep the saved file updated as the route changes'),
       h('div',{className:'start-xy'},[['package','Java package'],['class','Class name']].map(([id,name])=>
         h('div',{key:id},h('label',{htmlFor:'sim-export-'+id},name),h('input',{id:'sim-export-'+id,type:'text',spellCheck:false}))))));
-  const Checklist=()=>h('details',{id:'sim-export-ready',className:'sim-fold'},h('summary',null,'On-robot checklist'),h('div',{id:'export-auto-guidance'}),
-    h('p',{id:'sim-export-names-note',className:'hint'}),h('ul',{id:'sim-export-checklist',className:'sim-checklist'}));
   const ExportPage=()=>[
     h('nav',{key:'steps',className:'flow-steps export-flow','aria-label':'Export steps'},h('div',{className:'flow-group'},
       h(Step,{id:'auto',n:1},'Autonomous'),h(Step,{id:'teleop',n:2},'TeleOp'))),
@@ -33,7 +31,7 @@
       h('div',{className:'export-choices'},
         h(Pane,{tab:'auto',k:'send'},h('div',{id:'export-auto',className:'rt at'})),
         h(Pane,{tab:'auto',k:'files',hidden:true},h('section',{className:'cal-card export-card',id:'sim-export-files','aria-label':'Save the autonomous to a file'},
-          h('div',{id:'export-auto-receipt'}),h(Formats),h(Checklist),h('p',{id:'sim-export-status',className:'hint',role:'status'})))),
+          h('div',{id:'export-auto-receipt'}),h(Formats),h('p',{id:'sim-export-status',className:'hint',role:'status'})))),
       h('section',{id:'export-auto-code',className:'export-code','aria-label':'The autonomous code'})),
     h('div',{key:'teleop',id:'export-panel-teleop',role:'tabpanel','aria-labelledby':'export-tab-teleop','data-export-panel':'teleop',hidden:true},
       h(Pane,{tab:'teleop',k:'controls'},h('div',{id:'export-teleop',className:'rt'})),

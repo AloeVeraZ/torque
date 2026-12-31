@@ -323,9 +323,6 @@
   .sim-plan-checks .sim-diagnostics li.warn { background: var(--warn-bg); }
   #sim-run-diagnostics li.sim-clear { padding: 8px 12px; border: 1px solid var(--ok-line); border-radius: var(--r-ctl); background: var(--ok-bg); color: var(--text); }
   #sim-run-diagnostics li.sim-clear::before { color: var(--ok); }
-  .sim-checklist li::before { border-color: var(--quiet); }
-  .sim-checklist li[data-status=verified]::before { border-color: var(--ok-fill); background: var(--ok-fill); }
-  .sim-checklist li:is([data-status=physical], [data-status=calibration])::before { border-color: var(--warn-fill); }
 
   /* ---- Fourth pass: every remaining card, by what it really is. --------------------------------------------------- */
   /* Was a card, is its content: a part's page, a summary, an export group. */

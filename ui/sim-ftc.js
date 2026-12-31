@@ -2833,7 +2833,6 @@ ${flywheels.length&&velocity?`
       {status:'team',label:'Hardware names',detail:'Motor, IMU and sensor names, motor directions and IMU mounting must match your Control Hub configuration. Send to robot checks the names against it.'},
       {status:'calibration',label:'Calibration',detail:'Wheel travel, pod offsets and the generated gains are starting values. Check them on your robot.'},
       {status:'team',label:'Actions',detail:actions.length?(mechanisms?'Mechanisms.java drives the intake and shooter set up in Torque. Run the check TeleOp first: it tests every device, its direction, servo positions and flywheel speed. Other actions need code in RobotActions.java.':'Write the code for each action in RobotActions.java; until then they finish at once.'):'No actions in this route.'},
-      {status:'physical',label:'Real-world test',detail:'Drive it on a practice field at low power first. Simulation and compilation do not prove the robot will follow the path.'}
     ];
   }
   return {routeSteps,stepLines,runSteps,checklist,hardware,hardwareIfSupported,autonomousHardware,podCountSign,nativeTurn,usedCalibration,deviceSlots,robotNeeds,files,onBotJava,mechanismDevices,mechanismHardware,mechanismAction,sensorHardware,kinematicsHardware,sensorSpecs,wiredRows,partDevices,partAction,partsSource,exportParts,robotConfiguration,otherRoute,retireStubs,hoodPositions,routeActions,robotActions,mechanismsSource,checkOpMode,checkResults,applyCheck,SUPPORTED,MOTORS,TANK,ticksPerRev};

@@ -315,12 +315,6 @@
 .sim-part-pick{border:1px solid #ffb224;border-radius:var(--r-ctl);padding:8px;margin:6px 0}.sim-part-pick p{margin:0 0 6px}.sim-part-pick .chips{display:flex;flex-wrap:wrap;gap:6px}.sim-part-pick .chip[aria-pressed="true"]{outline:2px solid #ffb224;outline-offset:1px}
 .sim-part-nav{display:flex;justify-content:space-between;margin-top:6px}
 /* Export readiness: what Deck checked versus what the team still has to do on the robot. */
-.sim-checklist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px;font-size:var(--text-sm);color:var(--muted)}
-.sim-checklist li{padding-left:18px;position:relative;line-height:1.4}
-.sim-checklist li::before{content:'';position:absolute;left:2px;top:.45em;width:8px;height:8px;border-radius:50%;border:1.5px solid var(--quiet)}
-.sim-checklist li[data-status=verified]::before{background:var(--connected);border-color:var(--connected)}
-.sim-checklist li[data-status=physical]::before,.sim-checklist li[data-status=calibration]::before{border-color:var(--warning)}
-.sim-checklist strong{display:block;color:var(--text);font-weight:600}
 .sim-check{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}.sim-check h4{margin:0 0 4px;font-size:var(--text-md)}
 .sim-check-run{margin:8px 0;padding:10px;display:grid;gap:8px}
 .sim-check-run p{margin:0}.sim-check-step{font-weight:600;font-size:var(--text-md)}.sim-check-prompt{font-size:var(--text-base);line-height:1.45;min-height:2.9em}

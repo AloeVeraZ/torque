@@ -129,9 +129,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.focus('#export-teleop-tab-files');await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#export-teleop-tab-controls','aria-selected'),'true','arrow keys move between them');
     // Autonomous' sub-tabs: Send to robot first, then Save to a file with the autonomous' own code and every file format, the notes, options and on-robot checklist.
     await page.click('#export-tab-auto');assert.deepEqual(await page.$$eval('[data-export-sub^="auto:"]',l=>l.map(b=>[b.textContent,b.getAttribute('aria-selected')])),[['Send to robot','true'],['Save to a file','false']]);
-    assert.equal(await page.locator('#export-auto [data-at-fieldcam]').count(),0,'Field camera is in the checklist');assert.equal(await page.locator('#export-auto [data-at="save"]').count(),0,'no save on Send to robot');await shoot('export-auto-send');
+    assert.equal(await page.locator('#export-auto [data-at-fieldcam]').count(),0,'No field camera prompt on Send');assert.equal(await page.locator('#export-auto [data-at="save"]').count(),0,'no save on Send to robot');await shoot('export-auto-send');
     await page.click('#export-auto-tab-files');assert.ok(await page.locator('#sim-export-files .sim-export-buttons').isVisible(),'extra formats stay open on return');
-    await page.waitForSelector('#sim-export-files .sim-export-buttons');assert.equal(await page.locator('#sim-export-files #sim-export-ready').count(),1,'the on-robot checklist is with the files');
+    await page.waitForSelector('#sim-export-files .sim-export-buttons');assert.equal(await page.locator('#sim-export-files #sim-export-ready').count(),0,'the file view has no checklist');
     assert.ok(await page.locator('#export-auto-files [data-at="save"]').isVisible(),'the autonomous saves from here (off until the IMU is tuned)');assert.ok(await page.locator('#sim-export-config').isVisible());await shoot('export-auto-files');
     assert.ok(await page.locator('#export-link').isVisible(),'and on Save to a file');
     // The sub-tab picked stays picked: on TeleOp and back, and on leaving Export and coming back.

@@ -474,10 +474,10 @@ test('what a send to one robot said is not said about the next one',async()=>{
   // The robot changed under the pop-up: that is said, about the robot that is there now.
   press('send');connected='A';go();assert.match(o.box.innerHTML,/The robot or TeleOp changed or is busy\. Review it and try again\./);ui.refresh();assert.match(o.box.innerHTML,/The robot or TeleOp changed/);
   // Export → Autonomous the same.
-  const box=boxed(),auto=A.create({...shared,box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>({files:{},name:'R.java',source:'x',opMode:'R'}),toRun(){}});
-  auto.refresh();await wait();press(null,'send');go();await wait();connected=null;fail(Error('lost link'));await wait();assert.match(box.innerHTML,/data-at-status>It was not sent: lost link/);
+  const box=boxed(),auto=A.create({...shared,box,checkConnection:async()=>({}),issues:()=>[],route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>({files:{},name:'R.java',source:'x',opMode:'R'}),toRun(){}});
+  auto.refresh();await wait();press(null,'send');await wait();go();await wait();connected=null;fail(Error('lost link'));await wait();assert.match(box.innerHTML,/data-at-status>It was not sent: lost link/);
   connected='B';auto.refresh();assert.doesNotMatch(box.innerHTML,/lost link/);assert.doesNotMatch(box.innerHTML,/Not on the robot yet/);
-  press(null,'send');connected='A';go();assert.match(box.innerHTML,/The route or robot changed\. Review it and try again\./);auto.refresh();assert.match(box.innerHTML,/The route or robot changed/);
+  press(null,'send');await wait();connected='A';go();assert.match(box.innerHTML,/The route or robot changed\. Review it and try again\./);auto.refresh();assert.match(box.innerHTML,/The route or robot changed/);
   const routePick={parentElement:{},value:'b'},pickBox=boxed(),pick=A.create({...shared,box:pickBox,routePick,routes:()=>[],activeRoute:()=>'a',pickRoute:async()=>{throw Error('it is damaged');},route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>null,toRun(){}});
   pick.refresh();await wait();routePick.value='b';await routePick.onchange();await wait();assert.match(pickBox.innerHTML,/Could not open the route: it is damaged/);
 });

@@ -34,11 +34,11 @@ async function walk(browser,url,width,height,colorScheme){
   await page.waitForFunction(()=>/@Autonomous/.test(document.querySelector('[data-at-code]')?.textContent||''),null,{timeout:30000});
   const green=()=>page.evaluate(()=>[...document.querySelectorAll('#export-view .primary')].filter(b=>b.checkVisibility()).map(b=>b.textContent));
   assert.deepEqual(await green(),[]);await shot('auto-files');await page.click('#sim-export-formats > summary');
-  const review=async()=>{const d=page.locator('dialog.at-review[open]');if(await d.isVisible())await d.locator('[value=continue]').click();};
-  await page.click('#export-auto-files [data-at=copy]');await review();await page.waitForFunction(()=>document.querySelector('[data-at-saved]').textContent==='Copied.');
-  const [code]=await Promise.all([page.waitForEvent('download'),page.click('#export-auto-files [data-at=save]').then(review)]);assert.match(code.suggestedFilename(),/\.java$/);
+  await page.click('#export-auto-files [data-at=copy]');await page.waitForFunction(()=>document.querySelector('[data-at-saved]').textContent==='Copied.');
+  const [code]=await Promise.all([page.waitForEvent('download'),page.click('#export-auto-files [data-at=save]')]);assert.match(code.suggestedFilename(),/\.java$/);
   assert.ok(await shown('#sim-export-onbot'));const [pp]=await Promise.all([page.waitForEvent('download'),page.click('#sim-export-pp')]);assert.match(pp.suggestedFilename(),/\.pp$/);
-  await page.click('#sim-export-ready > summary');await page.waitForSelector('#sim-export-checklist li');  await page.click('[data-at-fieldcam]');assert.ok(await page.locator('[data-at-fieldcam]').isChecked());await page.click('[data-at-fieldcam]');assert.ok(!await page.locator('[data-at-fieldcam]').isChecked());await page.click('#sim-export-formats > summary');await page.click('#sim-export-ready > summary');
+  assert.equal(await page.locator('#sim-export-ready,#sim-export-checklist,dialog.at-review').count(),0);
+  await page.click('#sim-export-formats > summary');
   await page.click('#export-auto-tab-send');assert.deepEqual(await green(),['Send to robot']);assert.ok(await page.locator('#export-auto [data-at=send]').isDisabled());await shot('auto-send');
   await page.click('[data-at=rename]');await page.fill('#at-name-input','Left side');await page.click('[data-at-go]');await page.waitForFunction(()=>/Left side/.test(document.querySelector('#export-auto .at-named').textContent));
   await page.waitForFunction(()=>/name = "Left side"/.test(document.querySelector('[data-at-code]')?.textContent||''));

@@ -170,7 +170,7 @@ const robotCad=['strafer'].every(id=>fs.existsSync(path.join(root,'ui/assets/rob
       // The Pedro Pathing 3 export, for a TeamCode built from the Pedro Quickstart.
       const pedro=fs.mkdtempSync(path.join(os.tmpdir(),'deck-pedro-'));await pick(pedro);await $('#sim-export-pedro').click();await page.waitForFunction(()=>/Pedro Pathing 3\.0\.2 files/.test(document.querySelector('#sim-export-status').textContent));
       for(const file of ['PlannedRoutePaths.java','PlannedRoutePedro.java','RouteActions.java','RobotActions.java'])assert.ok(fs.existsSync(path.join(pedro,'org/firstinspires/ftc/teamcode',file)),'Pedro '+file);
-      assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sim-export-checklist li')].some(li=>/Pedro setup/.test(li.textContent))),'the Pedro checklist is shown');
+      assert.equal(await page.locator('#sim-export-checklist').count(),0);
       await tab('run');await change('#sim-auto-seconds',30);await page.selectOption('#sim-speed','4');await $('#sim-run').click();
       await page.waitForFunction(()=>/Finished in/.test(document.querySelector('#sim-run-status').textContent),null,{timeout:120000});
       const ended=(await row('Robot')).split(' in')[0].split(', ').map(Number);assert.ok(Math.hypot(ended[0]-110,ended[1]-110)<3,String(ended));await $('#sim-stop').click();

@@ -505,7 +505,6 @@ public class ${o.opMode} extends LinearOpMode {
       {status:'calibration',label:'Tuning',detail:measuredTuning?'Foresight values came from your robot’s completed Pedro AutoTune run. Check them using the Quickstart’s Tests on your robot.':`${drive?'The Foresight values are simulation estimates. ':''}Run the Quickstart tuners on your robot to measure Foresight and check how it follows paths.`},
       {status:'team',label:'Starting pose',detail:'Place the robot exactly at START before INIT; the localizer is set to it at START.'},
       {status:'team',label:'Actions',detail:actions.length?(mechanisms?'Mechanisms.java drives the intake/shooter set up in Torque; check device names and directions. Other actions need code in RobotActions.java.':'Write the code for each action in RobotActions.java; until then they finish at once.'):'No actions in this route.'},
-      {status:'physical',label:'Real-world test',detail:'Drive it on a practice field at low speed first. Simulation and compilation do not prove the robot will follow the path.'}
     ];
   }
   function files({route,layout,setupName,packageName='org.firstinspires.ftc.teamcode',className='PlannedRoute',mechanisms=null,kinematics=null,localization='encoders',target=null,robot={},defaultPower,constants=QUICKSTART_CONSTANTS,hardware=null,tuning=null,measuredTuning=null,driveCalibration=null,measuredHardware=null,exporter=globalThis.DeckSimExport||require('./sim-export.js'),ftc=globalThis.DeckSimFtc||require('./sim-ftc.js')}){

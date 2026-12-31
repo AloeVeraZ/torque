@@ -12,7 +12,7 @@
     .axon-chip > i, [data-axon-mark], [data-swyft-mark], .axon-toggle input, .switch i) { corner-shape: round; }
   :where(.dot.live, .switch i, .sim-settings-tabs > button.has-news, .sim-setup-steps button[data-state], header .tab[data-state],
     .sim-tile[data-state], .sim-run-row .sim-record, body[data-robot-state=running] #status-line)::after,
-  :where(.go, .sim-checklist li, .sim-hub-result li, .cal-sense-step, .cal-debug-steps li, .axon-toggle input,
+  :where(.go, .sim-hub-result li, .cal-sense-step, .cal-debug-steps li, .axon-toggle input,
     body[data-robot-state=running] #status-line)::before { corner-shape: round; }
 
   html { background: var(--bg); }

@@ -2201,11 +2201,7 @@ public class MyAuto implements DeckAutonomous {
   const companion=format=>format==='motionmodule'&&L().route?{name:'robot_actions.py',text:window.DeckSimMotionModule.actionsFile(L().route,{name:L().name,mechanisms:robotMechanisms()})}:undefined;
   // The OnBot Java check TeleOp goes beside the autonomous on every export.
   const beside=format=>{if(format!=='onbot'||!L().route)return undefined;const check=teamCode(L().route,true).check;return [{name:check.name,text:check.source}];};
-  async function exportRoute(format,reviewed=false){
-    if(!reviewed&&autoTab&&['onbot','timed','java','motionmodule'].includes(format)&&L().route){
-      try{return autoTab.review('Export anyway',()=>void exportRoute(format,true));}
-      catch(e){return status('#sim-export-status',e.message);}
-    }
+  async function exportRoute(format){
     try{if(format==='onbot'||format==='motionmodule'||format==='timed')await ready();
       const text=exportText(format),name=exportName(format);
       const left=format==='onbot'?teamCode(L().route,true).omittedActions:'';
@@ -2221,8 +2217,6 @@ public class MyAuto implements DeckAutonomous {
     for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{setupId:project.setupId,key:L().id,format,name:exportName(format),text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
   }
   async function exportPanel(){
-    exportChecklist();
-    delete $('#sim-export-ready').dataset.pedro;
     $('#sim-export-keep').disabled=!!window.TorqueTemporary||!!api.web&&!window.TorqueWorkspace&&!window.showSaveFilePicker;$('#sim-export-keep').checked=project.export.keep&&!$('#sim-export-keep').disabled;$('#sim-export-package').value=project.export.packageName;$('#sim-export-class').value=exportClass();status('#sim-export-status','');
     if(native&&project.export.keep){try{const t=await api.simFile('export-status',{setupId:project.setupId,key:L().id});status('#sim-export-status',t?.incomplete?`The export of ${t.name} did not finish. Export again to start automatic updates.`:t?`Keeping ${t.name} updated.`:'');}catch{}}
   }
@@ -2288,7 +2282,7 @@ public class MyAuto implements DeckAutonomous {
     el.dataset.connected=String(!!conn);if(el.firstChild.textContent!==say)el.firstChild.textContent=say;}
   // Compare Setup with the active configuration. The team chooses which mechanism devices its autonomous actually uses.
   let nameCheckWas={key:'',out:''};
-  function robotNameCheck(){const active=setupRead?.active?.name,xml=active&&setupRead.files?.[active];if(!setupConn||!xml||project.controller!=='ftc')return '';
+  function robotNameCheck(read){const active=read?.active?.name,xml=active&&read.files?.[active];if(!setupConn||!xml||project.controller!=='ftc')return '';
     let needs;try{needs=robotNeeds();}catch{return '';}const key=JSON.stringify([active,xml,needs]);if(nameCheckWas.key===key)return nameCheckWas.out;let out='';
     try{const bad=RobotConfig.check(needs,RobotConfig.parse(xml)).rows.filter(r=>r.status!=='ok'||r.duplicate),n=bad.length;
       if(n)out=`${n>1?`${n} device names`:'A device name'} in Setup ${n>1?'do':'does'} not match the robot’s active configuration “${active}”: ${bad.map(r=>r.name).join(', ')}. ${oddActive()||'Check these names before running code that uses them.'}`;}catch{}
@@ -2309,19 +2303,14 @@ public class MyAuto implements DeckAutonomous {
       if(/^[ABXY]$/.test(key))out.push({button:key.toLowerCase(),text:`${key} · ${label}`});
       else{const pad=/^D-pad ((?:up|down|left|right)(?:\/(?:up|down|left|right))*)$/.exec(key);if(pad)for(const dir of pad[1].split('/'))out.push({button:'dpad_'+dir,text:`${ARROWS[dir]} ${label}`});}}
     return out;}
-  $('#sim-export-teamcode').onclick=()=>autoTab.review('Export anyway',async()=>{try{await ready();if(!L().route)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.${out.omittedActions?` Torque left these actions for you to write: ${out.omittedActions}`:''}`);}catch(e){status('#sim-export-status',e.message);}});
+  $('#sim-export-teamcode').onclick=async()=>{try{await ready();if(!L().route)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.${out.omittedActions?` Torque left these actions for you to write: ${out.omittedActions}`:''}`);}catch(e){status('#sim-export-status',e.message);}};
   // Pedro Pathing 3: the route, its OpMode and action slots for a TeamCode built from the Pedro Quickstart.
   function pedroCode(route){const l=L(),lay={name:l.name,field:l.field,fieldName:GAMES[l.field],width:l.width,height:l.height,start,zones:l.zones};if(!info)throw Error('Wait for the simulation to load.');
     const calibration=window.DeckAutoCalibration,measuredTuning=window.DeckPedroCalibration?.measured(project.calibration?.chassis,calibration?.dependency(project,'foresight'));
     const measuredHardware=window.DeckPedroHardwareCalibration?.measured(project),ftc=window.DeckSimFtc;
     const hardware=ftc.hardwareIfSupported(project.robot,project.sensors.localization)?ftc.autonomousHardware(project):null;
     return window.DeckSimPedro.files({route,layout:lay,mechanisms:robotMechanisms(),kinematics:project.kinematics,localization:project.sensors.localization,target:info.target,robot:info.robot,setupName:project.setupName,packageName:project.export.packageName,className:exportClass(),defaultPower:project.tuning.maxPathSpeed??.8,hardware,tuning:info.tuning,measuredTuning,driveCalibration:hardware?.drive.reference,measuredHardware});}
-  $('#sim-export-pedro').onclick=()=>autoTab.review('Export anyway',async()=>{try{await ready();if(!L().route)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);const ready=$('#sim-export-ready');ready.dataset.pedro='1';checklist(out.checklist);ready.open=true;}}catch(e){status('#sim-export-status',e.message);}});
-  // What an export proves and what the team still has to do, shown under the export buttons.
-  // The Control Hub checklist for the current route; re-read when opened, since the route may have been re-planned.
-  function exportChecklist(){try{const route=L().route;checklist(project.controller==='motionmodule'?[]:window.DeckSimFtc.checklist({mechanisms:null,actions:route?exporter.actions(route):[]}));}catch{checklist([]);}}
-  $('#sim-export-ready').ontoggle=e=>{if(e.target.open&&!e.target.dataset.pedro)exportChecklist();};
-  function checklist(items){const list=$('#sim-export-checklist');list.replaceChildren(...items.map(c=>{const li=document.createElement('li');li.dataset.status=c.status;const b=document.createElement('strong');b.textContent=c.label+(c.status==='verified'?' · checked by Torque':c.status==='physical'?' · needs your robot':c.status==='calibration'?' · tune on your robot':' · your setup');li.append(b,document.createTextNode(' '+c.detail));return li;}));$('#sim-export-ready').hidden=!items.length;}
+  $('#sim-export-pedro').onclick=async()=>{try{await ready();if(!L().route)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);}}catch(e){status('#sim-export-status',e.message);}};
   $('#sim-export-motionmodule').onclick=()=>void exportRoute('motionmodule');
   $('#sim-export-java').onclick=()=>void exportRoute('java');$('#sim-export-pp').onclick=()=>void exportRoute('pp');$('#sim-export-timed').onclick=()=>void exportRoute('timed');
   $('#sim-export-keep').onchange=e=>{project.export.keep=e.target.checked;save();if(!project.export.keep&&native)void api.simFile('export-forget',{setupId:project.setupId,key:L().id}).catch(()=>{});status('#sim-export-status',project.export.keep?'Export once; the file then follows every route change.':'');};
@@ -2595,7 +2584,6 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-sensor-note').textContent={gyro:'Nothing measures position: the robot drives for set times and the IMU keeps it facing the right way. It cannot correct a missed spot, so expect a few inches of error.',odometry:'Two odometry pods, one along the robot and one across it, plus the IMU you chose.',odometry3:'Three odometry pods, two along the robot and one across it, plus the IMU you chose.',encoders:'The drive motors’ encoders and the IMU, with no odometry pods. When a wheel slips, the position drifts.',fused:'Two odometry pods plugged into the goBILDA Pinpoint, which has its own IMU.',optical:'The SparkFun OTOS tracks position and heading by watching the floor, with no odometry pods. How high it sits and the floor surface affect how well it works.'}[project.sensors.localization];
     $('#sim-timed-settings').hidden=s.translation;timedPanel(committed);sensorList();odometryPanel();wiringPanel();
     const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for Other, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3.';
-    $('#sim-export-names-note').textContent=s.translation&&!motion?'Before you run it, make sure the device names, sensor offsets and calibration match your robot. '+(project.mechanisms.enabled?'Intake and shooter actions drive the mechanisms you set up in Torque (check their device names); other actions need your own code.':'Actions need your own mechanism code. Set up Mechanisms in Setup to get working intake and shooter code.'):'';
     transport();queueMicrotask(stageMarks);
   }
   const settle=()=>{project=sanitize(project);save();changed('robot');reload();};
@@ -7374,35 +7362,44 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const routeStamps=new WeakMap();
   const routeStamp=r=>{if(!r)return 0;if(!routeStamps.has(r))routeStamps.set(r,TU.hash(r));return routeStamps.get(r);};
   let exportProgress=()=>null;
-  function autonomousIssues(out){
+  // Check the selected controller without writing files or starting an OpMode.
+  async function checkSendConnection(){
+    const conn=setupConn;
+    if(!conn)throw Error('Reconnect the robot and try again.');
+    if(conn.mm){
+      const found=await api.motionModule.find({address:conn.address||conn.host});
+      if(found?.host!==conn.host)throw Error('The selected controller did not answer.');
+      return found;
+    }
+    const read=conn.host==='usb'?await api.robotLink('read-usb',{serial:conn.serial}):await api.robotLink('read-all',{host:conn.host});
+    if(!read?.files||conn.host==='usb'&&conn.serial&&read.serial!==conn.serial)
+      throw Error('Could not verify the selected Control Hub. Reconnect it and try again.');
+    return read;
+  }
+  function autonomousIssues(out,read){
     const warning=routeWarning();
     if(project.controller!=='ftc')return warning?[{title:'Path clearance',text:warning,fix:'run'}]:[];
-    const active=setupConn&&setupRead?.active,xml=active&&!active.guessed&&setupRead.files?.[active.name];
-    const hub=project.calibration?.hub;
-    let devices=hub&&!hub.guessed&&['usb','wifi','live'].includes(hub.source)&&Array.isArray(hub.readout)?hub.readout:null;
+    const active=read.active,xml=active&&!active.guessed&&read.files[active.name];
+    let devices=null;
     if(xml)try{devices=window.DeckHubSetup.readout(RobotConfig.parse(xml));}catch{}
-    // Generic route formats can be exported even without an FTC hardware generator.
-    const hardware=out?.hardware||window.DeckSimFtc.hardwareIfSupported(project.robot,project.sensors.localization)||{};
+    const hardware=out.hardware;
     return window.DeckAutoTab.exportIssues({
-      hardware,
-      devices,rows:exportProgress()?.rows||{},evidence:kitEvidence(),names:xml?robotNameCheck():'',
+      hardware,unverified:!devices,actions:exporter.actions(L().route).length,
+      devices,rows:exportProgress()?.rows||{},evidence:kitEvidence(),names:devices?robotNameCheck(read):'',
       defaults:hardware.drive?.kind!=='swerve'&&(chassisCal?.needsImu?.()||routeTurn()?.measured===false)?'The code uses default turn settings. Run Turn tuning in Calibrate to measure this chassis.':'',
       warning,code:out||{},report:project.practice.mode!=='teleop'?lastReport:null
     });
   }
-  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},folder:!!window.TorqueWorkspace,temporary:!!window.TorqueTemporary,competition,box:$('#export-auto'),filesBox:$('#export-auto-files'),fileStatus:$('#export-auto-receipt'),guidanceBox:$('#export-auto-guidance'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
+  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},folder:!!window.TorqueWorkspace,temporary:!!window.TorqueTemporary,box:$('#export-auto'),filesBox:$('#export-auto-files'),fileStatus:$('#export-auto-receipt'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
     calibrationKey:()=>{const c=project.calibration;return TU.hash([project.setupId,project.setupName,L().id,exportClass(),project.export.packageName,start,project.robot,
       project.sensors.localization,project.timing,project.tuning,project.kinematics,project.mechanisms,c?.mechs,c?.hub?.readout,c?.hub?.hash,c?.hub?.source,c?.hub?.guessed,c?.chassis,c?.electronics?.left,c?.fieldCamera?.setup,info?.tuning,info?.target]);},
     // This robot's routes, and the one in use: picking one here also picks it in Simulate and clears the previous run.
     routes:()=>project.layouts.map(l=>({id:l.id,name:l.name})),activeRoute:()=>L()?.id,pickRoute:id=>project.layouts.some(l=>l.id===id)?switchPath(id):null,
     route:()=>{const l=L(),r=l.route;let actions=0;try{actions=r?exporter.actions(r).length:0;}catch{}
-      return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r?noRoute():'',warning:routeWarning(),report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
+      return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r?noRoute():'',report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
     supported:()=>{if(project.controller==='motionmodule')return '';
       try{window.DeckSimFtc.hardware(project.robot,project.sensors.localization,swerveNow());return '';}catch(e){return e.message;}},
-    calibrationNote:()=>chassisCal?.needsImu?.()?'This route uses default turn settings. You can send it now or tune the chassis in Calibrate.':'',
     name:{get:()=>L().autoName||'',set:v=>{const l=L();if(v)l.autoName=v;else delete l.autoName;save();}},taken:name=>opModeTaken(name,L().id),
-    // Make this a Field camera run: Calibrate → Field camera compares this route's run with its plan from Simulate.
-    fieldCamera:{get:()=>!!L().fieldCamera,set:v=>{const l=L();if(v)l.fieldCamera=true;else delete l.fieldCamera;save();}},
     code:async()=>{await ready();
       if(!L().route)throw Error(noRoute());
       // A MotionModule autonomous: autonomous.py and robot_actions.py, sent as the folder autonomous/<its name> (src/motionmodule-link.cjs deployAutonomous).
@@ -7441,6 +7438,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         const first=out.checkOpMode?`On the Driver Station, run “${out.checkOpMode}” (TeleOp) first to test each device, then “${out.opMode}” (Autonomous).`:`On the Driver Station it is “${out.opMode}”, under Autonomous.`;
         return `Built on the robot in ${r.seconds} s. ${first}${picked}`;}finally{robotSending--;}},
     // Device names the robot's active configuration does not have: the autonomous would stop at INIT.
+    checkConnection:checkSendConnection,visible:()=>exporting&&exportTab==='auto'&&exportSub.auto==='send',
     issues:autonomousIssues,toSetup:()=>toSetupParts(),toCalibrate:()=>toCalibrate('imucal'),
     sent:{get:()=>robotStore.getItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id),set:v=>robotStore.setItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id,v)},
     connected:()=>setupConn&&!!setupConn.mm===(project.controller==='motionmodule')?calTargetKey():null,busy:exportBusy,
@@ -7449,7 +7447,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     toFiles:()=>{const b=$('#export-auto-tab-files');b.click();b.focus();},
     saveFile:(name,text,files)=>saveGenerated('Autonomous',name,text,files),copy:t=>navigator.clipboard.writeText(t)}):null;
   // Calibrate → Field camera (ui/sim-field-camera.js): a camera over the field tracks the robot from AprilTags. Its plan is the
-  // route ticked in Export → Autonomous (Make this a Field camera run), or the active one; the run Simulate keeps for it is
+  // previously marked route, or the active one; the run Simulate keeps for it is
   // the active route's last run or background run (runData, bgRunCache), so a route that is not active has none here.
   const routeVersion=route=>route?.segments?.length?TU.hash([route.heading,route.segments,route.stops]):'';
   const fieldReferenceKey=(fieldCamera,p=project)=>window.DeckAutoCalibration?.dependency({...p,calibration:{...p.calibration,fieldCamera}},'field-camera');

@@ -61,7 +61,7 @@ test('Pedro export: safe stopping, single pass through the legs and no drive aft
   assert.match(op,/follower\.drivetrain\.stop\(\);/);assert.equal((op.match(/for \(int i = 0; i < legs\.length/g)||[]).length,1);
   // Speed limits use Foresight's maxPathSpeed for one path only.
   assert.match(op,/path\.with\(\(\(Foresight\) follower\.algorithm\(\)\)\.config\.maxPathSpeed\.at\(speed\)\)/);
-  assert.equal(o.checklist.filter(c=>c.status==='verified').length,3);assert.ok(o.checklist.some(c=>c.status==='physical'));
+  assert.equal(o.checklist.filter(c=>c.status==='verified').length,3);assert.ok(!o.checklist.some(c=>c.label==='Real-world test'));
 });
 
 test('Pedro export: refuses what it cannot represent, with an explanation',()=>{

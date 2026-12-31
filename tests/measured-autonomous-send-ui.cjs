@@ -17,6 +17,7 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
       ipcMain.removeHandler('robot-link');
       const mock = async(action,input)=>{
         if(action==='detect')return {usb:{found:false},wifi:{robot:true,reachable:true,host}};
+        if(action==='read-all'&&global.measuredSend.offline)throw Error('Hub unreachable');
         if(action==='read-all')return {configurations:['Mock setup'],active:{name:'Mock setup'},files:{'Mock setup':global.measuredSend.changed||xml}};
         if(action==='send'){
           global.measuredSend.invocations.push(input);
@@ -60,7 +61,7 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
       const screen=await page.evaluate(()=>[state.page,document.querySelector('#export-link')?.textContent,document.querySelector('#export-auto')?.textContent,document.querySelector('#sim-run-status')?.textContent]);
       throw Error(screen.join('\n'),{cause:err});
     });
-    assert.match(await page.locator('#export-auto').innerText(),/Path 2 might run into something/);
+    assert.doesNotMatch(await page.locator('#export-auto').innerText(),/might run into something|both bumpers/);
     await page.click('#export-auto-tab-files');
     await page.click('#sim-export-formats summary');
     const className=page.locator('#sim-export-class');
@@ -81,8 +82,18 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
       await report.locator('[value=continue]').click();
     };
     await page.click('#export-auto-files [data-at="save"]');
-    await review();await page.waitForFunction(()=>document.querySelector('[data-at-saved]')?.textContent.includes('Saved'));
+    await page.waitForFunction(()=>document.querySelector('[data-at-saved]')?.textContent.includes('Saved'));
+    assert.equal(await page.locator('#sim-export-ready,dialog.at-review').count(),0);
     await page.click('#export-auto-tab-send');
+    await app.evaluate(()=>{global.measuredSend.offline=true;});
+    await page.click('#export-auto [data-at=send]');
+    await page.waitForFunction(()=>document.querySelector('[data-at-status]')?.textContent.includes('Hub unreachable'),null,{timeout:5000});
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    assert.equal(await app.evaluate(()=>{global.measuredSend.offline=false;return global.measuredSend.invocations.length;}),0);
+    await page.click('#export-auto [data-at=send]');
+    await page.click('dialog.at-review [value=cancel]');
+    assert.equal(await app.evaluate(()=>global.measuredSend.invocations.length),0);
+
     await page.locator('#export-auto [data-at="send"]').click();
     await review();await page.locator('#export-auto dialog[open] [data-at-go]').click();
     await page.waitForFunction(()=>/Built on the robot/.test(document.querySelector('[data-at-status]')?.textContent),null,{timeout:6000})
