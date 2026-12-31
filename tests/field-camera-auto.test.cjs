@@ -2071,3 +2071,20 @@ test('a temporary gap before a later check waits for live heading availability',
   assert.deepEqual(calls,['imu-still','power']);
   assert.ok(reads>=3);
 });
+
+test('two distinct watchdog interruptions verify the next lower confirmed power without another climb',async t=>{
+  const h=hubTuning(t,job=>job.n===1?{fin:1,state:'ended',at:.75,kept:.7,rows:['65% good: 0.2° off']}:
+    job.n===2?{fin:1,state:'ended',at:.7,kept:null}:{fin:1,result:landedAt(.65)},{startPower:.5});
+  const result=await h.run.done;
+  assert.equal(result.best.power,.65);
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.5','tune-auto 0.7','keep-auto 0.65']);
+  assert.match(result.issue,/paused twice/);
+});
+test('a stale IMU reason expires with the reading that caused it',async()=>{
+  let reads=0,stale=true;
+  const {calls}=await runAll({ok:true,checkResults:passed},[],{
+    checkReadiness:()=>{stale=++reads===2;return stale?{motion:'Heading pending',waitingForHeading:true}:{};},
+    diagnostics:()=>({blocked:stale?{power:'Heading pending'}:{},min:12,max:48})
+  });
+  assert.deepEqual(calls,['imu-still','power']);
+});

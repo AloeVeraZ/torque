@@ -267,6 +267,17 @@
             if(job.keep&&job.from&&drop(job.from)>=2){run=await droppedLower(id+2*n,droppedAt(job.from,job.from,job.from));continue;}
             if(job.keep&&job.from){say(`Turn tuning. The connection to the robot dropped while Torque was checking ${pct(job.from)} again, so Torque is checking it once more.`);
               run=await tune(id+2*n,{most:job.from,keep:job.keep,from:job.from});continue;}
+            // Two watchdog stops at different levels can exhaust the recovery
+            // budget by repeatedly climbing. Verify a known lower pass on its own.
+            if(hubEnded&&links===2&&level(at)&&!drops[at]&&!step){
+              const lower=Math.max(0,...[...confirmed].filter(p=>p<at));
+              if(lower){
+                drop(at);
+                dropped={at,kept:lower,why:'Control messages paused twice during turn tuning'};
+                say('Turn tuning. Checking '+pct(lower)+' again after two pauses.');
+                run=await tune(id+2*n,{most:lower,keep:at,from:lower});continue;
+              }
+            }
             const twice=finite(at)&&drop(at)>=2;
             // Cut while the last power that landed was being checked again (none landed yet in this job): resume from that power.
             if(!twice&&!finite(kept)&&job.from&&(at===job.from||!finite(at)))kept=job.from;
@@ -2228,17 +2239,18 @@
           for(const id of tests){
             if(!current())break;
             const phase='test:'+id,stand=id==='motor-encoder',moves=id!=='imu-still';
-            const plan=H().diagnostics?.();
             let readiness=H().checkReadiness?.();
             // Between checks a Wi-Fi gap can briefly age out the last yaw.
             // Only wait at rest, and never clear an unrecovered turn fault.
-            if(interruptedTurn&&out.turn.headingRecovered&&readiness?.waitingForHeading){
+            if((!interruptedTurn||out.turn.headingRecovered)&&readiness?.waitingForHeading){
               const until=clock.now()+3;
               while(current()&&readiness?.waitingForHeading&&clock.now()<until){
                 await clock.wait(50);readiness=H().checkReadiness?.();
               }
               if(!current())break;
             }
+            // Rebuild the plan after waiting. Its blocked reasons include IMU freshness.
+            const plan=H().diagnostics?.();
             const unsafe=readiness?.motion;
             // A paused turn can finish with measurements even when the IMU is still offline.
             // Never retry the interrupted job or start another move on the last cached yaw.
