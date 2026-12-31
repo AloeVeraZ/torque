@@ -1,12 +1,28 @@
 {
-  "coax": {"id":"coax","name":"Final Bot","credit":"User-provided · final bot (1).step"},
-  "diffy": {"id":"diffy","name":"Diffy Swerve V8","credit":"User-provided · Full Assembly of Diffy Swerve v8 v1.step"},
-  "demon": {"id":"demon","name":"Demon Dogs","credit":"Demon Dogs · DD_V2.999"},
+  "coax": {
+    "id": "coax",
+    "name": "Final Bot",
+    "credit": "User-provided · final bot (1).step",
+    "assetSha256": "67c7afcfe0a89a11bec7b8a9a27b2c23832da2d547990f2d8baad531e8c8d0c4"
+  },
+  "diffy": {
+    "id": "diffy",
+    "name": "Diffy Swerve V8",
+    "credit": "User-provided · Full Assembly of Diffy Swerve v8 v1.step",
+    "assetSha256": "6a0b771653131489403bf75b2d485f2c092aa8a49e2a35bebf9ff078a4e00db8"
+  },
+  "demon": {
+    "id": "demon",
+    "name": "Demon Dogs",
+    "credit": "Demon Dogs · DD_V2.999",
+    "assetSha256": "555787dd057df009df0260888f767209b87921043bbb0e2a5c882dae9f2e1638"
+  },
   "kiwi": {
     "id": "kiwi",
     "name": "Kiwi Swerve V2",
     "source": "https://aloeveraz.github.io/personal.kiwi",
-    "credit": "Kiwi Swerve V2 · AloeVeraZ"
+    "credit": "Kiwi Swerve V2 · AloeVeraZ",
+    "assetSha256": "861957b9553badd5b6cc595a0af2c50ec433c32c35c09ec1ab74ba37d88ef0cf"
   },
   "strafer": {
     "id": "strafer",
