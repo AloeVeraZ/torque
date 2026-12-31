@@ -1,4 +1,6 @@
 {
+  "coax": {"id":"coax","name":"Final Bot","credit":"User-provided · final bot (1).step"},
+  "diffy": {"id":"diffy","name":"Diffy Swerve V8","credit":"User-provided · Full Assembly of Diffy Swerve v8 v1.step"},
   "demon": {"id":"demon","name":"Demon Dogs","credit":"Demon Dogs · DD_V2.999"},
   "kiwi": {
     "id": "kiwi",

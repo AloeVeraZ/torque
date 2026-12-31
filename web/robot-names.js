@@ -41,7 +41,7 @@ export function askSetupName({title, action, initial, validate, starter}) {
         ${starter ? `<label for="web-chassis">Starter chassis</label>
         <select id="web-chassis"><option value="mecanum">Starter Mecanum</option><option value="swerve">Starter Swerve</option></select>
         <div hidden><label for="web-pods">Swerve pods</label>
-        <select id="web-pods"><option>4</option><option>3</option><option>2</option></select></div>` : ''}
+        <select id="web-pods"><option value="4">4 · Coaxial</option><option value="3">3 · Kiwi</option><option value="2">2 · Differential</option></select></div>` : ''}
         <p class="notice bad" role="alert" id="web-setup-name-error" hidden></p>
         <div class="button-row">
           <button type="button" class="secondary">Cancel</button>

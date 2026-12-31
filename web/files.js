@@ -648,8 +648,8 @@
         fields:{decode:false, biobuzz:true}};
       case 'kit-cache': return cacheKit(data);
       case 'builtin-model':
-        if(data==='kiwi'||data==='demon'){
-          const name=data==='kiwi'?'Kiwi Swerve V2':'Demon Dogs';
+        if(['kiwi','demon','coax','diffy'].includes(data)){
+          const name={kiwi:'Kiwi Swerve V2',demon:'Demon Dogs',coax:'Final Bot',diffy:'Diffy Swerve V8'}[data];
           const response=await fetch('assets/robots/'+data+'.glb.gz');
           if(!response.ok)throw Error('Could not load '+name+'.');
           let bytes=await bytesOf(response);

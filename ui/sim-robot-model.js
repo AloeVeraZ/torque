@@ -264,7 +264,7 @@
   async function builtin(bytes,meta){
     const {THREE:T}=three(),scene=await parseMesh('glb',bytes),wheels=[],podParts=[];scene.traverse(o=>{if(o.userData.deckWheel)wheels.push(o);if(o.userData.deckSteerBody)podParts.push(o);if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.material.roughness=.52;o.material.metalness=.28;}});
     // Kiwi arrives with the axle nested under its own pre-aligned steering pivot.
-    if(meta?.id==='kiwi'||meta?.id==='demon'){scene.userData.builtin=meta.id;return scene;}
+    if(['kiwi','demon','coax','diffy'].includes(meta?.id)){scene.userData.builtin=meta.id;return scene;}
     for(const wheel of wheels){const spec=wheel.userData.deckWheel,location=wheel.position.clone();
       if(spec.kind==='swerve'){const steer=new T.Group();steer.name='DeckSteer';steer.position.copy(location);steer.userData.deckSteer={x:location.x,y:location.y};wheel.parent.add(steer);steer.add(wheel);wheel.position.set(0,0,0);scene.updateMatrixWorld(true);for(const part of podParts)if(part.userData.deckSteerBody.pod===wheel.name)steer.attach(part);}
       wheel.userData.deckWheel={...spec,x:location.x,y:location.y,angle:0,driven:meta?.id!=='swechanum'||spec.kind==='swerve'};
@@ -456,7 +456,7 @@
     for(const [id,group] of links){const w=p.W.get(id);if(!w)continue;group.matrix.fromArray(kin.P&&!stand.has(id)?K.math.mul(kin.P,w):w);group.matrixWorldNeedsUpdate=true;}
     return p;
   }
-  // Only the two curated CAD assets carry deckWheel metadata. User imports have none. Wheel
+  // Only the curated CAD assets carry deckWheel metadata. User imports have none. Wheel
   // speeds come from actual chassis velocity at each wheel, including the yaw contribution.
   function animate(holder,frame){
     if(!frame?.truth)return;const {THREE:T}=three(),t=frame.truth,h=t.heading*Math.PI/180,f=t.vx*Math.cos(h)+t.vy*Math.sin(h),left=-t.vx*Math.sin(h)+t.vy*Math.cos(h),omega=t.omega*Math.PI/180;
@@ -625,7 +625,9 @@
     // Straight up/down is degenerate for orbit controls, so top/bottom views tilt a hair.
     let homeView=null;
     function look(side){const home=!side&&homeView;const d=home?[...home.direction]:Array.isArray(side)?[...side]:side==='top'?[-.02,0,1]:side==='bottom'?[-.02,0,-1]:SIDES[side]||[1,-1,.8];if(!d[0]&&!d[1])d[0]=-.0001;const dir=new T.Vector3(...d).normalize();
-      const aspect=Math.max(.1,box.clientWidth/Math.max(1,box.clientHeight)),halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,aspect));
+      // Setup may load a new starter behind the Chassis panel. A hidden box
+      // has no aspect ratio yet, so fit its height as in the landscape preview.
+      const aspect=box.clientWidth&&box.clientHeight?box.clientWidth/box.clientHeight:1,halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,aspect));
       camera.position.copy(dir.multiplyScalar(radius*(home?.distance||1.12)/Math.sin(halfAngle))).add(controls.target);controls.update();draw();}
     // The view now, to put back later: where the camera is from what it looks at.
     const viewNow=()=>({offset:camera.position.clone().sub(controls.target).toArray(),target:controls.target.toArray()});

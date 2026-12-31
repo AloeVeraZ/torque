@@ -25,29 +25,39 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
       assert.equal(await page.locator('#sim-starter-pods').count(),0);
       await page.waitForFunction(n=>document.querySelector('#sim-starter-count').textContent===n+' pods'&&document.querySelector('#sim-starter-preview canvas'),n);
       const p=await project();
-      assert.equal(p.robot.drivetrain,C.keyOf('swerve',{modules:n,steering:'servo'}));
+      assert.equal(p.robot.drivetrain,C.keyOf(n===2?'diffSwerve':'swerve',{modules:n,steering:'servo'}));
       assert.equal(C.moduleLayout(p.robot).length,n);
       const pods=require('../ui/sim-wiring.js').swerveFeedback(p).modules;
-      assert.equal(pods.length,n);assert.ok(pods.every(m=>m.encoder&&m.steer.kind==='crservo'));
+      assert.equal(pods.length,n);assert.ok(pods.every(m=>n===2?m.second&&!m.steer&&!m.encoder:m.encoder&&m.steer.kind==='crservo'));
       assert.equal(p.layouts[0].pins.length,4);
       if(n===3){
         await page.getByText('Kiwi Swerve V2 · 52 mm wheels',{exact:true}).waitFor();
         assert.deepEqual(await page.locator('.kiwi-labels span:visible').allTextContents(),['Front','Back left','Back right']);
         assert.equal(p.robot.wheelDiameterMm,52);
         assert.deepEqual(C.moduleLayout(p.robot).map(m=>[m.key,m.x,m.y]),[['front',4.923,0],['backLeft',-5.218,5.855],['backRight',-5.218,-5.855]]);
-        await page.waitForFunction(()=>document.querySelector('.kiwi-labels span')?.style.left);
+        await page.waitForFunction(()=>document.querySelector('.kiwi-labels span:not([hidden])')?.style.left);
       }else if(n===4){
-        await page.getByText('Thank you to Demon Dogs for providing this CAD.',{exact:true}).waitFor();
-        assert.equal(p.robot.wheelDiameterMm,60);
+        await page.getByText('Final Bot · Coaxial swerve · 52 mm wheels',{exact:true}).waitFor();
+        assert.equal(p.robot.wheelDiameterMm,52);
+        assert.equal(p.robot.length,10.375);
+        assert.deepEqual(C.moduleLayout(p.robot).map(m=>[m.x,m.y]),[[3.835,3.892],[3.835,-3.892],[-3.96,3.892],[-3.96,-3.892]]);
       }else{
         assert.equal(p.beforeKiwi,undefined);
-        assert.ok(await page.locator('.kiwi-labels').isHidden());
-        assert.equal(p.robot.wheelDiameterMm,104);
+        await page.getByText('Diffy Swerve V8 · Differential · 63.5 mm wheels',{exact:true}).waitFor();
+        assert.equal(p.robot.wheelDiameterMm,63.5);
+        assert.deepEqual(C.moduleLayout(p.robot).map(m=>[m.key,m.x,m.y]),[['left',-0.905,6.988],['right',-0.905,-6.988]]);
       }
+      await page.waitForFunction(n=>document.querySelectorAll('.kiwi-labels span:not([hidden])').length===n,n);
+      assert.deepEqual((await page.locator('.kiwi-labels span:visible').allTextContents()).sort(),C.modulesOf(p.robot.drivetrain).map(m=>m.name).sort());
     };
     for(const n of [4,3,2]){
       if(n!==4)await choose(n);
       await check(n);
+      // The model may have loaded while Setup was hidden behind Mechanisms.
+      await page.waitForFunction(()=>{const labels=[...document.querySelectorAll('.kiwi-labels span:not([hidden])')];
+        const xs=labels.map(l=>l.getBoundingClientRect().x);
+        return Math.max(...xs)-Math.min(...xs)>180;
+      });
       if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'starter-'+n+'.png')});
       if(n===3){
         await page.click('#setup-view [data-flow=configure]');
@@ -64,14 +74,16 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
         await page.waitForFunction(()=>document.querySelector('.ce-port [data-fig^="model-axon-feedback"] img')?.naturalWidth);
       }
       await page.click('#calibrate-tab');
-      await page.locator('#cal-swerve [data-swr-layout]').filter({hasText:n+'-pod coaxial'}).waitFor();
-      assert.equal(await page.locator('[data-swr-cad][href]').count(),n>=3?1:0);
+      await page.locator('#cal-swerve [data-swr-layout]').filter({hasText:n+'-pod '+(n===2?'differential':'coaxial')}).waitFor();
+      assert.equal(await page.locator('[data-swr-cad][href]').count(),1);
       assert.ok(await page.isDisabled('#cal-swerve [data-swr=all]'));
-      assert.ok(await page.isDisabled('#cal-swerve [data-swr=steering]'));
-      assert.deepEqual(await page.locator('#cal-swerve [data-swr-phases] h4').allTextContents(),
-        ['Semi-automatic setup','Automatic steering tests','Semi-automatic drive checks','Automatic stand tests','Automatic floor tests']);
-      assert.deepEqual(await page.locator('#cal-swerve [data-phase]').evaluateAll(rows=>rows.map(r=>r.dataset.phase)),
-        ['straight','pair','order','tune','verify','wheels','together','speed','still','forward','left','turn','results']);
+      if(n>=3){
+        assert.ok(await page.isDisabled('#cal-swerve [data-swr=steering]'));
+        assert.deepEqual(await page.locator('#cal-swerve [data-swr-phases] h4').allTextContents(),
+          ['Semi-automatic setup','Automatic steering tests','Semi-automatic drive checks','Automatic stand tests','Automatic floor tests']);
+        assert.deepEqual(await page.locator('#cal-swerve [data-phase]').evaluateAll(rows=>rows.map(r=>r.dataset.phase)),
+          ['straight','pair','order','tune','verify','wheels','together','speed','still','forward','left','turn','results']);
+      }
       assert.equal(await page.locator('[data-swerve-preview] .swr-mod').count(),n);
       if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'checks-'+n+'.png')});
       if(n>=3){
@@ -95,10 +107,13 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
     }
     await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');
     assert.equal(await page.inputValue('#sim-drive-count'),'2');
-    await page.selectOption('#sim-drive-count','4');
+    assert.equal(await page.inputValue('#sim-drive-type'),'differential');
+    await page.selectOption('#sim-drive-type','coaxial');
+    assert.equal(await page.inputValue('#sim-drive-count'),'4');
     await page.click('#simulate-tab');await page.click('#sim-tab-plan');
     await page.click('[data-view="3d"]:visible');
     await page.waitForSelector('#sim-3d[data-robot="model"] canvas');
+    if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'coax-field.png')});
     await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await check(4);
     await choose(2);await check(2);
     await page.reload();await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await check(2);
@@ -113,6 +128,13 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
     await page.waitForSelector('#sim-3d[data-robot="model"] canvas');
     if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'kiwi-field.png')});
     assert.ok(!(await project()).setupId.startsWith('preset:'));
+    await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');
+    await page.click('#sim-setup-new');await page.selectOption('#web-chassis','swerve');
+    await page.selectOption('#web-pods','2');await page.click('dialog[open] button[type=submit]');await check(2);
+    await page.click('#simulate-tab');await page.click('#sim-tab-plan');
+    if(await page.locator('#sim-3d').isHidden())await page.click('[data-view="3d"]:visible');
+    await page.waitForSelector('#sim-3d[data-robot="model"] canvas');
+    if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'diffy-field.png')});
     assert.deepEqual(errors,[]);console.log('PASS: starter defaults, preview, wiring, Calibrate, persistence and New robot.');
   }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

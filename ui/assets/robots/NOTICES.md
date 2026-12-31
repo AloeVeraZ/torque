@@ -73,4 +73,11 @@ Python environment. Run `gzip -n -9 -c .cache/simulation-cad/motionmodule-native
 to store the mesh. The output coordinates are inches, with +Z up.
 
 ### Demon Dogs
-Four-pod starter adapted from DD_V2.999, provided by Demon Dogs. The front frame is mirrored from the rear. Belt and pulley geometry is illustrative.
+Legacy four-pod starter adapted from DD_V2.999, provided by Demon Dogs. The front frame is mirrored from the rear. Belt and pulley geometry is illustrative.
+
+### Starter swerve assemblies
+
+- Two pods use the supplied `Full Assembly of Diffy Swerve v8 v1.step`. The two driven wheels steer independently. The four passive support wheels stay with the frame.
+- Four pods use the supplied `final bot (1).step`. All four wheel assemblies start pointing forward.
+
+The meshes are simplified and recolored for the app. Steering axes and wheel diameters come from the STEP geometry. Coordinates are inches with +X forward, +Y left and +Z up.

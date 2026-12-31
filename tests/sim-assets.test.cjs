@@ -25,3 +25,28 @@ test('curated robot assets match their source catalog and have explicit drive wh
     if(id==='swechanum'){assert.equal(document.nodes.filter(n=>n.extras?.deckSteerBody).length,4);for(const w of wheels)assert.ok(w.translation[2]< -6,'swerve wheels are below the frame in the curated robot orientation');}
   }
 });
+
+test('starter swerve CAD has one driven axle under each measured steering pivot',async()=>{
+  const {SimulationHost}=require('../src/sim-bridge.cjs'),host=new SimulationHost({dataDir:__dirname});
+  const {modulesOf}=require('../ui/sim-config.js');
+  for(const [id,drive,diameter,centres] of [
+    ['diffy','diffSwerve2',63.5,[[-.905,6.988],[-.905,-6.988]]],
+    ['coax','coaxSwerve',52,[[3.835,3.892],[3.835,-3.892],[-3.960,3.892],[-3.960,-3.892]]]
+  ]){
+    const {bytes,meta}=await host.file(null,null,'builtin-model',id);
+    assert.equal(meta.id,id);
+    const glb=Buffer.from(bytes),{nodes}=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)));
+    const pivots=nodes.filter(n=>n.extras?.deckSteer);
+    assert.equal(pivots.length,centres.length);
+    assert.equal(nodes.filter(n=>n.extras?.deckWheel).length,centres.length);
+    for(const [i,{key}] of modulesOf(drive).entries()){
+      const pivot=pivots.find(n=>n.extras.deckSteer.index===i);
+      assert.equal(pivot.name,key);
+      assert.deepEqual(pivot.matrix.slice(12,14).map(v=>Number(v.toFixed(3))),centres[i]);
+      const axle=pivot.children.map(j=>nodes[j]).find(n=>n.extras?.deckWheel);
+      assert.equal(axle.extras.deckWheel.module,i);
+      assert.ok(Math.abs(axle.extras.deckWheel.radius*50.8-diameter)<1e-6);
+      assert.ok(axle.children.some(j=>Number.isInteger(nodes[j].mesh)));
+    }
+  }
+});

@@ -124,31 +124,41 @@ public class MyAuto implements DeckAutonomous {
     return {...robot,...C.hubMounting({hubLogo:own.hubLogo,hubUsb:own.hubUsb}),sensorPlace:sp,odometry:{...odo,pods,podCounts:C.odometryOf(robot).podCounts,pinpoint:{...odo.pinpoint,...own.odometry.pinpoint,xForward:null,yLeft:null}}};}
   // The drive encoders' ticks an inch measured in Calibrate (How far it rolls, when it worked) are the robot's.
   function rollToRobot(robot,calibration){const roll=calibration?.chassis?.roll,t=roll?.ticksPerIn;if(Number.isFinite(t)&&t>0&&t<100000&&roll.ok!==false)return robot.driveTicksPerIn===t?robot:{...robot,driveTicksPerIn:t};if(robot.driveTicksPerIn===undefined)return robot;const {driveTicksPerIn,...rest}=robot;return rest;}
-  // Kiwi V2's three steering centres in the CAD frame, in inches (+X front,
-  // +Y left). See tools/simulation/make-kiwi.mjs. Restore the previous geometry
-  // when leaving this layout so the rear two offsets never leak into four pods.
-  const kiwiSize={length:13.002,width:17.523,heightIn:8.117,wheelDiameterMm:52};
-  const kiwiWheels={front:{x:4.923,y:0,from:'cad'},backLeft:{x:-5.218,y:5.855,from:'cad'},backRight:{x:-5.218,y:-5.855,from:'cad'}};
-  const kiwiStarter=p=>p.starterSwerve&&!p.model&&p.robot.drivetrain==='kiwiSwerve';
-  const demonStarter=p=>p.starterSwerve&&!p.model&&p.robot.drivetrain==='coaxSwerve';
-  const demonWheels=Object.fromEntries(['frontLeft','frontRight','backLeft','backRight'].map((key,i)=>[key,{x:i<2?4.736:-4.736,y:i%2?-4.692:4.692,from:'cad'}]));
+  // Steering centres in the CAD frame, inches (+X front, +Y left).
+  const cadPoint=(x,y)=>({x,y,from:'cad'});
+  const corners=(front,back,y)=>({frontLeft:cadPoint(front,y),frontRight:cadPoint(front,-y),backLeft:cadPoint(back,y),backRight:cadPoint(back,-y)});
+  const starterCads={
+    coax:{id:'coax',backup:'beforeCoax',name:'Final Bot',description:'Final Bot · Coaxial swerve · 52 mm wheels',labelZ:1.6,
+      size:{length:10.375,width:10.25,heightIn:3.988,wheelDiameterMm:52},wheels:corners(3.835,-3.960,3.892)},
+    kiwi:{id:'kiwi',backup:'beforeKiwi',name:'Kiwi Swerve V2',description:'Kiwi Swerve V2 · 52 mm wheels',labelZ:3.3,
+      size:{length:13.002,width:17.523,heightIn:8.117,wheelDiameterMm:52},wheels:{front:cadPoint(4.923,0),backLeft:cadPoint(-5.218,5.855),backRight:cadPoint(-5.218,-5.855)}},
+    diffy:{id:'diffy',backup:'beforeDiffy',name:'Diffy Swerve V8',description:'Diffy Swerve V8 · Differential · 63.5 mm wheels',labelZ:1,
+      size:{length:17.795,width:18.028,heightIn:2.497,wheelDiameterMm:63.5},wheels:{left:cadPoint(-0.905,6.988),right:cadPoint(-0.905,-6.988)}},
+    demon:{id:'demon',backup:'beforeDemon',name:'Demon Dogs',description:'Thank you to Demon Dogs for providing this CAD.',labelZ:1.9,
+      size:{length:13.236,width:12.39,heightIn:4.591,wheelDiameterMm:60},wheels:corners(4.736,-4.736,4.692)}
+  };
+  function starterCad(p){
+    if(!p.starterSwerve||p.model)return null;
+    switch(p.robot.drivetrain){
+      case 'coaxSwerve':return p.beforeDemon?starterCads.demon:starterCads.coax;
+      case 'kiwiSwerve':return starterCads.kiwi;
+      case 'diffSwerve2':return starterCads.diffy;
+      default:return null;
+    }
+  }
   function starterGeometry(r){
     const {length,width,heightIn,wheelDiameterMm,wheelPos}=r;
     return {length,width,heightIn,wheelDiameterMm,wheelPos};
   }
   function setStarterGeometry(p){
-    if(!demonStarter(p)&&p.beforeDemon){
-      Object.assign(p.robot,p.beforeDemon);delete p.beforeDemon;
+    const cad=starterCad(p);
+    // Restore the previous footprint before changing the pod layout or importing CAD.
+    for(const {backup} of Object.values(starterCads)){
+      if(backup!==cad?.backup&&p[backup]){Object.assign(p.robot,p[backup]);delete p[backup];}
     }
-    if(kiwiStarter(p)&&!p.beforeKiwi){
-      p.beforeKiwi=starterGeometry(p.robot);
-      Object.assign(p.robot,kiwiSize,{wheelPos:structuredClone(kiwiWheels)});
-    }else if(!kiwiStarter(p)&&p.beforeKiwi){
-      Object.assign(p.robot,p.beforeKiwi);delete p.beforeKiwi;
-    }
-    if(demonStarter(p)&&!p.beforeDemon){
-      p.beforeDemon=starterGeometry(p.robot);
-      Object.assign(p.robot,{length:13.236,width:12.39,heightIn:4.591,wheelDiameterMm:60,wheelPos:structuredClone(demonWheels)});
+    if(cad&&!p[cad.backup]){
+      p[cad.backup]=starterGeometry(p.robot);
+      Object.assign(p.robot,cad.size,{wheelPos:structuredClone(cad.wheels)});
     }
   }
   function sanitize(raw){
@@ -195,8 +205,11 @@ public class MyAuto implements DeckAutonomous {
     }
     if(raw.starterSwerve===true){
       p.starterSwerve=true;
-      if(raw.beforeDemon&&!p.model)p.beforeDemon=starterGeometry(C.robot(raw.beforeDemon,'ftc'));
-      if(raw.beforeKiwi&&!p.model)p.beforeKiwi=starterGeometry(C.robot(raw.beforeKiwi,'ftc'));
+      if(!p.model)for(const {backup} of Object.values(starterCads)){
+        if(raw[backup])p[backup]=starterGeometry(C.robot(raw[backup],'ftc'));
+      }
+      // Update the demo only. Saved team copies keep their original chassis.
+      if(raw.setupId===swerveSlot&&p.beforeDemon){Object.assign(p.robot,p.beforeDemon);delete p.beforeDemon;}
       setStarterGeometry(p);
     }
     p.setupId=typeof raw.setupId==='string'?raw.setupId:p.setupId;
@@ -2648,8 +2661,15 @@ public class MyAuto implements DeckAutonomous {
     void assetsReady.then(placeModel);
   }
   const chassisFor=drive=>{const id=drive==='mecanum'?'strafer':'plain';return builtins.has(id)?id:'plain';};
-  function switchDrive(key){project.robot=C.robot({...project.robot,drivetrain:key,wiring:window.DeckWiring.driveWiring(project,key)},project.controller);setStarterGeometry(project);}
-  $('#sim-drivetrain').onchange=e=>{if(project.robotPreset||project.setupId===swerveSlot&&C.familyOf(e.target.value).family!=='swerve'||!C.driveOffered(e.target.value)||e.target.value===project.robot.drivetrain){e.target.value=project.robot.drivetrain;return;}switchDrive(e.target.value);if(!project.model)project.robot.appearance=chassisFor(e.target.value);settle();robotPanel();mechanismsPanel();void placeModel();drivePicker();};
+  function switchDrive(key){
+    const W=window.DeckWiring;
+    project.robot=C.robot({...project.robot,drivetrain:key,wiring:W.driveWiring(project,key)},project.controller);
+    if(project.setupId===swerveSlot){
+      project.robot.wiring=W.setSwerveFeedback(project,{on:C.familyOf(key).family==='swerve',model:'axon-feedback'});
+    }
+    setStarterGeometry(project);
+  }
+  $('#sim-drivetrain').onchange=e=>{if(project.robotPreset||project.setupId===swerveSlot&&!['coaxSwerve','kiwiSwerve','diffSwerve2'].includes(e.target.value)||!C.driveOffered(e.target.value)||e.target.value===project.robot.drivetrain){e.target.value=project.robot.drivetrain;return;}switchDrive(e.target.value);if(!project.model)project.robot.appearance=chassisFor(e.target.value);settle();robotPanel();mechanismsPanel();void placeModel();drivePicker();};
   // ---- the chassis picker ----
   // Drivetrain: Mecanum or Swerve. A swerve's Modules (2, 3, 4) and Type (coaxial: a drive motor and a steering servo each;
   // differential: two motors each), and whether each module has an absolute encoder on its output shaft (the wiring says,
@@ -2670,7 +2690,7 @@ public class MyAuto implements DeckAutonomous {
     if(f){enc.checked=f.outputEncoder;enc.indeterminate=have>0&&!f.outputEncoder;
       const list=window.DeckWiring.OUTPUT_ENCODERS.filter(id=>f.family==='swerve'||id!=='axon-feedback'),now=f.modules.find(m=>m.encoder)?.encoder.model||window.DeckWiring.outputEncoderDefault(f.family);
       setHtml(encModel,list.map(id=>`<option value="${id}">${escText(encoderNames()[id])}</option>`).join(''));encModel.value=list.includes(now)?now:list[0];$('#sim-drive-enc-model-box').hidden=!have;}
-    for(const el of [famSel,cnt,type,enc,encModel]){el.disabled=fixed||project.setupId===swerveSlot&&el!==cnt;el.title=fixed?why:el.disabled?'Clone the starter to change its hardware.':'';}}
+    for(const el of [famSel,cnt,type,enc,encModel]){el.disabled=fixed||project.setupId===swerveSlot&&el!==cnt&&el!==type;el.title=fixed?why:el.disabled?'Clone the starter to change its hardware.':'';}}
   const familyKey=(family,patch={})=>C.keyOf(family,{...C.familyOf(project.robot.drivetrain),steering:'servo',...patch});
   const setDrive=key=>{if(!C.driveOffered(key))return;const sel=$('#sim-drivetrain');sel.value=key;sel.dispatchEvent(new Event('change'));};
   // What the chassis needs, said once under the pickers, and at most one hint for the choice that matters.
@@ -2689,8 +2709,15 @@ public class MyAuto implements DeckAutonomous {
     hint.textContent=say;hint.className=warn?'notice warn sim-drive-hint':'hint sim-drive-hint';hint.hidden=!say;}
   $('#sim-customize-drive').onclick=()=>{if(!project.robotPreset)return;if(builtin(project.setupId))return void customizeBuiltin();customRobot();};
   $('#sim-drive-family').onchange=e=>{if(e.target.value==='mecanum')return setDrive('mecanum');const at=C.familyOf(project.robot.drivetrain);setDrive(familyKey(at.family==='diffSwerve'?'diffSwerve':'swerve',{modules:at.modules||4}));};
-  $('#sim-drive-count').onchange=e=>{const f=C.familyOf(project.robot.drivetrain)?.family;setDrive(familyKey(f,{modules:+e.target.value}));};
-  $('#sim-drive-type').onchange=e=>setDrive(familyKey(e.target.value==='differential'?'diffSwerve':'swerve',{modules:C.familyOf(project.robot.drivetrain).modules||4}));
+  const starterDrive=pods=>pods===2?'diffSwerve2':pods===3?'kiwiSwerve':'coaxSwerve';
+  $('#sim-drive-count').onchange=e=>{
+    const modules=+e.target.value;
+    setDrive(project.setupId===swerveSlot?starterDrive(modules):familyKey(C.familyOf(project.robot.drivetrain).family,{modules}));
+  };
+  $('#sim-drive-type').onchange=e=>{
+    const diff=e.target.value==='differential';
+    setDrive(project.setupId===swerveSlot?starterDrive(diff?2:4):familyKey(diff?'diffSwerve':'swerve',{modules:C.familyOf(project.robot.drivetrain).modules||4}));
+  };
   // The tick and the encoder's model are the wiring's (one Ctrl+Z each, as any other Setup edit).
   $('#sim-drive-enc').onchange=e=>{if(project.robotPreset)return drivePicker();applyWiring(window.DeckWiring.setSwerveFeedback(project,{on:e.target.checked,model:$('#sim-drive-enc-model').value}));drivePicker();};
   $('#sim-drive-enc-model').onchange=e=>{if(project.robotPreset)return drivePicker();applyWiring(window.DeckWiring.setSwerveFeedback(project,{model:e.target.value}));drivePicker();};
@@ -3998,7 +4025,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each preset robot is a saved setup of its own ("Starter Mecanum"), built in: it cannot be deleted or renamed, and
   // opens on its demo route, optimized, ready to run. Clone one to change it freely.
   function swerveStarter(pods=4){
-    const d=defaults(),W=window.DeckWiring,key=C.keyOf('swerve',{modules:pods,steering:'servo'});
+    const d=defaults(),W=window.DeckWiring,key=starterDrive(pods);
     d.robot=C.robot({...d.robot,appearance:'plain',intakeIn:0,wiring:W.setHub(d.robot.wiring,'expansion',false)},'ftc');
     d.robot=C.robot({...d.robot,drivetrain:key,wiring:W.driveWiring(d,key)},'ftc');
     d.starterSwerve=true;setStarterGeometry(d);
@@ -4061,7 +4088,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const seq=placeModel.seq=(placeModel.seq||0)+1;
     // A kit that failed to load is tried again, not dropped until a reload.
     if(placeModel.failed&&Date.now()-placeModel.failed.at>10000){builtins.add(placeModel.failed.id);placeModel.failed=null;appearanceOptions();}
-    const imported=oldStarter()?null:project.model,builtin=demonStarter(project)?'demon':kiwiStarter(project)?'kiwi':!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
+    const imported=oldStarter()?null:project.model,builtin=starterCad(project)?.id||(!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null),identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
     const motion=project.controller==='motionmodule'&&(builtin==='strafer'||imported&&(imported.name===window.DeckTestRobot?.NAME||!!PR()?.ofModel(imported)));
     if(!identity||!native){model=null;modelUi();draw();view3d?.setModel(null);return;}
     try{await three();if(seq!==placeModel.seq)return;
@@ -4166,10 +4193,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(model.builtin==='strafer'&&!project.model){const part=key==='imu'&&p.kind==='controlHub'||key==='control'?'hub':key==='pinpoint'?'pinpoint':null;if(!part)return false;let has=false;h.traverse(o=>{if(o.isMesh&&o.userData.deckPart?.key===part)has=true;});return has;}
     return !!project.model&&p.from==='cad'&&!!p.part;}
   // Use the same module centres as the driving simulation until actual CAD is loaded.
-  const kiwiView={direction:[-1,0,1.65],distance:.83};
+  const podHomeView={direction:[-1,0,1.65],distance:.83},compactView={...podHomeView,distance:.72};
   const swerveView={direction:[-1,-.45,1.35],distance:1.04};
   let starterPreview=null,starterFrame=null,starterKey='',starterLoading=null;
-  const previewStarter=()=>project.starterSwerve&&!project.model&&C.familyOf(project.robot.drivetrain).family==='swerve';
+  const previewStarter=()=>project.starterSwerve&&!project.model&&['swerve','diffSwerve'].includes(C.familyOf(project.robot.drivetrain).family);
   function starterShape(){
     const modules=C.moduleLayout(project.robot),f=chassisFootprint();
     const host=$('#sim-starter-preview'),css=getComputedStyle(host);
@@ -4187,32 +4214,37 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const show=previewStarter();$('#sim-starter-swerve').hidden=!show;$('#sim-starter-count').hidden=!show;
     if(!show){starterPreview?.dispose();starterPreview=null;return;}
     const pods=C.moduleCount(project.robot.drivetrain);
-    const demon=demonStarter(project);
-    const kiwi=(demon?model?.builtin==='demon':kiwiStarter(project)&&model?.builtin==='kiwi')&&model.holder;
+    const cad=starterCad(project),body=cad&&model?.builtin===cad.id&&model.holder;
     $('#sim-starter-count').textContent=pods+' pods';
-    $('#sim-starter-description').textContent=demon?(kiwi?'Thank you to Demon Dogs for providing this CAD.':placeModel.failed?.id==='demon'?'Demon Dogs CAD unavailable':'Loading Demon Dogs…'):kiwi?'Kiwi Swerve V2 · 52 mm wheels':kiwiStarter(project)?(placeModel.failed?.id==='kiwi'?'Kiwi CAD unavailable · Showing layout':'Loading Kiwi Swerve V2…'):'Layout preview · '+({4:'Four corners',3:'One front and two rear pods',2:'Left and right pods'})[pods];
+    $('#sim-starter-description').textContent=cad?
+      (body?cad.description:placeModel.failed?.id===cad.id?cad.name+' CAD unavailable · Showing layout':'Loading '+cad.name+'…'):
+      'Layout preview · '+({4:'Four corners',3:'One front and two rear pods',2:'Left and right pods'})[pods];
     if(!M()){starterLoading??=three().then(starterPanel).catch(e=>status('#sim-starter-description',e.message));return;}
     if(!starterPreview){
       const host=$('#sim-starter-preview');
       starterPreview=M().preview(host);
       const marks=document.createElement('div');marks.className='sim-wheel-view kiwi-labels';
       host.querySelector('.model-view').append(marks);
-      for(const m of [...C.modulesOf('kiwiSwerve'),...C.modulesOf('coaxSwerve').filter(m=>m.key.startsWith('front'))]){
+      for(const m of [...C.modulesOf('diffSwerve2'),...C.modulesOf('kiwiSwerve'),...C.modulesOf('coaxSwerve').filter(m=>m.key.startsWith('front'))]){
         const tag=document.createElement('span');tag.textContent=m.name;tag.dataset.module=m.key;marks.append(tag);
       }
       starterPreview.onFrame(()=>{
         if(marks.hidden||!starterPreview)return;
-        const b=marks.getBoundingClientRect();
+        const b=marks.getBoundingClientRect(),spec=starterCad(project);
         for(const tag of marks.children){
-          const four=demonStarter(project),at=(four?demonWheels:kiwiWheels)[tag.dataset.module];
+          const at=spec?.wheels[tag.dataset.module];
           tag.hidden=!at;if(!at)continue;
-          const q=starterPreview.screenAt([at.x,at.y,four?1.9:3.3]);
-          tag.style.left=(q.x-b.left)+'px';tag.style.top=(q.y-b.top)+'px';
+          const q=starterPreview.screenAt([at.x,at.y,spec.labelZ]);
+          // Keep the steering assembly visible. Follow the pod as the camera orbits.
+          const x=q.x-b.left,y=q.y-b.top,w=tag.offsetWidth/2+4,h=tag.offsetHeight/2+4;
+          const side=Math.abs(x-b.width/2)>12?Math.sign(x-b.width/2):0;
+          tag.style.left=Math.max(w,Math.min(b.width-w,x+side*(w+20)))+'px';
+          tag.style.top=Math.max(h,Math.min(b.height-h,y+(side?0:Math.sign(y-b.height/2)*(h+16))))+'px';
         }
       });
     }
-    $('#sim-starter-preview .kiwi-labels').hidden=!kiwi;
-    starterPreview.update(kiwi||starterShape(),chassisFootprint(),kiwi?kiwiView:swerveView);
+    $('#sim-starter-preview .kiwi-labels').hidden=!body;
+    starterPreview.update(body||starterShape(),chassisFootprint(),body?(cad.id==='coax'?compactView:podHomeView):swerveView);
   }
   function modelUi(){
     starterPanel();
@@ -4222,11 +4254,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       $('.sim-robot-cad').toggleAttribute('data-kit-missing',missing);
       $('#sim-model-drop p').textContent=missing?(kitLoading.has('strafer')?'Loading the Starter Mecanum model…':'The Starter Mecanum model isn’t available on this device yet, so the robot uses its measurements.'):'Drop a CAD file here.';
     }
-    $('#sim-model-box').hidden=!meta&&(!builtin||builtin==='kiwi'||builtin==='demon');$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin||!!previewStarter());
+    $('#sim-model-box').hidden=!meta&&(!builtin||Object.hasOwn(starterCads,builtin));$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin||!!previewStarter());
     $('#sim-model-credit').textContent=builtin?model.meta?.credit||'':meta?'Its moving parts, such as turrets, hoods, rollers and ramps, are found and checked in Setup → Mechanisms.':'Choose a bundled chassis or import your own.';
     // The Mechanisms page shows the same model with its parts marked.
     queueMicrotask(()=>{mechModel();runPaint();});
-    if(!meta&&(!builtin||builtin==='kiwi'||builtin==='demon')){modelPreview?.dispose();modelPreview=null;partsPanel();return;}
+    if(!meta&&(!builtin||Object.hasOwn(starterCads,builtin))){modelPreview?.dispose();modelPreview=null;partsPanel();return;}
     $('#sim-model-help').hidden=false;
     // A saved model that cannot be read (its file gone) says so where the model would be, and the side buttons wait for one.
     {if(model?.holder)placeModel.lost='';const lost=!model?.holder&&placeModel.lost||'',box=$('#sim-model-lost');if(box){box.hidden=!lost;box.textContent=lost?`${lost.replace(/\s*Import it again\.?$/,'')} Import it again with Import CAD… above. Until then, the robot uses the size typed beside it.`:'';}
@@ -4431,7 +4463,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Remove model asks first: one slip of the finger took a robot's CAD (and its fitted orientation) off the setup.
   // Escape or No keeps it; only Yes removes it.
   $('#sim-model-remove').onclick=()=>{const d=$('#sim-remove-confirm');if(!project.model||!d?.showModal){return;}$('#sim-remove-confirm-file').textContent=project.model.name||'';d.returnValue='no';d.showModal();$('#sim-remove-no').focus();};
-  $('#sim-remove-confirm')?.addEventListener('close',e=>{if(e.target.returnValue!=='yes'||!project.model)return;project.model=null;project.robot.appearance='plain';setStarterGeometry(project);model=null;save();robotPanel();modelUi();draw();view3d?.setModel(null);if(kiwiStarter(project)||demonStarter(project))void placeModel();});
+  $('#sim-remove-confirm')?.addEventListener('close',e=>{if(e.target.returnValue!=='yes'||!project.model)return;project.model=null;project.robot.appearance='plain';setStarterGeometry(project);model=null;save();robotPanel();modelUi();draw();view3d?.setModel(null);if(starterCad(project))void placeModel();});
 
   // ------------------------------------------------------------------ layouts and files
   function layoutPanel(){
@@ -7396,12 +7428,12 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // A private clone for calibration. Steering must never change the pose
   // used in Setup or Simulate. The two rigged starter files use module order.
   function podCamera(el,modules){
-    const four=demonStarter(project)&&model?.builtin==='demon';
-    if(!four&&!(kiwiStarter(project)&&model?.builtin==='kiwi'))return null;
+    const cad=starterCad(project);
+    if(!cad||model?.builtin!==cad.id)return null;
     if(!M()||!model?.holder)return null;
     const viewer=M().preview(el,{bare:true});
     if(!viewer.body){viewer.dispose();return null;}
-    viewer.update(model.holder,chassisFootprint(),kiwiView);
+    viewer.update(model.holder,chassisFootprint(),podHomeView);
     const nodes=[];
     viewer.body().traverse(o=>{const i=o.userData.deckSteer?.index;if(Number.isInteger(i))nodes[i]=o;});
     if(modules.some((m,i)=>!nodes[i])){viewer.dispose();return null;}
@@ -7412,7 +7444,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     viewer.onFrame(()=>{
       const b=el.getBoundingClientRect();
       modules.forEach((m,i)=>{
-        const at=(four?demonWheels:kiwiWheels)[m.key];
+        const at=cad.wheels[m.key];
         const p=viewer.screenAt([at.x,at.y,0]);
         labels[i].style.left=(p.x-b.left)+'px';labels[i].style.top=(p.y-b.top)+'px';
       });
@@ -7433,7 +7465,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const swerveSim=()=>!calConnection();
   swerveRun=window.DeckSwerveRun&&calRoot?window.DeckSwerveRun.create({box:$('#cal-swerve'),preview:$('[data-swerve-preview]'),dialog:$('#cal-swerve-config'),host:{
     podCamera,
-    cad:()=>((kiwiStarter(project)&&model?.builtin==='kiwi')||(demonStarter(project)&&model?.builtin==='demon'))?model.picture?.url:null,
+    cad:()=>model?.builtin&&model.builtin===starterCad(project)?.id?model.picture?.url:null,
     project:()=>swerveSim()?sampleProject():project,realProject:()=>project,sim:swerveSim,target:()=>swerveSim()?project.setupId:calTargetKey(),
     debug:()=>({servoNote:()=>liveDebug?.servoNote()||'',send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},running:()=>!!liveDebug?.running(),latest:()=>liveDebug?.latest()||{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''}),
     readout:()=>swerveSim()?(sampleRobot()?.readout||[]):configReadout(),
