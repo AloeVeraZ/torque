@@ -570,6 +570,29 @@
       for(const part of parts.filter(p=>p.element.style.display!=='none').sort((a,b)=>a.depth-b.depth))cube.append(part.element);
     },dispose(){disposed=true;finish(true);for(const remove of listeners)remove();}};
   }
+  // No CAD on a swerve: a frame and a low deck, and each module as a round housing that stands above the deck with its wheel
+  // under it and a bar on top along the way the wheel rolls. The modules turn as the simulator steers them (frame.modules,
+  // in moduleLayout's order); the ghost keeps them straight.
+  function swerveFrame(f,layout,ghost,color){
+    const THREE=three().THREE;
+    const group=new THREE.Group(),len=f.front+f.rear,mid=(f.front-f.rear)/2,list=[];
+    const paint=(token,blend=0)=>ghost?.fill||new THREE.MeshStandardMaterial({color:color(token).lerp(color('--surface'),blend),roughness:.62});
+    const rail=paint('--text',.28),motor=paint('--muted'),deck=paint('--surface'),rubber=paint('--text'),accent=paint('--accent');
+    const part=(parent,geometry,mat,x,y,z,turn)=>{const mesh=new THREE.Mesh(geometry,mat);mesh.position.set(x,y,z);if(turn)mesh.rotation.set(...turn);parent.add(mesh);
+      if(ghost){const edge=new THREE.LineSegments(new THREE.EdgesGeometry(geometry,35),ghost.edge);edge.position.copy(mesh.position);edge.rotation.copy(mesh.rotation);parent.add(edge);}return mesh;};
+    const r=Math.max(.8,Math.min(1.6,f.half*.18)),t=.7*r,span=f.half,up=[Math.PI/2,0,0];
+    // The deck sits low between the rails, so the housings stand out above it.
+    part(group,new THREE.BoxGeometry(len*.9,span*1.8,.16*r),deck,mid,0,r*1.9);
+    for(const side of [-1,1]){part(group,new THREE.BoxGeometry(len,t*.6,r*.7),rail,mid,side*(span-.3*t),r*2.1);part(group,new THREE.BoxGeometry(t*.6,span*2,r*.7),side===1?accent:rail,mid+side*(len/2-t*.3),0,r*2.1);}
+    for(const m of layout){const pod=new THREE.Group();pod.position.set(m.x,m.y,0);group.add(pod);
+      part(pod,new THREE.CylinderGeometry(r,r,t,18),rubber,0,0,r);part(pod,new THREE.CylinderGeometry(.42*r,.42*r,t*1.15,12),motor,0,0,r);
+      part(pod,new THREE.CylinderGeometry(1.3*r,1.3*r,1.6*r,24),motor,0,0,r*2.6,up);
+      part(pod,new THREE.BoxGeometry(2.2*r,.4*r,.2*r),accent,.25*r,0,r*3.5);
+      list.push(pod);}
+    // Two short bars form the forward chevron on the deck, visible from overhead.
+    for(const side of [-1,1])part(group,new THREE.BoxGeometry(.2*len,.38*r,.2*r),accent,mid+len*.12,side*.06*len,r*2.05,[0,0,-side*.7]);
+    group.userData.pods=list;return group;
+  }
   function preview(host,{onSide,bare,fixed=false}={}){
     const L=three(),T=L.THREE;
     host.innerHTML='<div class="model-view"><div class="model-canvas"></div><div class="view-cube" aria-label="Robot view cube"></div></div>';
@@ -885,5 +908,5 @@
     const api={onFrame,viewNow,turnTo,fromBelow,turned,camera:()=>camera.position.clone().sub(controls.target).toArray(),update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;alone=null;aloneKit=new Set();tints=[];lastTint=null;}const out=update(...a);if(same&&(hidden.size||alone))applyHidden();else if(chosen!==null)markChosen();if(flashing.get)flashMarks();refreshHover();return out;},explore,reveal,hide,isolate,aim,tint,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,flash,kitParts,partPoints,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){cancelAnimationFrame(turning);clearTimeout(flashing.timer);cancelAnimationFrame(flashing.raf);window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
     host.deckPreview=api;return api;
   }
-  return {partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,motionModule,replaceController,animate,rig,retune,pose,gameValues,linksOf,hitboxes};
+  return {swerveFrame,partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,motionModule,replaceController,animate,rig,retune,pose,gameValues,linksOf,hitboxes};
 });

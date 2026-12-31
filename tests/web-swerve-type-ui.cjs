@@ -66,8 +66,8 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
       }
       if(modules===4){
         await run();
-        const after=await rows();
-        for(const id of ['straight','pair','tune','wheels','together','speed','results'])assert.equal(after[id],'done',JSON.stringify({key,after}));
+        const after=await rows(),details=await page.locator('#cal-swerve [data-state=failed]').allTextContents();
+        for(const id of ['straight','pair','tune','wheels','together','speed','results'])assert.equal(after[id],'done',JSON.stringify({key,after,details}));
         if(type==='differential')assert.equal(after.directions,'done');
         for(const id of ['still','forward','left','turn'])assert.equal(after[id],'todo','stand checks must leave '+id+' alone');
         assert.ok(await page.isDisabled('#cal-swerve [data-swr=floor]'),'floor checks require a live robot');

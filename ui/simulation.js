@@ -166,6 +166,7 @@ public class MyAuto implements DeckAutonomous {
     for(const l of p.layouts)if(l.classAuto&&l.className){
       try{exporter.validName(l.className,'');}catch{l.className=pathClassName(l.className,l.id,p);}
     }
+    if(raw.starterSwerve===true)p.starterSwerve=true;
     p.setupId=typeof raw.setupId==='string'?raw.setupId:p.setupId;
     // Opening a file allocates a local setup slot. Keep the robot’s original ID for shared Hub measurements.
     p.tuningId=typeof raw.tuningId==='string'&&raw.tuningId?raw.tuningId.slice(0,128):p.setupId;
@@ -188,7 +189,7 @@ public class MyAuto implements DeckAutonomous {
     return {id:raw.id,name:String(raw.name||'Robot model').slice(0,120),units:['in','mm','cm','m'].includes(raw.units)?raw.units:'in',front,top:front[1]===top[1]?(front[1]==='z'?'+x':'+z'):top,source:raw.source==='step'?'step':'mesh',...(parts.length?{parts}:{}),...(raw.autoSize===true?{autoSize:true}:{}),...(raw.bodyChassis===true?{bodyChassis:true}:{}),...(typeof raw.drivetrain==='string'&&Object.hasOwn(C.drives,raw.drivetrain)?{drivetrain:raw.drivetrain}:{}),...(Array.isArray(raw.entered)?{entered:raw.entered.filter(k=>['mass','wheel','rpm'].includes(k))}:{})};
   }
   const browserStore=api.web&&!window.TorqueWorkspace;
-  const webBuild=api.web&&document.body.dataset.torqueBuild,starterSlot='preset:startermecanum';let demoKeyNow;
+  const webBuild=api.web&&document.body.dataset.torqueBuild,starterSlot='preset:startermecanum',swerveSlot='preset:starterswerve';let demoKeyNow;
   const savedProject=robotStore.getItem(KEY);
   const storedProject=browserStore?(savedProject??robotStore.getItem(OLD_KEY)):(savedProject||robotStore.getItem(OLD_KEY));
   // Each setup has one field, BIOBUZZ or an empty field; everything else is a setup of its own. A setup saved with more
@@ -273,7 +274,7 @@ public class MyAuto implements DeckAutonomous {
   function oneField(raw){if(!raw||typeof raw!=='object')return raw;
     // A built-in setup of a preset robot that no longer exists goes, and so does the Test setup; a project open on one
     // opens on its next setup (the Starter Mecanum demo when none is left).
-    const gone=s=>{if(chassisProblem(s?.data))return false;const id=String(s?.id||'');return id.startsWith('preset:')&&!Object.hasOwn(window.DeckMechanisms.PRESETS,id.slice(7))||testSetup(s?.name,s?.data);};
+    const gone=s=>{if(chassisProblem(s?.data))return false;const id=String(s?.id||'');return id!==swerveSlot&&id.startsWith('preset:')&&!Object.hasOwn(window.DeckMechanisms.PRESETS,id.slice(7))||testSetup(s?.name,s?.data);};
     const activeGone=gone({id:raw.setupId,name:raw.setupName,data:raw});
     if(Array.isArray(raw.setups)&&raw.setups.some(gone)||activeGone){const setups=(Array.isArray(raw.setups)?raw.setups:[]).filter(s=>s?.id===raw.setupId?!activeGone:!gone(s));raw={...raw,setups};
       if(activeGone){const next=setups[0];if(!next)return starterDemo()||{...defaults(),setupId:newId()};raw={...raw,...next.data,setups,setupId:next.id,setupName:next.name};}}
@@ -424,6 +425,11 @@ public class MyAuto implements DeckAutonomous {
         <div class="sim-robot-cad"><div class="sim-cad-head"><div class="button-row"><button id="sim-model-open" class="secondary" type="button">Import CAD…</button><button id="sim-model-remove" class="secondary" type="button" hidden>Remove model</button></div></div>
         <div id="sim-model-drop" class="sim-drop"><p>Drop a CAD file here.</p><p id="sim-model-import-status" class="sim-import-status" role="status"></p></div>
         <div hidden><label for="sim-appearance">Robot model</label><select id="sim-appearance">${options({strafer:'goBILDA Strafer · mecanum',plain:'Simple footprint',custom:'Your imported model'},project.robot.appearance)}</select><p id="sim-model-credit" class="hint"></p></div>
+        <div id="sim-starter-swerve" hidden>
+          <div class="button-row"><label for="sim-starter-pods">Swerve pods</label><select id="sim-starter-pods"><option>4</option><option>3</option><option>2</option></select></div>
+          <div id="sim-starter-preview" class="sim-model-preview"></div>
+          <p class="hint" id="sim-starter-description"></p>
+        </div>
         <div id="sim-model-box" hidden><div id="sim-model-preview" class="sim-model-preview"></div><p id="sim-model-lost" class="sim-model-lost" role="status" hidden></p>
           <p id="sim-model-help" class="hint" role="status"></p>
           <div class="sim-side-assignments">${['front','back','left','right','top','bottom'].map(side=>`<button id="sim-model-${side}" data-assign-side="${side}" class="secondary" type="button" disabled>It’s the ${side}</button>`).join('')}</div>
@@ -2457,7 +2463,7 @@ public class MyAuto implements DeckAutonomous {
   // its motor ports, I2C buses and whether it has a Pinpoint.
   // Demos keep their original mechanisms. The catalog preview stays available alongside + Add to Chassis.
   function demoMechanisms(demo){
-    if(!demo||project.controller==='motionmodule')return;const id=project.robotPreset,T=window.DeckMechanismTypes?.TYPES||{},k=project.kinematics||{},own=new Set((window.DeckPresetRobots?.kinematics?.(id)?.joints||[]).map(j=>j.id));
+    if(!demo||!project.robotPreset||project.controller==='motionmodule')return;const id=project.robotPreset,T=window.DeckMechanismTypes?.TYPES||{},k=project.kinematics||{},own=new Set((window.DeckPresetRobots?.kinematics?.(id)?.joints||[]).map(j=>j.id));
     const added=j=>!own.has(j.id)&&!!T[j.kind]&&T[j.kind].signal!=='wheel'&&(!j.drive||j.drive.signal==='action'),gone=new Set((k.joints||[]).filter(added).map(j=>j.id));
     // A kit with no mechanisms keeps a switched-off set (MECH.presetMechanisms, which still lists a default intake and shooter):
     // only a set switched on is extra. Counting the switched-off one replaced it with itself on every render, and each
@@ -2612,7 +2618,7 @@ public class MyAuto implements DeckAutonomous {
   }
   const chassisFor=drive=>{const id=drive==='mecanum'?'strafer':'plain';return builtins.has(id)?id:'plain';};
   function switchDrive(key){project.robot=C.robot({...project.robot,drivetrain:key,wiring:window.DeckWiring.driveWiring(project,key)},project.controller);}
-  $('#sim-drivetrain').onchange=e=>{if(project.robotPreset||!C.driveOffered(e.target.value)||e.target.value===project.robot.drivetrain){e.target.value=project.robot.drivetrain;return;}switchDrive(e.target.value);if(!project.model)project.robot.appearance=chassisFor(e.target.value);settle();robotPanel();mechanismsPanel();void placeModel();drivePicker();};
+  $('#sim-drivetrain').onchange=e=>{if(project.robotPreset||project.setupId===swerveSlot&&C.familyOf(e.target.value).family!=='swerve'||!C.driveOffered(e.target.value)||e.target.value===project.robot.drivetrain){e.target.value=project.robot.drivetrain;return;}switchDrive(e.target.value);if(!project.model)project.robot.appearance=chassisFor(e.target.value);settle();robotPanel();mechanismsPanel();void placeModel();drivePicker();};
   // ---- the chassis picker ----
   // Drivetrain: Mecanum or Swerve. A swerve's Modules (2, 3, 4) and Type (coaxial: a drive motor and a steering servo each;
   // differential: two motors each), and whether each module has an absolute encoder on its output shaft (the wiring says,
@@ -2633,7 +2639,7 @@ public class MyAuto implements DeckAutonomous {
     if(f){enc.checked=f.outputEncoder;enc.indeterminate=have>0&&!f.outputEncoder;
       const list=window.DeckWiring.OUTPUT_ENCODERS.filter(id=>f.family==='swerve'||id!=='axon-feedback'),now=f.modules.find(m=>m.encoder)?.encoder.model||window.DeckWiring.outputEncoderDefault(f.family);
       setHtml(encModel,list.map(id=>`<option value="${id}">${escText(encoderNames()[id])}</option>`).join(''));encModel.value=list.includes(now)?now:list[0];$('#sim-drive-enc-model-box').hidden=!have;}
-    for(const el of [famSel,cnt,type,enc,encModel]){el.disabled=fixed;el.title=why;}}
+    for(const el of [famSel,cnt,type,enc,encModel]){el.disabled=fixed||project.setupId===swerveSlot&&el!==cnt;el.title=fixed?why:el.disabled?'Clone the starter to change its hardware.':'';}}
   const familyKey=(family,patch={})=>C.keyOf(family,{...C.familyOf(project.robot.drivetrain),steering:'servo',...patch});
   const setDrive=key=>{if(!C.driveOffered(key))return;const sel=$('#sim-drivetrain');sel.value=key;sel.dispatchEvent(new Event('change'));};
   // What the chassis needs, said once under the pickers, and at most one hint for the choice that matters.
@@ -3957,6 +3963,16 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   }
   // Each preset robot is a saved setup of its own ("Starter Mecanum"), built in: it cannot be deleted or renamed, and
   // opens on its demo route, optimized, ready to run. Clone one to change it freely.
+  function swerveStarter(pods=4){
+    const d=defaults(),W=window.DeckWiring,key=C.keyOf('swerve',{modules:pods,steering:'servo'});
+    d.robot=C.robot({...d.robot,appearance:'plain',intakeIn:0,wiring:W.setHub(d.robot.wiring,'expansion',false)},'ftc');
+    d.robot=C.robot({...d.robot,drivetrain:key,wiring:W.driveWiring(d,key)},'ftc');
+    d.starterSwerve=true;
+    const demo=cleanLayout({name:'Swerve drive test',field:'empty',start:{x:48,y:48,heading:90},
+      pins:[[48,84,90],[84,84,90],[84,48,0],[48,48,90]].map(([x,y,heading])=>({x,y,path:{rotate:'constant',heading}}))});
+    d.layouts=[demo];d.active=demo.id;
+    return d;
+  }
   function ensurePresetSetups(){const P=PR();if(!P)return;let added=false;const stops=pins=>JSON.stringify((pins||[]).map(q=>[q.x,q.y,q.action||'',q.wait||0]));
     // A demo's other routes (the kit's IMU turn test) are added beside its demo route, where they are missing, and are never opened by themselves.
     const others=id=>{const have=project.setups.find(s=>s.id==='preset:'+id);if(!have||!P.has(id)||!P.more)return;const d=project.setupId===have.id?project:have.data;if(!d||!Array.isArray(d.layouts))return;
@@ -3974,6 +3990,16 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(webBuild&&'preset:'+id===starterSlot){project.setups.push(starterDemo().setups[0]);added=true;continue;}
       const d=defaults(),demo=cleanLayout({...P.layout(id),id:presetLayoutId(id)});Object.assign(d,P.apply(id,d,C));d.tuning={...d.tuning,maxPathSpeed:1,powerSet:true};d.model=null;d.layouts=[demo];d.active=demo.id;d.setupDone=true;d.setupName=`${MECH.PRESETS[id].name} demo`;
       const {setups,...data}=JSON.parse(JSON.stringify(d));project.setups.push({id:'preset:'+id,name:`${MECH.PRESETS[id].name} demo`,data});added=true;others(id);}
+    // Keep the default and any existing student robot selected. Never take a
+    // folder name that already belongs to a student.
+    const name='Starter Swerve demo';
+    if(project.setups.length<20&&!project.setups.some(x=>x.id===swerveSlot||x.name.toLowerCase()===name.toLowerCase())){
+      const {setups,...data}=swerveStarter();
+      data.setupDone=true;data.setupName=name;data.setupId=swerveSlot;
+      data.active=data.layouts[0].id='preset-starterswerve';
+      project.setups.splice(project.setups.findIndex(x=>x.id===starterSlot)+1,0,{id:swerveSlot,name,data});
+      added=true;
+    }
     if(added){save();setupPanel();presetPanel();}}
   // The kit chassis's CAD as this robot has it (DeckRobotModel.kitLook): which wheel set it wears, and how far its Control
   // Hub, Pinpoint and pods are from where the CAD has them (DeckMechanisms.KIT). A robot without odometry shows none.
@@ -4105,14 +4131,43 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function cadDraws(key,p){const h=model?.holder;if(!h)return false;
     if(model.builtin==='strafer'&&!project.model){const part=key==='imu'&&p.kind==='controlHub'||key==='control'?'hub':key==='pinpoint'?'pinpoint':null;if(!part)return false;let has=false;h.traverse(o=>{if(o.isMesh&&o.userData.deckPart?.key===part)has=true;});return has;}
     return !!project.model&&p.from==='cad'&&!!p.part;}
+  // Use the same module centres as the driving simulation until actual CAD is loaded.
+  const swerveView={direction:[-1,-.45,1.35],distance:1.04};
+  let starterPreview=null,starterFrame=null,starterKey='',starterLoading=null;
+  const previewStarter=()=>project.starterSwerve&&!project.model&&C.familyOf(project.robot.drivetrain).family==='swerve';
+  function starterShape(){
+    const modules=C.moduleLayout(project.robot),f=chassisFootprint();
+    const host=$('#sim-starter-preview'),css=getComputedStyle(host);
+    const color=token=>new window.DeckThree.THREE.Color(css.getPropertyValue(token).trim()||'#888');
+    const key=JSON.stringify([modules,f,css.getPropertyValue('--surface'),css.getPropertyValue('--accent')]);
+    if(starterKey!==key){
+      starterFrame?.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+      starterKey=key;starterFrame=M().swerveFrame(f,modules,null,color);
+      delete starterFrame.userData.pods;
+      starterFrame.userData.size={length:f.front+f.rear,width:f.half*2,height:6};
+    }
+    return starterFrame;
+  }
+  function starterPanel(){
+    const show=previewStarter();$('#sim-starter-swerve').hidden=!show;
+    if(!show){starterPreview?.dispose();starterPreview=null;return;}
+    const pods=C.moduleCount(project.robot.drivetrain);
+    $('#sim-starter-pods').value=String(pods);
+    $('#sim-starter-description').textContent='Layout preview · '+({4:'Four corners',3:'One front and two rear pods',2:'Left and right pods'})[pods];
+    if(!M()){starterLoading??=three().then(starterPanel).catch(e=>status('#sim-starter-description',e.message));return;}
+    starterPreview??=M().preview($('#sim-starter-preview'));
+    starterPreview.update(starterShape(),chassisFootprint(),swerveView);
+  }
+  $('#sim-starter-pods').onchange=e=>setDrive(familyKey('swerve',{modules:+e.target.value}));
   function modelUi(){
+    starterPanel();
     const meta=oldStarter()?null:project.model,builtin=model?.builtin;
     if(api.web){
       const missing=!builtin&&!meta&&(oldStarter()||project.robot.appearance==='strafer');
       $('.sim-robot-cad').toggleAttribute('data-kit-missing',missing);
       $('#sim-model-drop p').textContent=missing?(kitLoading.has('strafer')?'Loading the Starter Mecanum model…':'The Starter Mecanum model isn’t available on this device yet, so the robot uses its measurements.'):'Drop a CAD file here.';
     }
-    $('#sim-model-box').hidden=!meta&&!builtin;$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin);
+    $('#sim-model-box').hidden=!meta&&!builtin;$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin||!!previewStarter());
     $('#sim-model-credit').textContent=builtin?model.meta?.credit||'':meta?'Its moving parts, such as turrets, hoods, rollers and ramps, are found and checked in Setup → Mechanisms.':'Choose a bundled chassis or import your own.';
     // The Mechanisms page shows the same model with its parts marked.
     queueMicrotask(()=>{mechModel();runPaint();});
@@ -4563,8 +4618,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     try{await window.TorqueWorkspace?.refreshNames();return true;}
     catch{setupNotice('Torque could not check your robot folder. Reconnect the drive and try again.');return false;}
   }
-  function askSetupName(title,action,initial,id){
-    return api.askSetupName({title,action,initial,validate:name=>setupNameProblem(name,id)});
+  function askSetupName(title,action,initial,id,starter){
+    return api.askSetupName({title,action,initial,starter,validate:name=>setupNameProblem(name,id)});
   }
   function freeSetupName(source){
     if(source){
@@ -4602,17 +4657,19 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!keepVirtualDraft())return false;
     if(project.setups.length>=20){setupNotice('You can have up to 20 robots.');return false;}
     if(window.TorqueWorkspace&&!await refreshSetupNames())return false;
-    const name=window.TorqueWorkspace?await askSetupName('New robot','Create robot',freeSetupName()):freeSetupName();
+    const starter={pods:0};
+    const name=api.web?await askSetupName('New robot','Create robot',freeSetupName(),null,starter):freeSetupName();
     if(!name)return false;
     clearRun();keepPlace();save();
-    const next=defaults();next.setupName=name;next.needsCad=true;
+    const next=starter.pods?swerveStarter(starter.pods):defaults();next.setupName=name;next.needsCad=!starter.pods;
+    if(starter.pods)next.setupStep='robot';
     next.robot=C.robot({...next.robot,appearance:'plain',wiring:window.DeckWiring.setHub(next.robot.wiring,'expansion',false)},next.controller);
     // sanitize now, as loading does: otherwise a second tab fills in the defaults and this one stops saving.
     next.setups=project.setups;project=sanitize(next);save();setupPanel();model=null;modelPreview?.dispose();modelPreview=null;modelUi();openSetupAt();
     await switchLayout(project.active);refreshAll();hubIntoRobot();return true;
   }
   // A temporary session on the website offers a robot folder once its new robot is named (web/startup.js).
-  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace){await renameSetup('Name the new robot','Save name');if(window.TorqueTemporary)void window.TorqueSavePrompt?.({once:true});}}
+  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace){if(!api.web)await renameSetup('Name the new robot','Save name');if(window.TorqueTemporary)void window.TorqueSavePrompt?.({once:true});}}
   $('#sim-setup-new').onclick=addSetup;
   async function renameSetup(title='Rename robot',button='Rename'){
     if(api.web){
@@ -5636,7 +5693,7 @@ r.sensorPlace=sp;
     }
     // A robot with no CAD still shows its odometry seen from below while a pod's item is open: the outline, the axes, the
     // centre of rotation and a mark for each pod (podOverlay).
-    if(!model?.holder){mechPreview.pick(null);mechPreview.update(null,chassisFootprint());podViewSync();noCadSync();return;}
+    if(!model?.holder){mechPreview.pick(null);mechPreview.update(previewStarter()&&!podItem()?starterShape():null,chassisFootprint());podViewSync();noCadSync();return;}
     noCadSync();
     // The model is fitted to the chassis (not the intakes), so parts are placed from the chassis edges.
     const f=chassisFootprint(),m=game&&project.mechanisms.enabled?project.mechanisms:{intakes:[],shooters:[]},r=project.robot,cx=(f.front-f.rear)/2,hl=r.length/2,hw=r.width/2,h=(model.holder.userData.size?.height||12)*.7;

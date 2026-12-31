@@ -527,6 +527,10 @@
 /* Custom robot: Import CAD sits on the model's own heading. */
 .sim-cad-head{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:0 0 10px}
 .sim-cad-head .button-row{margin:0;flex-wrap:wrap}
+#sim-starter-swerve .button-row{display:flex;align-items:center;gap:12px;margin-block:10px}
+#sim-starter-swerve .button-row label{margin:0;align-self:center}
+.sim-robot-cad:has(#sim-starter-swerve:not([hidden])) #sim-model-drop:not(.busy):has(.sim-import-status:empty){display:none}
+#sim-starter-pods{width:96px;margin:0}
 .sim-drop.compact:has(.sim-import-status:empty){display:none}
 /* The garage: the robot's parts as tiles, the model, and the one part chosen. */
 [data-garage-off]{display:none!important}.sim-mech-part[data-garage-second]>:not(.sim-mech-head):not(.sim-mech-sub):not(.sim-box-fields){display:none!important}

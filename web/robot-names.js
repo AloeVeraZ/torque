@@ -29,7 +29,7 @@ export function nameProblem(name, saved = false) {
 
 // No new project or directory is created while someone is still typing.
 // Check again on submit in case another team member added a folder.
-export function askSetupName({title, action, initial, validate}) {
+export function askSetupName({title, action, initial, validate, starter}) {
   return new Promise(resolve => {
     const dialog = document.createElement('dialog');
     dialog.className = 'web-utility';
@@ -38,12 +38,23 @@ export function askSetupName({title, action, initial, validate}) {
       <form>
         <label for="web-setup-name">Setup name</label>
         <input id="web-setup-name" maxlength="40" aria-describedby="web-setup-name-error" autocomplete="off" autofocus>
+        ${starter ? `<label for="web-chassis">Starter chassis</label>
+        <select id="web-chassis"><option value="mecanum">Starter Mecanum</option><option value="swerve">Starter Swerve</option></select>
+        <div hidden><label for="web-pods">Swerve pods</label>
+        <select id="web-pods"><option>4</option><option>3</option><option>2</option></select></div>` : ''}
         <p class="notice bad" role="alert" id="web-setup-name-error" hidden></p>
         <div class="button-row">
           <button type="button" class="secondary">Cancel</button>
           <button type="submit" class="primary"></button>
         </div>
       </form>`;
+    if (starter) {
+      const chassis = dialog.querySelector('#web-chassis'), pods = dialog.querySelector('#web-pods');
+      chassis.onchange = pods.onchange = () => {
+        pods.parentElement.hidden = chassis.value !== 'swerve';
+        starter.pods = pods.parentElement.hidden ? 0 : Number(pods.value);
+      };
+    }
     const input = dialog.querySelector('input');
     const error = dialog.querySelector('[role=alert]');
     const submit = dialog.querySelector('button.primary');

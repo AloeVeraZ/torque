@@ -91,28 +91,7 @@ window.DeckSim3D={create(host,options){
   }
   // A swerve's modules where Setup puts them ([{key, x, y}], inches forward and left of the chassis centre), or null for any other drivetrain.
   function swerveLayout(){const C=window.DeckSimConfig,r=info?.robot;if(!C||!r||C.drives?.[r.drivetrain]?.engine!=='swerve')return null;try{return C.moduleLayout(r);}catch{return null;}}
-  // No CAD on a swerve: a frame and a low deck, and each module as a round housing that stands above the deck with its wheel
-  // under it and a bar on top along the way the wheel rolls. The modules turn as the simulator steers them (frame.modules,
-  // in moduleLayout's order); the ghost keeps them straight.
-  function swerveFrame(f,layout,ghost){
-    const group=new THREE.Group(),len=f.front+f.rear,mid=(f.front-f.rear)/2,list=[];
-    const paint=(token,blend=0)=>ghost?.fill||new THREE.MeshStandardMaterial({color:color(token).lerp(color('--surface'),blend),roughness:.62});
-    const rail=paint('--text',.28),motor=paint('--muted'),deck=paint('--surface'),rubber=paint('--text'),accent=paint('--accent');
-    const part=(parent,geometry,mat,x,y,z,turn)=>{const mesh=new THREE.Mesh(geometry,mat);mesh.position.set(x,y,z);if(turn)mesh.rotation.set(...turn);parent.add(mesh);
-      if(ghost){const edge=new THREE.LineSegments(new THREE.EdgesGeometry(geometry,35),ghost.edge);edge.position.copy(mesh.position);edge.rotation.copy(mesh.rotation);parent.add(edge);}return mesh;};
-    const r=Math.max(.8,Math.min(1.6,f.half*.18)),t=.7*r,span=f.half,up=[Math.PI/2,0,0];
-    // The deck sits low between the rails, so the housings stand out above it.
-    part(group,new THREE.BoxGeometry(len*.9,span*1.8,.16*r),deck,mid,0,r*1.9);
-    for(const side of [-1,1]){part(group,new THREE.BoxGeometry(len,t*.6,r*.7),rail,mid,side*(span-.3*t),r*2.1);part(group,new THREE.BoxGeometry(t*.6,span*2,r*.7),side===1?accent:rail,mid+side*(len/2-t*.3),0,r*2.1);}
-    for(const m of layout){const pod=new THREE.Group();pod.position.set(m.x,m.y,0);group.add(pod);
-      part(pod,new THREE.CylinderGeometry(r,r,t,18),rubber,0,0,r);part(pod,new THREE.CylinderGeometry(.42*r,.42*r,t*1.15,12),motor,0,0,r);
-      part(pod,new THREE.CylinderGeometry(1.3*r,1.3*r,1.6*r,24),motor,0,0,r*2.6,up);
-      part(pod,new THREE.BoxGeometry(2.2*r,.4*r,.2*r),accent,.25*r,0,r*3.5);
-      list.push(pod);}
-    // Two short bars form the forward chevron on the deck, visible from overhead.
-    for(const side of [-1,1])part(group,new THREE.BoxGeometry(.2*len,.38*r,.2*r),accent,mid+len*.12,side*.06*len,r*2.05,[0,0,-side*.7]);
-    group.userData.pods=list;return group;
-  }
+  function swerveFrame(f,layout,ghost){return window.DeckRobotModel.swerveFrame(f,layout,ghost,color);}
   // No CAD. Draw a mecanum chassis and its heading within the same collision footprint
   // as the planner. The ghost and the running robot share the same geometry.
   function mecanumFrame(f,ghost){

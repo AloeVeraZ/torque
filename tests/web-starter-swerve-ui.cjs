@@ -1,0 +1,57 @@
+'use strict';
+// A disposable, disconnected web workspace. Never talk to a physical Hub.
+const {env}=require('./no-robot.cjs'),{isolate}=require('./fixtures/web-browser.cjs'),{serve}=require('../tools/web.cjs');
+const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
+const assert=require('node:assert/strict'),path=require('node:path'),C=require('../ui/sim-config.js');
+(async()=>{
+  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
+  await new Promise(resolve=>server.once('listening',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/torque/';
+  const browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader']});
+  try{
+    const ctx=await browser.newContext({viewport:{width:1366,height:800}});await isolate(ctx,url);
+    const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(8000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack?.slice(0,450));});
+    const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
+    await page.goto(url);await page.click('#web-browser-store');await page.click('#robot-setup-tab');
+    await page.locator('#sim-setup strong').filter({hasText:'Starter Mecanum demo'}).waitFor();
+    await page.click('#sim-setup');await page.click('[data-setup-id="preset:starterswerve"]');
+    await page.click('#sim-setup-step-robot');
+    const check=async n=>{
+      await page.waitForFunction(n=>document.querySelector('#sim-starter-pods').value===String(n)&&document.querySelector('#sim-starter-preview canvas'),n);
+      const p=await project();
+      assert.equal(p.robot.drivetrain,C.keyOf('swerve',{modules:n,steering:'servo'}));
+      assert.equal(C.moduleLayout(p.robot).length,n);
+      const pods=require('../ui/sim-wiring.js').swerveFeedback(p).modules;
+      assert.equal(pods.length,n);assert.ok(pods.every(m=>m.encoder&&m.steer.kind==='crservo'));
+      assert.equal(p.layouts[0].pins.length,4);
+    };
+    for(const n of [4,3,2]){
+      if(n!==4)await page.selectOption('#sim-starter-pods',String(n));
+      await check(n);
+      if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'starter-'+n+'.png')});
+      await page.click('#calibrate-tab');
+      await page.locator('#cal-swerve [data-swr-layout]').filter({hasText:n+'-pod coaxial'}).waitFor();
+      assert.ok(await page.isDisabled('#cal-swerve [data-swr=all]'));
+      assert.deepEqual(await page.locator('#cal-swerve [data-phase]').evaluateAll(rows=>rows.map(r=>r.dataset.phase)),
+        ['straight','pair','order','wheels','tune','together','speed','still','forward','left','turn','results']);
+      assert.equal(await page.locator('[data-swerve-preview] .swr-mod').count(),n);
+      if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'checks-'+n+'.png')});
+      await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');
+    }
+    await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');
+    assert.equal(await page.inputValue('#sim-drive-count'),'2');
+    await page.selectOption('#sim-drive-count','4');
+    await page.click('#simulate-tab');await page.click('#sim-tab-plan');
+    await page.click('[data-view="3d"]:visible');
+    await page.waitForSelector('#sim-3d[data-robot="swerve 4"] canvas');
+    await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await check(4);
+    await page.selectOption('#sim-starter-pods','2');await check(2);
+    await page.reload();await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await check(2);
+    await page.click('#sim-setup-new');assert.equal(await page.inputValue('#web-chassis'),'mecanum');
+    await page.selectOption('#web-chassis','swerve');assert.equal(await page.inputValue('#web-pods'),'4');
+    await page.selectOption('#web-pods','3');
+    await page.click('dialog[open] button[type=submit]');await check(3);
+    assert.ok(!(await project()).setupId.startsWith('preset:'));
+    assert.deepEqual(errors,[]);console.log('PASS: starter defaults, preview, wiring, Calibrate, persistence and New robot.');
+  }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
