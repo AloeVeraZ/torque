@@ -82,7 +82,7 @@ public final class DeckFollower {
         public double positionP=.09, positionD=.01, headingP=2, headingD=.12;
         // A turn on the spot: the most power, the least that still turns the robot, how far out (radians) it starts to slow, how hard its own
         // turning speed brakes it (power for each radian a second), and how close (radians) counts as there. Calibrate measures these on the robot.
-        public double turnApproach=0; public double turnTop=.25, turnLeast=.07, turnSlow=Math.toRadians(60), turnBrake=.115, turnDone=Math.toRadians(1);
+        public double turnApproach=0,minRolling=0,leftLead=0,rightLead=0; public double turnTop=.25, turnLeast=.07, turnSlow=Math.toRadians(60), turnBrake=.115, turnDone=Math.toRadians(1);
         // How old the heading is by the time the power reaches the wheels, in seconds: a Control Hub IMU read goes over I2C and is slow.
         public double turnLag=.02;
         public boolean tank;
@@ -112,7 +112,7 @@ public final class DeckFollower {
     }
     public enum Mode { IDLE, FOLLOWING, HOLDING }
     // Holding a heading: whether it is there (inside turnDone and still), and the least power built up from rest, and which way.
-    private boolean holdThere;private double holdPush,holdWay,holdTolerance,pulseEnd,pulseReady,holdPower;
+    private boolean holdThere;private double holdPush,holdWay,holdTolerance,holdPeak,holdPower,progressHeading,progressTime; private boolean pivotReleased;
     /** Continuous modifiers may change at a tangent boundary without a needless full stop. */
     public static boolean continuous(Path a,Path b) {
         Pose end=a.endPose();Point start=b.get(0),before=a.get(.99),after=b.get(.01);
@@ -169,7 +169,7 @@ public final class DeckFollower {
         for(int i=n-2;i>=0;i--)limits[i]=Math.min(limits[i],Math.sqrt(limits[i+1]*limits[i+1]+.7*config.acceleration*(samples.get(i+1).s-samples.get(i).s)));
         target=path.endPose();total=arc;progress=reference=settled=0;speed=velocity().linSpeed();nearest=0;lastTime=-1;mode=Mode.FOLLOWING;
     }
-    public void hold(Pose p) { target=p;mode=Mode.HOLDING;speed=0;settled=0;holdThere=false;holdPush=0;holdWay=0;holdTolerance=pulseEnd=pulseReady=holdPower=0; }
+    public void hold(Pose p) { target=p;mode=Mode.HOLDING;speed=0;settled=0;holdThere=false;holdPush=0;holdWay=0;holdTolerance=holdPeak=holdPower=0;pivotReleased=false;progressTime=-1; }
     public void stop() { mode=Mode.IDLE;speed=0;drive.stop(); }
     private Pose sample(double s) {
         int lo=0,hi=samples.size()-1;while(lo<hi){int m=(lo+hi)/2;if(samples.get(m).s<s)lo=m+1;else hi=m;}
@@ -196,7 +196,7 @@ public final class DeckFollower {
             reference=Math.min(total,Math.min(reference+speed*dt,progress+Math.max(2,speed*.12)));
             aim=sample(reference);Pose ahead=sample(Math.min(total,reference+.25));double dx=ahead.x-aim.x,dy=ahead.y-aim.y,len=Math.hypot(dx,dy);
             if(len>1e-8&&reference<total){vx=dx/len*speed;vy=dy/len*speed;omega=angle(ahead.heading-aim.heading)/len*speed;}
-            if(total-progress<.6&&p.distance(target)<.8){settled+=dt;if(settled>.1){mode=Mode.HOLDING;aim=target;vx=vy=omega=0;holdThere=false;holdPush=0;holdWay=0;holdTolerance=pulseEnd=pulseReady=holdPower=0;}}else settled=0;
+            if(total-progress<.6&&p.distance(target)<.8){settled+=dt;if(settled>.1){mode=Mode.HOLDING;aim=target;vx=vy=omega=0;holdThere=false;holdPush=0;holdWay=0;holdTolerance=holdPeak=holdPower=0;pivotReleased=false;progressTime=-1;}}else settled=0;
         }
         double ex=aim.x-p.x,ey=aim.y-p.y,c=Math.cos(p.heading),s=Math.sin(p.heading);
         // Position error becomes a correction speed: proportional near the path, square-root beyond
@@ -222,27 +222,29 @@ public final class DeckFollower {
         // The least power is only given from rest, built up from half of it, and eased off quickly once it turns, so it does not shove the robot past its angle.
         if(mode==Mode.HOLDING){double ahead=angle(desiredHeading-(p.heading+v.heading*config.turnLag)),left=Math.abs(ahead),off=Math.abs(headingError);boolean slow=Math.abs(v.heading)<Math.toRadians(10);
             if(holdTolerance==0)holdTolerance=config.turnApproach>0?Math.max(Math.toRadians(.1),Math.min(Math.toRadians(.45),off*.005)):config.turnDone;
+            if(config.turnApproach>0){
+                if(progressTime<0||Math.abs(angle(p.heading-progressHeading))>=Math.toRadians(.18)){
+                    progressHeading=p.heading;progressTime=now;
+                }else if(now-progressTime>.32&&holdPower>0)pivotReleased=true;
+                if(holdWay==0)holdWay=Math.signum(headingError);
+                double remaining=headingError*holdWay,rate=Math.max(0,v.heading*holdWay);
+                double coast=Math.min(Math.toRadians(2),Math.max(holdTolerance*.45,rate*(config.turnLag+.072)));
+                double lead=Math.toRadians(holdWay>0?config.leftLead:config.rightLead);
+                if(remaining<=Math.max(0,coast+lead))pivotReleased=true;
+                double x=Math.max(0,remaining-rate*config.turnLag)/(config.turnSlow+Math.toRadians(30*(config.turnTop-.25)));
+                double cap=config.turnApproach+(config.turnTop-config.turnApproach)*(.5-.5*Math.cos(Math.PI*clamp(x-1,0,1)));
+                double floor=Math.min(config.turnApproach,config.minRolling>0?config.minRolling:clamp(config.turnLeast,.025,.072));
+                double demand=floor+(cap-floor)*(.5-.5*Math.cos(Math.PI*Math.min(1,x)));
+                double limit=Math.max(floor,demand-rate*config.turnBrake*Math.max(0,1-x/2));
+                holdPower=pivotReleased?0:Math.min(limit,holdPower+(holdPower<holdPeak?0:dt/.25));
+                holdPeak=Math.max(holdPeak,holdPower);
+                turn=holdWay*holdPower;
+            }else{
             if(holdThere){if(off>2*holdTolerance)holdThere=false;}else if(off<=holdTolerance&&slow)holdThere=true;
             if(holdThere||left<=holdTolerance*.5){turn=0;holdPush=0;}
             else{if(Math.signum(ahead)!=holdWay){holdWay=Math.signum(ahead);holdPush=0;}holdPush=slow?Math.min(3*config.turnLeast,Math.max(holdPush,.5*config.turnLeast)+dt*2*config.turnLeast):Math.max(.5*config.turnLeast,Math.min(holdPush,config.turnLeast)-dt*3*config.turnLeast);
                 double x=left/Math.max(1e-6,config.turnSlow),cap=config.turnTop,mag=cap*Math.min(1,x);
-                if(config.turnApproach>0){
-                    cap=config.turnApproach+(config.turnTop-config.turnApproach)*(.5-.5*Math.cos(Math.PI*clamp(x-1,0,1)));
-                    mag=cap*(.5-.5*Math.cos(Math.PI*Math.min(1,x)));
-                }
                 turn=clamp(Math.copySign(Math.max(holdPush,mag),ahead)-config.turnBrake*v.heading,-cap,cap);}
-            if(config.turnApproach>0){
-                if(off<Math.toRadians(4)){
-                    if(off<=holdTolerance||Math.abs(v.heading)>Math.toRadians(2))pulseEnd=0;
-                    else if(now>=pulseReady){
-                        pulseEnd=now+Math.min(.095,.012+.029*Math.toDegrees(off));
-                        pulseReady=pulseEnd+.12;
-                    }
-                    turn=now<pulseEnd?Math.copySign(Math.min(config.turnApproach,config.turnLeast),headingError):0;
-                }else if(Math.abs(turn)>=Math.abs(holdPower)&&turn*holdPower>=0){
-                    turn=holdPower+clamp(turn-holdPower,-dt/.25,dt/.25);
-                }
-                holdPower=turn;
             }
         }
         // Overcome the motor deadband at a nearly stationary heading error. Without this,

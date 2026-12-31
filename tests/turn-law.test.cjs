@@ -1219,7 +1219,7 @@ public class Station {
 
 test('pivot curve blends full travel into the approach limit and stops at zero',()=>{
   const k={top:1,approach:.6,least:.03,slowFrom:20,brake:0,lag:0,done:.1};
-  for(const [left,expected] of [[90,1],[40,1],[30,.8],[20,.6],[10,.3],[0,0]]){
+  for(const [left,expected] of [[90,1],[85,1],[63.75,.8],[42.5,.6],[21.25,.315],[0,0]]){
     const s=T.turnState();
     T.turnStep(s,left,0,0,k);
     assert.ok(Math.abs(T.turnStep(s,left,0,.5,k)-expected)<1e-6);
@@ -1244,4 +1244,14 @@ test('pivot speed check reports rest and oscillations from the simulated Hub',t=
       }
     }
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('one smooth pivot never re-energizes after release, even on a noisy undershoot',()=>{
+  const k={top:.8,approach:.4,minRolling:.18,least:.07,slowFrom:20,brake:.0016,lag:.02,done:.45};
+  const s=T.turnState(),powers=[];
+  for(let i=0;i<=100;i++)powers.push(T.turnStep(s,90,Math.min(90,i),i*.02,k));
+  assert.ok(Math.max(...powers)>.7);
+  const peak=powers.indexOf(Math.max(...powers));
+  assert.ok(powers.slice(peak+1).every((p,i)=>p>=0&&p<=powers[peak+i]));
+  assert.equal(T.turnStep(s,90,87,2.1,k),0);
 });

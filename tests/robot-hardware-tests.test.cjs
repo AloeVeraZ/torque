@@ -898,3 +898,18 @@ test('pivot sweep starts at the lowest passing line, freezes the approach on osc
   assert.equal((await run(()=>({settled:false}))).top,undefined);
   await assert.rejects(run(()=>({quiet:false})),/rest/);
 });
+test('the compensated pivot floor supplies every measured start plus three points',()=>{
+  const names=['fl','fr','bl','br'],map=a=>Object.fromEntries(names.map((n,i)=>[n,a[i]]));
+  const motors=map([.10,.16,.11,.20].map(startPower=>({startPower})));
+  assert.equal(H.pivotMinimum(names,motors,{kS:map([0,.03,.02,.05]),balance:map([.939,.913,.955,1])}),.18);
+  assert.equal(H.pivotMinimum(names,motors,null),.23);
+  assert.equal(H.pivotMinimum(names,{},null),null);
+});
+test('small misses can screen higher travel speeds without qualifying an inaccurate pivot',async()=>{
+  const result=await H.headingFinish({slowFrom:76,least:.072},async(angle,top,approach,i,profile)=>{
+    assert.equal(profile.minRolling,.18);
+    return {tolerance:angle*.005,turns:[angle,-angle].map(target=>({target,final:target+.6,peak:target+.6,quiet:true,release:2,settled:false,seconds:1,crossings:1}))};
+  },()=>.5,.25,.18);
+  assert.equal(result.rounds.at(-1).top,1);
+  assert.equal(result.top,undefined);assert.ok(result.problem);
+});

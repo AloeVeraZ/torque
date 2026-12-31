@@ -706,7 +706,21 @@ public class TorqueDebug extends LinearOpMode {
                 }
                 t.testAngle = extra;
                 if (pivot) {
-                    t.approach = Double.parseDouble(f[end].substring(f[end].indexOf(':') + 1));
+                    String[] profile = f[end].split(":");
+                    t.approach = Double.parseDouble(profile[1]);
+                    if (profile.length == 5) {
+                        t.minRolling = Double.parseDouble(profile[4]);
+                        if (!(t.minRolling >= .025 && t.minRolling <= .25)) {
+                            t.state = "problem: Invalid minimum rolling power."; t.finished = true; return;
+                        }
+                    }
+                    if (profile.length == 4 || profile.length == 5) {
+                        t.leftLead = Double.parseDouble(profile[2]);
+                        t.rightLead = Double.parseDouble(profile[3]);
+                        if (!(Math.abs(t.leftLead) <= 4 && Math.abs(t.rightLead) <= 4)) {
+                            t.state = "problem: Invalid pivot release."; t.finished = true; return;
+                        }
+                    }
                     if (!(t.approach >= .25 && t.approach <= Math.min(.8, t.top))) {
                         t.state = "problem: Invalid approach power."; t.finished = true; return;
                     }
@@ -1397,7 +1411,7 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     String manifest() {
-        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseLineMax\":" + TorqueChassisLine.MAX_POWER + ",\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true,\"pivotRamp\":true");
+        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseLineMax\":" + TorqueChassisLine.MAX_POWER + ",\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true,\"pivotRamp\":true,\"pivotCoast\":true");
         b.append(",\"controlHubSerial\":").append(str(com.qualcomm.robotcore.util.Device.getSerialNumberOrUnknown()));
         List<String> motorPorts = new ArrayList<>();
         for (DcMotorEx motor : motors) {
@@ -1695,7 +1709,7 @@ final class TorqueDebugTurn implements Runnable {
     static final double[] TEST_ANGLES = {90, 0, -90, 0, 180, 0};
 
     // The law: the numbers it turns by, and its state for one turn.
-    double approach = 0, pulseEnd, pulseReady; int crossings;
+    double approach = 0, pivotPeak, minRolling, leftLead, rightLead, release; boolean stalled; int crossings;
     double top = 0.25, least = 0.07, slowFrom = 60, brake = 0.002, done = 2, lag = 0.02;
     /** The turn power IMU tuning starts at (the team's Turn power, 50% to 100%): it goes up from there to 100%. */
     double most = 1;
@@ -1785,7 +1799,7 @@ final class TorqueDebugTurn implements Runnable {
     static double wrap(double degrees) { return degrees - 360.0 * Math.round(degrees / 360.0); }
 
     /** A new turn: the law starts again. */
-    void begin() { pulseEnd = pulseReady = 0; at = Double.NaN; last = Double.NaN; rate = 0; sent = 0; push = 0; way = 0; there = false; }
+    void begin() { release = 0; pivotPeak = 0; at = Double.NaN; last = Double.NaN; rate = 0; sent = 0; push = 0; way = 0; there = false; }
 
     /** One step of the turn law towards target (degrees), with the heading h now and t seconds. Returns the turn power. */
     double step(double target, double h, double t) {
@@ -1793,29 +1807,35 @@ final class TorqueDebugTurn implements Runnable {
         double dt = Math.max(0, t - last); last = t;
         if (t - at >= WINDOW) { rate = (h - h0) / (t - at); h0 = h; at = t; }
         double r = rate, err = target - h, ahead = target - (h + r * lag); boolean slow = Math.abs(r) < STILL;
+        if (approach > 0) {
+            // One continuous push. Once released, measure the coast without chasing the error.
+            if (way == 0) way = Math.signum(err);
+            double left = err * way, speed = Math.max(0, r * way);
+            double coast = Math.min(2, Math.max(done * .45, speed * (lag + .072)));
+            if (there || left <= Math.max(0, coast + (way > 0 ? leftLead : rightLead))) {
+                release = left;
+                there = true; return sent = 0;
+            }
+            double x = Math.max(0, left - speed * lag) / (slowFrom + 30 * (top - .25));
+            double ceiling = approach + (top - approach) * (.5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x - 1))));
+            double floor = Math.min(approach, minRolling > 0 ? minRolling : Math.max(.025, Math.min(.072,least)));
+            double demand = floor + (ceiling - floor) * (.5 - .5 * Math.cos(Math.PI * Math.min(1, x)));
+            double limit = Math.max(floor, demand - speed * brake * Math.max(0, 1 - x / 2));
+            double next = Math.min(limit, Math.abs(sent) + dt / RAMP);
+            if (Math.abs(sent) < pivotPeak) next = Math.min(next, Math.abs(sent));
+            pivotPeak = Math.max(pivotPeak, next);
+            return sent = way * next;
+        }
         if (there) { if (Math.abs(err) > 2 * done) there = false; } else if (Math.abs(err) <= done && slow) there = true;
         double want = 0;
         if (!there && Math.abs(ahead) > 0.5 * done) {
             double x = Math.abs(ahead) / slowFrom;
             double mag = top * Math.min(1, x);
             double cap = top;
-            if (approach > 0) {
-                cap = approach + (top - approach) * (.5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x - 1))));
-                mag = cap * (.5 - .5 * Math.cos(Math.PI * Math.min(1, x)));
-            }
             if (Math.signum(ahead) != way) { way = Math.signum(ahead); push = 0; }
             push = slow ? Math.min(3 * least, Math.max(push, 0.5 * least) + dt * 2 * least) : Math.max(0.5 * least, Math.min(push, least) - dt * 3 * least); mag = Math.max(mag, push);
             want = Math.max(-cap, Math.min(cap, Math.signum(ahead) * mag - brake * r));
         } else push = 0;
-        if (approach > 0 && Math.abs(err) < 4) {
-            if (Math.abs(err) <= done || Math.abs(r) > 2) pulseEnd = 0;
-            else if (t >= pulseReady) {
-                pulseEnd = t + Math.min(.095, .012 + .029 * Math.abs(err));
-                pulseReady = pulseEnd + .12;
-            }
-            sent = t < pulseEnd ? Math.copySign(Math.min(approach, least), err) : 0;
-            return sent;
-        }
         double step = dt / RAMP;
         sent = Math.abs(want) < Math.abs(sent) || want * sent < 0 ? want : sent + Math.max(-step, Math.min(step, want - sent));
         return sent;
@@ -1950,6 +1970,9 @@ final class TorqueDebugTurn implements Runnable {
         double t0 = robot.seconds(), start = read(), target = relative ? start + requested : requested;
         double dir = Math.signum(target - start), far = 0, arrive = -1, thereAt = -1, t = 0;
         crossings = 0; double side = dir;
+        stalled = false;
+        double progressAt = 0, progressHeading = start;
+        double[] encoders = null;
         double err0 = Math.abs(target - start); boolean near = false, held = false; int wrong = 0;
         double[] peak = {0};
         countStill(start, t0);
@@ -1966,7 +1989,24 @@ final class TorqueDebugTurn implements Runnable {
             if (Math.abs(target-h) > tolerance && Math.signum(target-h) != side) { crossings++; side = -side; }
             far = Math.max(far, (h - target) * dir);
             if (arrive < 0 && Math.abs(target - h) <= tolerance) arrive = t;
+            if (approach > 0) {
+                if (Math.abs(h - progressHeading) >= .18) {
+                    progressHeading = h; progressAt = t; encoders = null;
+                } else if (t - progressAt > .12 && encoders == null) encoders = robot.rolls();
+                if (t - progressAt > .32 && powerNow != 0) {
+                    power(0);
+                    if (Math.abs(target - h) > 10 || Math.abs(h - start) < 5)
+                        throw new IllegalStateException("Pivot stopped moving. Check for a blocked wheel.");
+                    double[] now = robot.rolls();
+                    if (now == null || encoders == null || now.length != 4)
+                        throw new IllegalStateException("Pivot stalled without encoder feedback.");
+                    for (int i=0;i<now.length;i++) if (Math.abs(now[i]-encoders[i])>3)
+                        throw new IllegalStateException("Wheels moved without a matching heading change.");
+                    stalled = true; break;
+                }
+            }
             power(step(target, h, t));
+            if (approach > 0 && there) { held = true; break; }
             if (there) { if (thereAt < 0) thereAt = t; else if (t - thereAt >= 0.25) { held = true; break; } } else thereAt = -1;
             pause(10);
         }
@@ -1975,7 +2015,7 @@ final class TorqueDebugTurn implements Runnable {
         boolean quiet = rest(testAngle == 0 ? null : h -> peak[0] = Math.max(peak[0], (h - start) * dir), held);
         double finish = read(), error = Math.abs(target - finish);
         // It was held within 2 * done of the target for 0.25 s, turning slower than STILL: its own roll from there is a degree or two.
-        if (held && error > 3 * done) shoved = true;
+        if (approach == 0 && held && error > 3 * done) shoved = true;
         peak[0] = Math.max(peak[0], (finish - start) * dir);
         return new double[]{error, far, seconds, target - start, peak[0] * dir, finish - start, held && quiet && error <= tolerance ? 1 : 0,
                 robot.seconds() - t0, quiet ? 1 : 0};
@@ -2023,7 +2063,7 @@ final class TorqueDebugTurn implements Runnable {
             }
             if (turns.length() > 0) turns.append(',');
             turns.append(String.format(java.util.Locale.US,
-                    "{\"target\":%.2f,\"peak\":%.2f,\"final\":%.2f,\"settled\":%s,\"seconds\":%.2f,\"quiet\":%s,\"crossings\":%d}", r[3], r[4], r[5], r[6] == 1, r[7], r[8] == 1, crossings));
+                    "{\"target\":%.2f,\"peak\":%.2f,\"final\":%.2f,\"settled\":%s,\"seconds\":%.2f,\"quiet\":%s,\"crossings\":%d,\"release\":%.3f,\"peakPower\":%.3f,\"stalled\":%s}", r[3], r[4], r[5], r[6] == 1, r[7], r[8] == 1, crossings, release, pivotPeak, stalled));
             if (r[8] == 0) break;
         }
         if (!alive()) return;

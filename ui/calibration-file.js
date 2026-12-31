@@ -5,7 +5,7 @@
 })(globalThis,()=>{
   'use strict';
   const format='Torque calibration',version=1;
-  const ranges={approach:[.25,.8],top:[.15,1],least:[.03,.25],slowFrom:[20,150],brake:[0,.01],done:[.5,10],lag:[.005,.2],readMs:[0,1000]};
+  const ranges={minRolling:[.025,.25],leftLead:[-2,4],rightLead:[-2,4],approach:[.25,.8],top:[.15,1],least:[.03,.25],slowFrom:[20,150],brake:[0,.01],done:[.5,10],lag:[.005,.2],readMs:[0,1000]};
   const valid=(x,min,max)=>Number.isFinite(x)&&x>=min&&x<=max;
   const turnFields=t=>Object.fromEntries(Object.entries(ranges).filter(([k,r])=>valid(t?.[k],...r)).map(([k])=>[k,t[k]]));
   // Keep the numeric report separate from the small set of settings we can apply.
@@ -27,7 +27,7 @@
     const out={},s=file.settings;
     if(s?.turn){
       const t=turnFields(s.turn);
-      if(['top','least','slowFrom','brake','done'].some(k=>t[k]===undefined)||t.approach>t.top||t.least>t.top)throw Error('Invalid turn settings.');
+      if(['top','least','slowFrom','brake','done'].some(k=>t[k]===undefined)||t.minRolling>t.approach||t.approach>t.top||t.least>t.top)throw Error('Invalid turn settings.');
       out.turn=t;
     }
     if(s?.wheels&&file.drivetrain==='mecanum'){

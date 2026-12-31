@@ -582,26 +582,29 @@
     const dt=Math.max(0,t-s.last);s.last=t;
     if(t-s.at>=TURN_LAW.window){s.rate=(h-s.h0)/(t-s.at);s.h0=h;s.at=t;}
     const r=s.rate,err=target-h,ahead=target-(h+r*k.lag),slow=Math.abs(r)<TURN_LAW.still;
+    if(k.approach>0){
+      s.way ||= Math.sign(err);
+      const left=err*s.way,speed=Math.max(0,r*s.way);
+      if(s.there||left<=Math.max(0,Math.min(2,Math.max(k.done*.45,speed*(k.lag+.072)))+((s.way>0?k.leftLead:k.rightLead)||0))){
+        s.there=true;return s.sent=0;
+      }
+      const x=Math.max(0,left-speed*k.lag)/(k.slowFrom+30*(k.top-.25));
+      const ceiling=k.approach+(k.top-k.approach)*(.5-.5*Math.cos(Math.PI*Math.min(1,Math.max(0,x-1))));
+      const floor=Math.min(k.approach,k.minRolling||Math.max(.025,Math.min(.072,k.least)));
+      const demand=floor+(ceiling-floor)*(.5-.5*Math.cos(Math.PI*Math.min(1,x)));
+      const limit=Math.max(floor,demand-speed*k.brake*Math.max(0,1-x/2));
+      const next=Math.min(limit,Math.abs(s.sent)+(Math.abs(s.sent)<s.peak?0:dt/TURN_LAW.ramp));
+      s.peak=Math.max(s.peak||0,next);
+      return s.sent=s.way*next;
+    }
     if(s.there){if(Math.abs(err)>2*k.done)s.there=false;}else if(Math.abs(err)<=k.done&&slow)s.there=true;
     let want=0;
     if(!s.there&&Math.abs(ahead)>.5*k.done){const x=Math.abs(ahead)/k.slowFrom;
       let cap=k.top,mag=cap*Math.min(1,x);
-      if(k.approach>0){
-        cap=k.approach+(k.top-k.approach)*(.5-.5*Math.cos(Math.PI*Math.min(1,Math.max(0,x-1))));
-        mag=cap*(.5-.5*Math.cos(Math.PI*Math.min(1,x)));
-      }
       if(Math.sign(ahead)!==s.way){s.way=Math.sign(ahead);s.push=0;}
       s.push=slow?Math.min(3*k.least,Math.max(s.push,.5*k.least)+dt*2*k.least):Math.max(.5*k.least,Math.min(s.push,k.least)-dt*3*k.least);mag=Math.max(mag,s.push);
       want=Math.max(-cap,Math.min(cap,Math.sign(ahead)*mag-k.brake*r));}
     else s.push=0;
-    if(k.approach>0&&Math.abs(err)<4){
-      if(Math.abs(err)<=k.done||Math.abs(r)>2)s.pulseEnd=0;
-      else if(t>=(s.pulseReady||0)){
-        s.pulseEnd=t+Math.min(.095,.012+.029*Math.abs(err));
-        s.pulseReady=s.pulseEnd+.12;
-      }
-      return s.sent=t<s.pulseEnd?Math.sign(err)*Math.min(k.approach,k.least):0;
-    }
     const sent=s.sent,step=dt/TURN_LAW.ramp;
     s.sent=Math.abs(want)<Math.abs(sent)||want*sent<0?want:sent+Math.max(-step,Math.min(step,want-sent));
     return s.sent;}

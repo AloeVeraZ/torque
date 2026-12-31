@@ -238,7 +238,7 @@
   function motorHealth(list){const motors={},notes=[];
     for(const m of list){const others=list.filter(x=>x!==m),bo=median(others.map(x=>x.breakaway)),ao=median(others.map(x=>x.ampsRef));
       const stiff=finite(m.breakaway)&&finite(bo)&&m.breakaway>=bo+2*LIMITS.climbStep-1e-9;
-      motors[m.name]={label:m.label,setupWheel:m.setupWheel,breakaway:m.breakaway,ampsAtBreakaway:finite(m.breakaway)&&finite(m.amps)?+m.amps.toFixed(3):NaN,refPower:LIMITS.climbFrom,ampsAtRef:finite(m.ampsRef)?+m.ampsRef.toFixed(3):NaN,movedBy:m.by||null,
+      motors[m.name]={label:m.label,setupWheel:m.setupWheel,breakaway:m.breakaway,...(finite(m.startPower)?{startPower:m.startPower}:{}),ampsAtBreakaway:finite(m.breakaway)&&finite(m.amps)?+m.amps.toFixed(3):NaN,refPower:LIMITS.climbFrom,ampsAtRef:finite(m.ampsRef)?+m.ampsRef.toFixed(3):NaN,movedBy:m.by||null,
         ...(m.current?{current:m.current,currentResult:m.current.result,testedPower:m.testedPower,encoderTicks:m.encoderTicks,rotation:m.rotation,...(m.port?{port:m.port}:{})}:{}),
         vsOthers:{breakaway:finite(m.breakaway)&&bo>0?+(m.breakaway/bo).toFixed(2):NaN,ampsAtRef:finite(m.ampsRef)&&ao>0?+(m.ampsRef/ao).toFixed(2):NaN},stiff};}
     // One climb step more than the others can be chance, so a wheel that drags needs the extra current to show it too.
@@ -1049,6 +1049,22 @@
             // Two bad readings on the way down: the power that already turned it is kept, and the result says where the search stopped.
             if(gentle.issue>=0){ladderNotes.push(`${gentle.words(which)} Torque kept ${pct(best.testedPower)}, which turned it. Check its encoder cable.`);break;}
           }
+          // Refine the coarse electrical check without replacing its current or port evidence.
+          if(o.measureStarts&&m.by==='encoder'&&finite(m.breakaway)){
+            let hi=Math.round(m.breakaway*100),lo=Math.max(0,hi-(hi<=20?20:10));
+            while(hi-lo>1){
+              const mid=Math.ceil((lo+hi)/2);
+              say('Minimum spin · '+motor(name)+' · '+mid+'%');
+              const trial=await read(mid/100);
+              if(missingReading(trial.rotation.out,trial.f)||['other','ambiguous'].includes(trial.f.seen))
+                throw end('Wheel feedback changed during the minimum spin check. Check the drive encoder ports.');
+              if(trial.by==='encoder'||trial.r.moved)await returnPulse(trial);
+              if(trial.by==='encoder'&&checkReturn(trial).ok)hi=mid;
+              else lo=mid;
+            }
+            m.startPower=hi/100;
+            say(motor(name)+' turned both ways at '+hi+'%.');
+          }
           if(!finite(m.breakaway)&&!fault){
             const at=pct(m.testedPower);
             let reason,fix;
@@ -1085,7 +1101,7 @@
         if(!verified&&o.boundedPulse)return {ok:false,general:true,text:incomplete,phases,log,evidence:evidence(),...health,recoverable:true};
       }else{
         Object.assign(encoderEvidence,structuredClone(motorRecord.encoders));
-        climbed=names.map((name,i)=>{const m=motorRecord.motors[name];return {name,label:label(i),setupWheel:m.setupWheel,port:m.port,breakaway:m.breakaway,amps:m.ampsAtBreakaway,ampsRef:m.ampsAtRef,by:m.movedBy,current:m.current,encoderTicks:m.encoderTicks,rotation:m.rotation,testedPower:m.testedPower};});
+        climbed=names.map((name,i)=>{const m=motorRecord.motors[name];return {name,label:label(i),setupWheel:m.setupWheel,port:m.port,breakaway:m.breakaway,startPower:m.startPower,amps:m.ampsAtBreakaway,ampsRef:m.ampsAtRef,by:m.movedBy,current:m.current,encoderTicks:m.encoderTicks,rotation:m.rotation,testedPower:m.testedPower};});
         health=motorHealth(climbed);Object.assign(progress,health);
       }
       const measuredNames=names.slice(),patternRows=new Map(),directionSources={};

@@ -7677,7 +7677,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(id==='heading-finish'&&source==='control-hub'&&result.outcome==='completed'&&result.approach){
         // A fresh physical pivot supersedes just the imported turn profile.
         if(window.DeckCalibrationFile?.active(project)?.turn)delete project.calibration.chassis.portable.settings.turn;
-        (project.calibration.chassis??={}).headingFinish={top:result.top,approach:result.approach,hardware:result.hardware,base:result.base,slowFrom:result.slowFrom,settings:result.settings};
+        (project.calibration.chassis??={}).headingFinish={minRolling:result.minRolling,leftLead:result.leftLead,rightLead:result.rightLead,top:result.top,approach:result.approach,hardware:result.hardware,base:result.base,slowFrom:result.slowFrom,settings:result.settings};
       }
       const saved=window.DeckCalibrationHistory.append(project,id,result,source);save();if(saved&&source==='control-hub')void syncHubTuning({runs:[saved]});if(saved&&id!=='general')void writeCheckpointFile(project);return saved;
     }

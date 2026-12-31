@@ -215,6 +215,7 @@
   function nativeTurn(project,turn){
     const base=baseTurn(project,turn),finish=project?.calibration?.chassis?.headingFinish;
     const ramp=Number.isFinite(finish?.top)&&Number.isFinite(finish.approach)&&finish.approach>=.25&&finish.approach<=Math.min(.8,finish.top)&&finish.top<=1&&finish.slowFrom===20;
+    if(ramp&&[['minRolling',.025,.25],['leftLead',-2,4],['rightLead',-2,4]].some(([k,lo,hi])=>finish[k]!==undefined&&(!Number.isFinite(finish[k])||finish[k]<lo||finish[k]>hi)))return base;
     if(!finish?.settings||base?.which==='file'||finish.base!==finish.settings.slowFrom||
        !ramp&&finish.slowFrom!==Math.max(20,Math.round(finish.base*.75)))return base;
     const auto=globalThis.DeckAutoCalibration||require('./auto-calibration.js');
@@ -226,7 +227,7 @@
     // A standalone check only tested the Hub's 45% limit.
     if(base?.measured&&['slowFrom','top','least','brake','done','lag'].some(k=>profile[k]!==base[k]))return base;
     return {...profile,backwards:base?.backwards===true,top:base?.measured?base.top:Math.min(.45,profile.top),
-      ...(ramp?{top:finish.top,approach:finish.approach}:{}),slowFrom:finish.slowFrom,which:'heading-finish'};
+      ...(ramp?{top:finish.top,approach:finish.approach,minRolling:finish.minRolling,leftLead:finish.leftLead,rightLead:finish.rightLead}:{}),slowFrom:finish.slowFrom,which:'heading-finish'};
   }
   function baseTurn(project,turn){
     const ch=project?.calibration?.chassis;
@@ -285,7 +286,7 @@ public final class Constants {
         config.acceleration=${n(Math.max(20,Math.min(t.maxForward*3,(t.maxAcceleration??t.maxForward*2)*.65)))}; config.tank=${h.drive.kind==='tank'};
         config.maxPathSpeed=${n(t.maxPathSpeed??.8)};${(tn=>tn?`
         // Turning on the spot, as Calibrate set it${tn.measured?' from what it measured on the robot':''}.
-        ${tn.approach?'config.turnApproach='+n(tn.approach)+'; ':''}config.turnTop=${n(tn.top)}; config.turnLeast=${n(tn.least)}; config.turnSlow=Math.toRadians(${n(tn.slowFrom)}); config.turnBrake=${n(+(tn.brake*180/Math.PI).toFixed(4))}; config.turnDone=Math.toRadians(${n(+(Math.max(1,tn.done)*.7).toFixed(2))}); config.turnLag=${n(+(tn.lag??.02).toFixed(4))};`:'')(options.turn)}
+        ${tn.approach?'config.turnApproach='+n(tn.approach)+'; config.minRolling='+n(tn.minRolling??0)+'; config.leftLead='+n(tn.leftLead??0)+'; config.rightLead='+n(tn.rightLead??0)+'; ':''}config.turnTop=${n(tn.top)}; config.turnLeast=${n(tn.least)}; config.turnSlow=Math.toRadians(${n(tn.slowFrom)}); config.turnBrake=${n(+(tn.brake*180/Math.PI).toFixed(4))}; config.turnDone=Math.toRadians(${n(+(Math.max(1,tn.done)*.7).toFixed(2))}); config.turnLag=${n(+(tn.lag??.02).toFixed(4))};`:'')(options.turn)}
         ElapsedTime clock = new ElapsedTime();
         return new DeckFollower(hardware, hardware, config, () -> clock.nanoseconds());
     }

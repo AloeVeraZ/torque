@@ -741,7 +741,7 @@
   // -> {lines: [{text, changed}], wheels: [{key, label, name, reversed, enc}]}
   // What the climb measured, when any motor needed more than the first step: the stiff wheels, then each motor's least power.
   function climbLines(run,always=false){const ms=Object.values(run.motors||{});if(!ms.length||!always&&!ms.some(m=>!(m.breakaway<=LIMITS.climbFrom+1e-9)))return [];
-    return [...(run.notes||[]).map(text=>({changed:false,text})),{changed:false,text:`The least power that moved each motor, as measured (not a setting): ${ms.map(m=>`${m.label.toLowerCase()} ${Number.isFinite(m.breakaway)?`${Math.round(m.breakaway*100)} %`:'none'}`).join(', ')}.`}];}
+    return [...(run.notes||[]).map(text=>({changed:false,text})),{changed:false,text:`The least power that moved each motor, as measured (not a setting): ${ms.map(m=>`${m.label.toLowerCase()} ${Number.isFinite(m.breakaway)?`${Math.round((m.startPower??m.breakaway)*100)} %`:'none'}`).join(', ')}.`}];}
   function summary(run,before){const lines=[],wheels=[],what=run.imuKind==='pinpoint'?'Pinpoint':'IMU';
     for(const s of SLOTS){const name=run.assign.roles[s.key],reversed=run.assign.signs[name]===-1,was=before.reversed?.[name];
       const observed=run.evidence?.encoders?.[name],enc=run.general&&run.evidence?
@@ -863,7 +863,7 @@
     if(run.checkResults?.directions!=='reused'&&(movement?.left==='confirmed'||movement?.right==='confirmed'))add(translationFinding(movement));
     for(const [name,m] of Object.entries(run.checkResults?.['motor-encoder']==='reused'?{}:run.motors||{})){
       const encoder=run.evidence?.encoders?.[name],by=m.movedBy==='encoder'?'encoder':m.movedBy==='yaw'?'IMU':'motor';
-      if(finite(m.breakaway))add(`${name} first showed movement at ${Math.round(m.breakaway*100)}% power from the ${by} reading.`);
+      if(finite(m.breakaway))add(`${name} first showed movement at ${Math.round((m.startPower??m.breakaway)*100)}% power from the ${by} reading.`);
       if(encoder?.status==='observed')add(`${name}’s ${encoder.role==='pod'?'tracking pod':'drive encoder'} counted.`);
       else if(encoder?.role!=='none')add(`No encoder response was confirmed for ${name}.`);
     }
@@ -1512,7 +1512,7 @@
         const key=m.setupWheel||SLOTS.find(slot=>slot.label===m.label)?.key;
         if(!key)continue;
         const verified=m.movedBy==='encoder'&&IMU().verifiedCurrent(m.current)&&IMU().verifiedCurrent(m.rotation?.returnCurrent)&&TUNE().rotationVerified(n,m.rotation,Object.keys(run.motors));
-        wheels[key]={grade:verified?TUNE().wheelGrade(m.breakaway):'dead',text:verified?`${n} · turned at ${Math.round(m.breakaway*100)}\u00a0%`:`${n} · unverified`};
+        wheels[key]={grade:verified?TUNE().wheelGrade(m.breakaway):'dead',text:verified?`${n} · turned at ${Math.round((m.startPower??m.breakaway)*100)}\u00a0%`:`${n} · unverified`};
       }
       return {id,wheels};
     }
@@ -1574,7 +1574,7 @@
         const port=n=>M[n].port||'';
         body=table(['Wheel in Setup','Motor','Started at',...(proof?['Hub port','Powered current','Encoder travel']:['Encoder']),...(r.comp?['Torque adds to start']:[])],rows.map(([lbl,n])=>{
           const m=M[n],e=enc?.[n],reading=m.current;
-          return [esc(SLOTS.find(slot=>slot.key===m.setupWheel)?.label||lbl),esc(n),finite(m.breakaway)?`<span class="reading">${pc(m.breakaway)}</span>`:'Unverified',
+          return [esc(SLOTS.find(slot=>slot.key===m.setupWheel)?.label||lbl),esc(n),finite(m.breakaway)?`<span class="reading">${pc(m.startPower??m.breakaway)}</span>`:'Unverified',
             ...(proof?[esc(port(n))||'Unavailable',finite(reading?.amps)?`${reading.amps.toFixed(2)}\u00a0A out / ${finite(m.rotation?.returnCurrent?.amps)?m.rotation.returnCurrent.amps.toFixed(2)+'\u00a0A':'–'} back at ${pc(m.testedPower)}`:'Unavailable',
               m.rotation?esc(Object.entries(m.rotation.out||{}).filter(([k,v])=>k===n||Math.abs(v)>=L.encTicks).map(([k,v])=>
                 `${k}: ${finite(v)?v:'–'} out / ${finite(m.rotation.back?.[k])?m.rotation.back[k]:'–'} back`).join(' · ')+' ticks'):finite(m.encoderTicks)?`${Math.abs(m.encoderTicks)} ticks`:'Unavailable']:[e?.status==='observed'?'Counted':'Unverified']),
@@ -1632,7 +1632,7 @@
         if(powers.length)body+='<h4>Turn powers</h4>'+table(T.TURN_HEAD,powers.map(x=>T.turnRow(x,'–').map(esc)),false)+
           say(t.headingLost&&!t.unsaved?`Turn tuning ${T.missWords({id:'turn',run:{turn:t}})}.`:
             `${powers.some(x=>x.ideal)?`The ideal one is the fastest turn that stopped where it should every time.${powers.filter(x=>x.ok).length>1?' The others that work are fine to use too, each with the values in its row.':''} Slows from is how far before the angle the robot starts to slow down. Off by is the furthest it stopped from the angle.`:'No turn power was kept from this run.'}${finite(t.least)?` The least power that turns the whole robot is ${pc(t.least)}.`:''}`);
-        if(powers.length&&motors.length)body+='<h4>What each motor needs</h4>'+table(['Motor','Starts at','Extra to start','Share of power'],motors.map(([n,m])=>[esc(`${m.label||n} (${n})`),finite(m.breakaway)?`${pc(m.breakaway)}${m.breakaway<=L.climbFrom+1e-9?' or less':''}`:'–',finite(comp?.kS?.[n])?pc(comp.kS[n]):'–',finite(comp?.balance?.[n])?pc(comp.balance[n]):'–']))+
+        if(powers.length&&motors.length)body+='<h4>What each motor needs</h4>'+table(['Motor','Starts at','Extra to start','Share of power'],motors.map(([n,m])=>[esc(`${m.label||n} (${n})`),finite(m.startPower)?pc(m.startPower):finite(m.breakaway)?`${pc(m.breakaway)}${m.breakaway<=L.climbFrom+1e-9?' or less':''}`:'–',finite(comp?.kS?.[n])?pc(comp.kS[n]):'–',finite(comp?.balance?.[n])?pc(comp.balance[n]):'–']))+
           say('Every motor needs its own power to start turning. Torque gives a stiff motor a little extra and slows the faster ones to match, so all four wheels turn together at any turn power.');}
       else if(id.startsWith('test:')){const t=(r.tests||[]).find(x=>x.id===id.slice(5));if(!t?.lines?.length&&!t?.problem)return '';body=(t.problem&&t.problem!==issue?`<p class="notice warn">${esc(t.problem)}</p>`:'')+higherHtml(row)+list((t.lines||[]).filter(line=>line!==issue&&line!==t.problem));}
       else return '';
@@ -1946,7 +1946,7 @@
       const savedChassis=imuOnly&&runBase?H().savedChassis?.():null,weak=savedChassis?.motion?.weak;
       const savedWeak=weak&&ch.hardware&&accepted()?.hardware===ch.hardware?
         {weak,wheels:savedChassis.byGeneral?.evidence?.wheels,prior:savedChassis.comp}:null;
-      const run=!runBase?null:imuOnly?IMU().createRun({general:true,checks:selected.checks,reused,automaticOnly,...(demo?{observer:'simulator'}:{}),observeMotion:tracker?.observe,
+      const run=!runBase?null:imuOnly?IMU().createRun({general:true,measureStarts:!module&&pick.kind==='robot',checks:selected.checks,reused,automaticOnly,...(demo?{observer:'simulator'}:{}),observeMotion:tracker?.observe,
           onCheckComplete:(check,sample)=>{
             const id=phaseOf(check);if(!id)return;
             const saved=saveRow(id,HISTORY().states[sample.status]||'incomplete',sample,[sample.issue||sample.text,...(sample.faults||[]).map(f=>f.check)].filter(Boolean).join(' '));
