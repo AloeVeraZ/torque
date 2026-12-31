@@ -14,7 +14,7 @@
   const listen=name=>fn=>api[name](v=>fn(own(v)));
   const host={};
   // controllerInput answers at once: Drive's gamepads are read on every poll of the Driver Station, never awaited.
-  for(const name of Object.keys(api))host[name]=/^on[A-Z]/.test(name)?listen(name):['send','connected','menuOpen','useConfiguration','controllerKey','controllerRelease'].includes(name)?tell(name):
+  for(const name of Object.keys(api))host[name]=/^on[A-Z]/.test(name)?listen(name):['send','battery','connected','menuOpen','useConfiguration','controllerKey','controllerRelease'].includes(name)?tell(name):
     name==='controllerInput'?(...args)=>own(api[name](...args)):ask(name);
   // can MOVE THE ROBOT: the packets the station sends and hears, each a copy in the receiving page's own Uint8Array.
   host.onPacket=fn=>api.onPacket(bytes=>fn(new Uint8Array(bytes)));

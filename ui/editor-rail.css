@@ -77,3 +77,24 @@
     #setup-tools > button { margin:0; }
   }
 }
+
+#cal-battery {
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap;
+  background:var(--chrome,var(--surface)); color:var(--text);
+}
+#cal-battery span { color:var(--muted); font-size:12px }
+#cal-battery b { font-weight:500 }
+@media (min-width:861px) and (min-height:440px) and (hover:hover) {
+  .driver-station #cal-battery {
+    position:fixed; top:calc(var(--bar-height) + 106px); left:4px; z-index:4;
+    width:calc(var(--rail) - 9px); display:grid; justify-items:center; gap:2px;
+    border-top:1px solid var(--line); padding-top:10px;
+  }
+  #cal-battery span:last-of-type { margin-top:6px }
+  #cal-battery b { font-size:12px }
+}
+@media (max-width:860px), (max-height:439px), (hover:none) {
+  .driver-station #calibrate-view .cal-flow { position:sticky; top:var(--bar-height); z-index:3; background:var(--surface) }
+  #cal-battery span:last-of-type { margin-left:10px }
+}

@@ -517,7 +517,7 @@ public class MyAuto implements DeckAutonomous {
   const robotButtons=keys=>keys.map(id=>`<button type="button" data-robot-section="${id}" id="cal-robot-${id}" aria-controls="cal-panel-${robotCalPanels[id]}" aria-pressed="${id==='chassis'}">${robotSections[id]}</button>`).join('');
   const robotNav=window.DeckFieldCamera.tuningNav('cal-robot-nav','Robot calibration',robotButtons(['chassis']),robotButtons(['measurements','mechanisms','camera']),true);
   const fieldNav=window.DeckFieldCamera.tuningNav('cal-line-nav','Field sections','<button type="button" data-line-view="tags">Camera and AprilTags</button>','<button type="button" data-line-view="setup">Setup</button>');
-  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate"><div class="flow-group flow-tools" role="tablist" aria-label="Calibration procedures"></div></nav>`;
+  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate"><div class="flow-group flow-tools" role="tablist" aria-label="Calibration procedures"></div><aside id="cal-battery" aria-label="Robot battery" title="Battery voltage and lowest reading this connection"><span>Battery</span><strong>—</strong><span>Low</span><b>—</b></aside></nav>`;
   // Export (its own app view): everything that goes to the robot or into a file for it, in two steps, Autonomous and TeleOp.
   // Each has two sub-tabs (the same tab row as Calibrate → Camera's): the first sends it to the robot, Save to a file holds
   // its files. The line under the steps (#export-link, exportLink) says which robot those sends reach and how, found by
@@ -7949,11 +7949,35 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,sessionTarget:()=>setupConn?calTargetKey():null,handoff:tunerActive,mm:{wheels:mmWheels,roleOf:name=>{const k=Object.entries(mmRoles()).find(([,n])=>n===name)?.[0];return k?mmWheels().find(w=>w.key===k)||null:null;},toConfigure:()=>toConfigure()},encoder:encoderNote,alsoWanted:()=>debugWanted(),retry:()=>debugRetry(),holding:()=>!!debugAuto.hold||debugAway(),sample:()=>sampleOn()?sampleRobot():null,
     link:()=>{const host=calHost(),wifi=link.wifi;if(setupConn?.mm)return {host,label:`Other (${setupConn.address})`};return {host,serial:host==='usb'?setupConn?.id?.slice(4):undefined,label:host==='usb'?'the Control Hub on USB':`${wifi?.host===host&&(wifi.name||wifi.ssid)||'the robot'} (${host})`};},
     onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();swerveRun?.paint();if(configureShown())configEditor?.render();}}):null;
-  liveDebug?.listen(()=>{tuningFrameAt=performance.now();tuningFrameTarget=calTargetKey();});
+  const batteryPanel=calRoot?.querySelector('#cal-battery');
+  let debugVolts=null;
+  liveDebug?.listen(frame=>{
+    tuningFrameAt=performance.now();tuningFrameTarget=calTargetKey();
+    const volts=frame?.v;
+    if(setupConn&&!sampleOn()&&Number.isFinite(volts)&&volts>0){
+      const low=debugVolts?.target===tuningFrameTarget?debugVolts.low:Infinity;
+      debugVolts={target:tuningFrameTarget,volts,low:Math.min(low,volts),at:tuningFrameAt};
+    }
+  });
+  function paintBattery(){
+    if(!calibrating||!batteryPanel)return;
+    const now=performance.now(),station=project.controller==='ftc'?api.robotBattery?.():null;
+    if(!setupConn||debugVolts?.target!==calTargetKey())debugVolts=null;
+    const recent=debugVolts&&now-debugVolts.at<1500?debugVolts:station;
+    const current=recent&&now-recent.at<5000?recent.volts:null;
+    const low=current===null?null:Math.min(station?.low??Infinity,debugVolts?.low??Infinity);
+    function show(el,v){
+      const text=Number.isFinite(v)?v.toFixed(2)+' V':'—';
+      if(el.textContent===text)return;
+      el.textContent=text;el.style.color=v==null||v>=12?'':v>=11?'var(--warn)':'var(--bad)';
+    }
+    show(batteryPanel.querySelector('strong'),current);
+    show(batteryPanel.querySelector('b'),low);
+  }
   liveDebug?.onEnd(()=>{tuningFrameTarget=null;});
   // Torque Debug starting by itself (debugAutoTick): looked at every second on any page, and told whatever ends it on the robot
   // before Camera is, so a hold is in place before Camera's own link looks again.
-  if(liveDebug){setInterval(()=>void debugAutoTick(),1000);setInterval(()=>{debugBanner();runTick();},250);liveDebug.onEnd(debugEnded);$('#cal-debug-banner [data-banner-retry]')?.addEventListener('click',()=>debugRetry());}
+  if(liveDebug){setInterval(()=>void debugAutoTick(),1000);setInterval(()=>{debugBanner();runTick();paintBattery();},250);liveDebug.onEnd(debugEnded);$('#cal-debug-banner [data-banner-retry]')?.addEventListener('click',()=>debugRetry());}
   // ---- Mechanisms: a gate stepper per mechanism (docs/CALIBRATION.md, ui/sim-tune.js). Nothing shows until the Control
   // Hub's devices are read (G0); then each mechanism Setup knows, with the devices it runs on, walks its template's gates:
   // identify, bind and direction, units, zero, range, feedforward, feedback, sensor thresholds, commit. Gates that drive

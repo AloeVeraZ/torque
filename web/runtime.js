@@ -901,6 +901,7 @@ window.deck={
   close:async()=>{presses++;dismissed=true;forgetTabRobot();stillOwed();await drive.close();stillUpdating();letGo();},
   reload:async()=>drive.reload(),back:async()=>{},robotFocus:async()=>drive.focus(),
   stationLook:look=>drive.look(look),onStationTheme:fn=>drive.onStationTheme(fn),setTheme:theme=>drive.theme(theme),
+  robotBattery:()=>drive.battery(),
   robotHeld:o=>robotHeld({...o,driving:drive.isOpen}),configureRobot:()=>drive.configureRobot(),onRobotConfig:fn=>drive.onRobotConfig(fn),
   bounds:ignore,overlay:ignore,touchKeyboard:ignore,keepAwake,holdAwake,
   network:async()=>network,scan:async()=>[],fullscreen:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),

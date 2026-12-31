@@ -404,3 +404,16 @@ test('Renaming the robot with browser storage full still says the robot took the
   assert.deepEqual(await api.rcNetwork({name:'2222-B-RC'}),{name:'2222-B-RC',renamed:true,newPassword:false});
   assert.deepEqual(said,['There is no room to save this robot.']);assert.equal(names.at(-1),'2222-B-RC');await s.close();
 });
+
+test('Calibrate sees current voltage and the lowest sample only for this connection',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier();
+  await s.open(c,{name:'1234-RC',url:'http://10.0.0.5/',kind:'ftc'});
+  const api=w.win.TorqueStation.connect(w.frameWindow);
+  assert.equal(s.battery(),null);
+  api.battery(12.81);api.battery(10.95);api.battery(12.35);
+  assert.equal(s.battery().volts,12.35);
+  assert.equal(s.battery().low,10.95);
+  api.battery(null);assert.equal(s.battery(),null);
+  api.battery(12.47);assert.equal(s.battery().low,12.47);
+  await s.close();assert.equal(s.battery(),null);
+});

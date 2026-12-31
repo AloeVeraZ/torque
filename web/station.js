@@ -96,6 +96,10 @@ export function station(env){
     // can MOVE THE ROBOT: every Driver Station packet the page makes, gamepads and op mode commands included.
     send(bytes){if(link&&bytes&&typeof bytes.length==='number')link.send(new Uint8Array(bytes));},
     // The saved robot as it is now, so an edit made in Settings while Drive is open stays.
+    battery(volts){
+      if(!cur||!link)return;
+      cur.battery=Number.isFinite(volts)&&volts>0?{volts,low:Math.min(cur.battery?.low??Infinity,volts),at:performance.now()}:null;
+    },
     connected(){const now=cur&&env.robots?.find?.(cur.robot.id);if(!now)return;cur.robot=keep(now,{connected:true});set({robot:cur.robot});},
     onPacket:on('packet'),onTheme:on('theme'),onLook:on('look'),onFullscreen:on('fullscreen'),onOpen:on('open'),onRobotName:on('robotName'),onLinkNote:on('linkNote'),
     onActive(fn){const off=on('active')(fn);queueMicrotask(()=>{try{fn(shown());}catch{}});return off;},
@@ -232,7 +236,7 @@ export function station(env){
   win.addEventListener('pagehide',()=>shutdown());
 
   return {
-    open,close,reload,focus,isOpen:()=>!!cur,
+    open,close,reload,focus,isOpen:()=>!!cur,battery:()=>link&&cur?.battery||null,
     // The Driver Station link is up; false while it relinks after the robot stopped answering.
     linked:()=>!!cur&&!!link,
     // An op mode is in INIT or running, or on its way there.

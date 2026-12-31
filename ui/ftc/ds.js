@@ -484,6 +484,13 @@ async function boot(){
   host.onRobotName?.(n=>{robotNetwork=String(n||'');$('#ds-name').textContent=dsName();queueRender();});host.onLinkNote?.(n=>{linkNote=String(n||'');queueRender();});
   host.onActive?.(on=>{if(shown&&!on)window.DeckDsPages.left?.();inputsOn=on;shown=on;pollGamepads();if(!on)game?.pause();renderGame(session.state.connection==='connected');});
   // At once, not with the next drawing: a press can come in before it.
+  // Unrelated state packets must never refresh an old voltage.
+  let lastBattery;
+  session.on('state',()=>{
+    const {connection,battery}=session.state;
+    if(connection!=='connected'){if(lastBattery)host.battery?.(null);lastBattery=null;}
+    else if(lastBattery!==battery){lastBattery=battery;host.battery?.(battery?.volts);}
+  });
   session.on('state',noteEnd);session.on('state',queueRender);
   // Drive went on over Wi-Fi by itself (web/unplug.js): the status line and the notice say so until an op mode is next initialized,
   // or this connection drops. The notice has its own Close too.
