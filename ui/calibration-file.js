@@ -67,6 +67,10 @@
       const fields=turnFields(t);
       if(['top','least','slowFrom','brake','done'].every(k=>k in fields))s.turn??=fields;
     }
+    if(c.headingFinish&&!active(p)?.turn){
+      const finish=globalThis.DeckSimFtc?.nativeTurn(p,globalThis.DeckChassisCal?.turnOf(c));
+      if(finish?.which==='heading-finish')s.turn=turnFields(finish);
+    }
     if(g){
       tests.speed=numbers(c.motion);
       const wheels={};

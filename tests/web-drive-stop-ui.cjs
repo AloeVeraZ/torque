@@ -28,8 +28,17 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     await page.waitForFunction(async()=>(await deck.controllerInfo()).slots[0]?.id==='Test pad');
     // As Export's Send to robot leaves it: the autonomous it just sent.
     await page.evaluate(()=>window.deck.robotLink('select',{host:'127.0.0.1',opMode:'Red Auto'}));
-    await page.click('#drive-other');await page.fill('#drive-ip','127.0.0.1');await page.click('#other-connection');
+    await page.click('[aria-controls=drive-hub-address]');await page.fill('#drive-hub-address-ip','127.0.0.1');await page.click('#drive-hub-address-connect');
     const ds=page.frameLocator('#station-frame'),main=ds.locator('#main-action');await ds.locator('#link-banner.connected').waitFor();
+    const chromeLayout=()=>page.evaluate(()=>[getComputedStyle(document.querySelector('#drive-tab .ui-icon')).display,
+      document.querySelector('#station-rail').getBoundingClientRect().left,
+      document.querySelector('#robot-mount').getBoundingClientRect().left]);
+    const [icon,rail,station]=await chromeLayout();
+    assert.equal(icon,'none');assert.ok(rail<12&&station>=64);
+    if(process.env.SHOTS)await page.screenshot({path:path.join(process.env.SHOTS,'connected.png')});
+    await page.click('#station-connections');await page.click('#connect-back-button');
+    await ds.locator('#link-banner.connected').waitFor();
+    assert.deepEqual(await chromeLayout(),[icon,rail,station]);
     const state=s=>page.waitForFunction(s=>document.querySelector('#station-frame').contentDocument.body.dataset.robotState===s,s);
     const commands=()=>sim.commands.splice(0).filter(c=>/_OP_MODE$/.test(c.name)).map(c=>c.name.replace(/CMD_|_OP_MODE/g,'')+' '+c.extra),STOPPED='INIT $Stop$Robot$';
     const toast=()=>ds.locator('#ds-toast').evaluate(t=>t.hidden?'':t.textContent),timer=()=>ds.locator('#timer-switch').isChecked();
@@ -109,7 +118,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
       ['the Wi-Fi list, then Escape',async()=>{await page.click('#network-chip');await wait(300);await page.keyboard.press('Escape');}],['an empty part of the bar',()=>page.mouse.click(640,8)],
       // A press inside the Driver Station closes them too, as one anywhere else does.
       ...[['#more','#menu'],['#network-chip','#wifi-popover']].map(([button,box])=>[`${box}, then a press in the Driver Station`,async()=>{await page.click(button);await wait(300);assert.equal(stick(),0,`at rest under ${box}`);
-        assert.equal(await page.evaluate(()=>document.elementFromPoint(8,790).id),'station-frame');await page.mouse.click(8,790);await page.locator(box).waitFor({state:'hidden'});}]),
+        assert.equal(await page.evaluate(()=>document.elementFromPoint(72,790).id),'station-frame');await page.mouse.click(72,790);await page.locator(box).waitFor({state:'hidden'});}]),
       ['the controller 1 dialog, then Done',async()=>{await page.click('#controller-1');await wait(300);await page.click('#controller-done');}]]){await act();await wait(300);await drives(what);}
     await page.click('#more');await page.keyboard.press('Space');await stopped('Space under Torque’s menu');await page.keyboard.press('Escape');await rested();
     await run();await page.click('#controller-1');await wait(300);await page.keyboard.press('Space');await stopped('Space under Torque’s dialog');

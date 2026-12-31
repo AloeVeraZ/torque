@@ -213,6 +213,21 @@
   // -1 for a pod the exported code reads turned round by the drive motor it shares a port with, else 1 (Calibrate reads the encoder itself).
   function podCountSign(project,key){try{const h=autonomousHardware(project),pod=h.pods.find(p=>p.key===key);return pod&&!h.measuredPodEncoders&&Object.values(h.drive.motors).some(m=>m.name===pod.name&&m.mount<0)?-1:1;}catch{return 1;}}
   function nativeTurn(project,turn){
+    const base=baseTurn(project,turn),finish=project?.calibration?.chassis?.headingFinish;
+    if(!finish?.settings||base?.which==='file'||finish.base!==finish.settings.slowFrom||
+       finish.slowFrom!==Math.max(20,Math.round(finish.base*.75)))return base;
+    const auto=globalThis.DeckAutoCalibration||require('./auto-calibration.js');
+    if(finish.hardware!==auto.dependency(project,'drive'))return base;
+    const H=globalThis.DeckChassisCal||require('./sim-chassis-cal.js');
+    const profile=H.turnOf({turnTune:{standard:{...finish.settings,at:'verified'}}});
+    if(!profile.measured||profile.slowFrom!==finish.base)return base;
+    // Keep the original high-power travel cap only when the current tune still matches.
+    // A standalone check only tested the Hub's 45% limit.
+    if(base?.measured&&['slowFrom','top','least','brake','done','lag'].some(k=>profile[k]!==base[k]))return base;
+    return {...profile,backwards:base?.backwards===true,top:base?.measured?base.top:Math.min(.45,profile.top),
+      slowFrom:finish.slowFrom,which:'heading-finish'};
+  }
+  function baseTurn(project,turn){
     const ch=project?.calibration?.chassis;
     const imported=globalThis.DeckCalibrationFile?.active(project)?.turn;
     if(imported){

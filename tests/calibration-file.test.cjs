@@ -24,3 +24,13 @@ test('incompatible, empty, malformed and unsafe files cannot replace settings',(
   assert.throws(()=>F.apply(p,'{'));
   assert.deepEqual(F.active(p),{turn});
 });
+
+test('a standalone verified finish uses the measured approach even without a standard turn entry',()=>{
+  const C=require('../ui/sim-config.js'),A=require('../ui/auto-calibration.js'),F=require('../ui/sim-ftc.js'),K=require('../ui/sim-chassis-cal.js');
+  const p={controller:'ftc',setupId:'own',robot:C.robot({drivetrain:'mecanum'},'ftc'),sensors:{localization:'encoders'}};
+  const base=K.turnOf({});
+  p.calibration={chassis:{headingFinish:{hardware:A.dependency(p,'drive'),settings:{...base,top:.95,slowFrom:76},base:76,slowFrom:57}}};
+  const result=F.nativeTurn(p,base);
+  assert.equal(result.slowFrom,57);assert.equal(result.top,.45);
+  p.robot.driveRpm+=10;assert.deepEqual(F.nativeTurn(p,base),base);
+});

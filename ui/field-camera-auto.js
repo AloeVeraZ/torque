@@ -1678,6 +1678,7 @@
     // floorTests: driving checks follow without another prompt, so this one asks for their 3 ft on every side.
     function confirmFloorSpace(checkId,linePlan,turns,step){
       const movements={
+        'heading-finish':'Up to ten turns in pairs from 20° to 90°, at up to 45% turn power.',
         'motor-encoder':'Each motor runs in both directions. The chassis can move as the wheels turn.',
         'wheel-map':'The robot turns and slides to identify which motor drives each wheel.',
         directions:'The robot turns to check its drive directions and IMU orientation.',
@@ -1687,11 +1688,11 @@
       };
       const ramp=linePlan?.lineCap>.25?`Starting at 25% power, Torque adds 5 percentage points after a good round trip, up to ${Math.round(linePlan.lineCap*100)}%.`:'The straight-line check uses up to 25% power.';
       const lineText=linePlan?` The straight-line check makes up to three short round trips. ${ramp} ${linePlan.driveLine?'Distance is estimated from the drive encoders and IMU.':'Torque checks the stops with the configured position sensor.'}`:'';
-      const title=checkId==='observer'?'Verify wheel directions':IMU().CHECKS.find(c=>c.id===checkId)?.label||'Run All';
+      const title=checkId==='heading-finish'?'Heading settling time':checkId==='observer'?'Verify wheel directions':IMU().CHECKS.find(c=>c.id===checkId)?.label||'Run All';
       const dialog=box.ownerDocument.createElement('dialog');
       dialog.dataset.fcaClearance='';dialog.setAttribute('aria-labelledby','fca-clearance-title');
-      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>Put the robot on the floor with at least 1.5 ft clear on every side. It turns on the spot and drives a few inches each way.${esc(lineText)}</p>
-        <p>${esc(movements[checkId]||'The robot will turn, drive, and slide during tuning.')} Motor power can reach 100%. Keep everyone clear and stay beside Stop.</p>
+      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>Put the robot on the floor with at least 1.5 ft clear on every side. ${checkId==='heading-finish'?'It turns on the spot.':'It turns on the spot and drives a few inches each way.'}${esc(lineText)}</p>
+        <p>${esc(movements[checkId]||'The robot will turn, drive, and slide during tuning.')}${checkId==='heading-finish'?'':' Motor power can reach 100%.'} Keep everyone clear and stay beside Stop.</p>
         ${turns?`<p>${step?'':'Torque keeps the turn tuning’s progress in a file on the robot and removes it once the result is saved. '}If the connection drops during turn tuning, the robot starts turning again by itself when it comes back, so stay clear until the run ends.</p>`:''}
         <form method="dialog" class="button-row"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="primary" value="run">Space is clear · start</button></form>`;
       clearanceDialog=dialog;box.ownerDocument.body.append(dialog);
@@ -1720,14 +1721,22 @@
       }
       const allowEmpty=ids.length>0||tests.length>0;
       let requested=options.checks;
-      if(imuOnly&&choice().kind==='robot'&&Array.isArray(requested)&&
+      // An individual diagnostic can use both recorded checks only on the same physical drive.
+      const saved=options.single&&tests.length===1&&tests[0]!=='motor-encoder'&&checkTarget&&H().verifiedGeneral?.();
+      const records=saved&&H().reusableChecks?.();
+      const reuseDrive=records&&['motor-encoder','directions'].every(id=>IMU().validReusableCheck(id,records[id],names,ch.encoderRoles));
+      if(reuseDrive){
+        requested=[];
+        for(const id of ['motor-encoder','directions'])reused[id]=records[id];
+      }
+      if(!reuseDrive&&imuOnly&&choice().kind==='robot'&&Array.isArray(requested)&&
           (requested.some(id=>id!=='imu-still')||tests.some(id=>!['imu-still','imu-orientation','motor-encoder'].includes(id)))){
         delete reused['motor-encoder'];
         requested=['motor-encoder',...requested];
       }
       let selected=imuOnly?IMU().normalizeChecks(requested,{allowEmpty,reused}):{checks:[],problem:''};
       if(options.withMissing&&selected.missing?.length)selected=IMU().normalizeChecks([...selected.missing.map(c=>c.id),...selected.checks],{allowEmpty,reused});
-      const runBase=!imuOnly||selected.checks.length>0,powered=runBase&&(!imuOnly||selected.checks.some(id=>id!=='imu-still'));
+      const runBase=!imuOnly||selected.checks.length>0,powered=!!(reuseDrive&&tests[0]!=='imu-still')||runBase&&(!imuOnly||selected.checks.some(id=>id!=='imu-still'));
       // Continue Run All: what the checks before the drop measured (createRun's o.carry), and a cut turn tuning's progress, which a
       // turn tuning run by itself picks up too. A fresh Run All starts over.
       const carry=options.carry?carryOf(selected.checks):null,resume=(options.continued||options.single)&&checkpoint?.rows.turn?.run?.turnProgress||null;
@@ -1741,7 +1750,7 @@
       if(problems.length||pick.refuse)return refuse(problems[0]||pick.refuse);
       // A real robot's run saves turn tuning's progress with its row, and the hub keeps it in a file until then.
       const keepsTurn=imuOnly&&!manual&&pick.kind==='robot'&&!!H().saveProgress;
-      if(imuOnly&&(runBase||options.all)){
+      if(imuOnly&&(runBase||powered||options.all)){
         const readiness=H().checkReadiness?.(),reason=powered||options.all?readiness?.motion:readiness?.hub;
         if(reason)return refuse(reason);
       }
@@ -1752,7 +1761,7 @@
       if(powered&&new Set((ch.names||[]).filter(Boolean)).size!==4)return refuse('Torque needs four distinct drive motors named in Setup → Configure.');
       const wheels=wheelsOf(H().wheels?.());let floorCleared=false,link,simTimer=null,simClock=null,runField=field,clockNow=nowS,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null,verifyRelative=false,manifest=null;
       const endSim=()=>{clearInterval(simTimer);simClock?.end();};
-      if(imuOnly&&runBase&&!ch.imu)return refuse('General chassis tuning needs the IMU the robot turns by, named in Setup → Configure.');
+      if(imuOnly&&(runBase||powered)&&!ch.imu)return refuse('General chassis tuning needs the IMU the robot turns by, named in Setup → Configure.');
       const module=pick.kind==='robot'&&ch.imuKind==='module',boundedPulse=imuOnly&&pick.kind==='robot'&&!module&&powered;
       if(ids.length&&(!H().runOdometry||!H().commitOdometry||module))return refuse('The selected sensor checks are unavailable on this robot.');
       if(pick.kind==='sim'){
@@ -1769,7 +1778,7 @@
         if(!d?.running?.())return refuse('Wait for live Torque Debug readings, then run again.');
         manifest=d.latest?.()?.manifest;verifyRelative=manifest?.relativeTurn===true;
         if(boundedPulse&&manifest?.chassisPulse!==true)return refuse('Put the current Torque Debug on the robot in Setup → Debug, then restart live readings.');
-        if(imuOnly&&runBase&&!module&&(!manifest?.i2c?.some(d=>d.n===ch.imu)||powered&&!ch.names.every(n=>manifest.motors?.includes(n))))
+        if(imuOnly&&(runBase||powered)&&!module&&(!manifest?.i2c?.some(d=>d.n===ch.imu)||powered&&!ch.names.every(n=>manifest.motors?.includes(n))))
           return refuse(powered?'Check the drive motor and heading sensor names in Setup → Configure.':'Check the heading sensor name in Setup → Configure.');
         const sameLink=()=>sameTarget()&&(!imuOnly||d.latest?.()?.manifest===manifest);
         link={running:()=>sameLink()&&!!d.running(),send:l=>sameLink()?d.send(l):Promise.resolve(false),values:()=>sameLink()?d.values?.()||{}:{}};
@@ -1777,8 +1786,9 @@
       // The Code view is told after the robot is, and a fault in it never reaches the run: a Stop always goes out.
       const show=e=>{try{if(imuOnly&&!manual)H().runCode?.(e);}catch(x){console.error(x);}};
       {const send=link.send;link.send=line=>{const sent=send(line);show({send:line});return sent;};}
+      const headingOnly=reuseDrive&&tests[0]==='heading-finish';
       if(imuOnly&&powered&&pick.kind==='robot'&&box.ownerDocument){
-        const only=options.continued?null:guided()?'observer':options.checks?.length===1?options.checks[0]:tests.length&&!options.all?'directions':null;
+        const only=headingOnly?'heading-finish':options.continued?null:guided()?'observer':options.checks?.length===1?options.checks[0]:tests.length&&!options.all?'directions':null;
         if(!await confirmFloorSpace(only,tests.includes('odometry-line')&&H().diagnostics?.(),keepsTurn&&selected.checks.includes('turn'),options.step))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
         floorCleared=true;
         if(!shown||!sameTarget()||!link.running()||choice().kind!=='robot'||H().tunerActive?.()||H().checkReadiness?.()?.motion)
@@ -2012,7 +2022,7 @@
       if(imuOnly&&!manual&&H().saveProgress){
         const was=checkpoint;checkpoint={options:listOptions,rows:{...checkpoint?.rows}};
         const reset=Object.keys(FOR_PHASE).filter(id=>!options.single&&selected.checks.includes(FOR_PHASE[id]));
-        reset.push('results',...tests.map(id=>'test:'+id));
+        reset.push(...(reuseDrive?[]:['results']),...tests.map(id=>'test:'+id));
         if(ids.some(passiveSensor))reset.push('devices');
         if(autoOdo)reset.push('odometry');
         checkpoint.at=new Date().toISOString();

@@ -56,7 +56,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
       });
     });
     const core=['imu-still','motor-encoder','wheel-map','directions','sample-moves','encoder-speed','turn'];
-    const ids=['imu-still','power','turn-response','relative-turn','odometry-line'];
+    const ids=['imu-still','power','turn-response','relative-turn','odometry-line','heading-finish'];
     assert.deepEqual(await page.evaluate(()=>rig.runs),[]);
     assert.deepEqual(Object.keys(await states()).filter(k=>k.startsWith('test:')),ids.map(k=>'test:'+k));
     await go();

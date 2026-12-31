@@ -4460,7 +4460,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
         }
       }
       const next=sanitize(data);await unpackCad(raw,next);unpackDevices(raw);
-      clearRun();save();const bank=project.setups,active=next.active;for(const l of next.layouts){const old=l.id;l.id=newId();if(old===active)next.active=l.id;}next.export.keep=false;next.setupId=newId();next.setupName=name;next.setups=bank;
+      clearRun();save();const bank=project.setups,active=next.active;for(const l of next.layouts){const old=l.id;l.id=newId();if(old===active)next.active=l.id;}next.export.keep=false;
+      // A temporary copy has no file binding. Preserve the original drive fingerprint
+      // when its ID is free, so verified checks still match on the same physical robot.
+      if(!(window.TorqueTemporary&&managed&&/^f[a-z0-9]{12,16}$/.test(next.setupId)&&!bank.some(r=>r.id===next.setupId)))next.setupId=newId();
+      next.setupName=name;next.setups=bank;
       if(linkFile){await api.simFile('project-bind',{setupId:next.setupId,openToken:file.openToken});fileSaveNote(next.setupId,'Opened '+file.name,false,file.name);}
       project=next;model=null;save();refreshAll();hubAside();await switchLayout(project.active);await placeModel();hubIntoRobot();status('#start-status',`Opened ${file.name}.`);
   }
@@ -7394,7 +7398,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const issues=window.DeckAutoTab.exportIssues({
       hardware,unverified:!devices,actions:exporter.actions(L().route).length,
       devices,rows:exportProgress()?.rows||{},evidence:kitEvidence(),names:devices?robotNameCheck(read):'',
-      defaults:hardware.drive?.kind!=='swerve'&&!imported?.turn&&(chassisCal?.needsImu?.()||routeTurn()?.measured===false)?'The code uses default turn settings. Run Turn tuning in Calibrate to measure this chassis.':'',
+      defaults:hardware.drive?.kind!=='swerve'&&!imported?.turn&&!routeTurn()?.measured?'The code uses default turn settings. Run Turn tuning in Calibrate to measure this chassis.':'',
       warning,code:out||{},report:project.practice.mode!=='teleop'?lastReport:null
     });
     if(imported)issues.unshift({title:'Calibration file loaded',text:'Using '+Object.keys(imported).map(k=>({wheels:'wheel balance',turn:'turn tuning',forward:'forward speed',strafe:'strafe speed'})[k]).join(', ')+'. Verify these settings suit this robot before sending.'});
@@ -7667,6 +7671,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       return !!(local||file);
     }
     function saveResult(id,result,source=tuningSource()){
+      if(id==='heading-finish'&&source==='control-hub'&&result.outcome==='completed'&&result.rounds?.length===5){
+        (project.calibration.chassis??={}).headingFinish={hardware:result.hardware,base:result.base,slowFrom:result.slowFrom,settings:result.settings};
+      }
       const saved=window.DeckCalibrationHistory.append(project,id,result,source);save();if(saved&&source==='control-hub')void syncHubTuning({runs:[saved]});if(saved&&id!=='general')void writeCheckpointFile(project);return saved;
     }
     const procedureHost={startUse,saveResult,physicalDriveKey,verifiedGeneral,verifiedDriveReference,project:autoTarget,source:tuningSource,targetKey:calTargetKey,tuningPlan,endpointRoute,handoffActive:tunerActive,
@@ -7724,7 +7731,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back,before);window.DeckFieldAuto.renameFound(project,p);
       for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved();void writeCheckpointFile(project);
       return {ok:true,renamed:true,plan:{...p,configuration:to},text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
-    window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,saveProblem:()=>saveProblem,runView,runCode,runAside,runFocus,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
+    window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,saveProblem:()=>saveProblem,runView,runCode,runAside,runFocus,verifiedGeneral,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
       wheelPlan,putWheelNames,saveCalibration:()=>saveGenerated('Calibrate','Calibration.torquecal',JSON.stringify(window.DeckCalibrationFile.create(project),null,2)),saveValues:()=>{const code=chassisCal?.code();if(!code)throw Error('Torque has no measured values for this robot yet.');return api.simFile('code-save',{name:'TorqueCalibration.java',text:code});},robotName:()=>autoTarget()?.setupName||'',
       hardwareTabs:hardwareHere,guidedDrive:()=>robotSection==='guided',
       diagnostics:()=>hardwareHere()?hardwareTests?.plan():null,

@@ -1,6 +1,6 @@
-.rail-tip { display:none }
+.rail-tip, #station-rail { display:none }
 @media (min-width:861px) and (min-height:440px) and (hover:hover) {
-  body.driver-station:has(:is(#connect-view,#setup-view,#calibrate-view,#simulation-view,#export-view):not([hidden])) {
+  body.driver-station:not(.robot-fullscreen) {
     --rail:64px;
     --chrome:light-dark(#fff,var(--surface));
     background:light-dark(#f8f8f9,var(--bg));
@@ -13,6 +13,17 @@
       padding-inline:calc(var(--rail) + 18px) 18px;
       box-sizing:border-box;
     }
+    > #drive-view { margin-inline-start:var(--rail); }
+    > #settings-view { margin-inline-start:var(--rail); }
+    > #settings-view::before {
+      content:""; position:fixed; inset:var(--bar-height) auto 0 0;
+      width:var(--rail); box-sizing:border-box; background:var(--chrome);
+      border-right:1px solid var(--line);
+    }
+    #station-rail { display:flex; }
+    #station-rail button::before { content:""; }
+    #station-current { --glyph:url(assets/navigation/controller.svg); }
+    #station-connections { --glyph:url(assets/navigation/connected.svg); }
     .sim-setup-bar { border-bottom:1px solid var(--line); padding-bottom:9px; }
     :is(.flow-steps,.sim-navigation,.flow-groups) { display:contents; }
     .editor-rail {
@@ -27,7 +38,7 @@
       width:54px; height:44px; min-height:44px; margin:0; padding:0;
       color:var(--text); border:1px solid transparent; border-radius:7px;
       background:none; box-shadow:none; font-size:0; gap:0; line-height:0;
-      &:is([data-here],[aria-selected=true],[aria-pressed=true]), &:hover:not(:disabled) {
+      &:is([aria-current=page],[data-here],[aria-selected=true],[aria-pressed=true]), &:hover:not(:disabled) {
         color:var(--accent-text); background:var(--accent-soft);
       }
       &:focus-visible { outline-offset:-2px; }

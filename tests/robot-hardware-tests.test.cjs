@@ -248,7 +248,7 @@ test('an older turn helper cannot give cable advice for the built-in IMU',async(
 });
 
 test('every hardware diagnostic has exactly one destination and the stand check comes last',()=>{
-  assert.deepEqual(H.automaticIds,['imu-still','power','turn-response','relative-turn','odometry-line']);
+  assert.deepEqual(H.automaticIds,['imu-still','power','turn-response','relative-turn','odometry-line','heading-finish']);
   assert.deepEqual([...H.guidedIds,'imu-orientation'].sort(),H.catalog.map(t=>t.id).sort());
 });
 
@@ -882,4 +882,10 @@ test('stationary drift waits through silence and starts a clean sample after a W
     const r=await pending;assert.equal(r.outcome,'completed',r.problem);
     assert.equal(listeners.size,0);assert.equal(sent.filter(l=>l.startsWith('M\t')).length,0);
   }finally{clearInterval(timer);}
+});
+
+test('heading settling compares equal angles and keeps the old approach on a miss',async()=>{
+ const run=async(fail,slow)=>H.headingFinish({slowFrom:80,done:2},async(angle,from,i)=>({tolerance:2,turns:[angle,-angle].map(target=>({target,final:target,peak:target+(i===fail?6:0),settled:true,seconds:slow||i===1?1:.8}))}),()=>.5);
+ const good=await run();assert.deepEqual(good.rounds.map(r=>r.angle),[30,30,20,55,90]);assert.equal(good.slowFrom,60);
+ assert.equal((await run(4)).slowFrom,80);assert.equal((await run(null,true)).slowFrom,80);
 });

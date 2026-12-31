@@ -2110,3 +2110,20 @@ test('a reported quick pass gets full verification after the first interruption'
   assert.equal(result.best.power,.8);
   assert.ok(result.relative.turns.every(t=>t.settled));
 });
+
+test('a new heading check alone reuses verified wheel checks and does not restart Run All',async()=>{
+  const old=globalThis.DeckImuDriveCal,calls=[];
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),validReusableCheck:(id,row)=>!!row?.valid,
+    createRun:()=>assert.fail('must not repeat the base motor tests')};
+  const {state,box}=droppingHost({verifiedGeneral:()=>({source:'control-hub'}),
+    diagnostics:()=>({tests:['heading-finish'],blocked:{}}),
+    runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['settled']};}});
+  state.records={'motor-encoder':{valid:true},directions:{valid:true,names:NAMES,signs:[1,1,1,1]}};
+  const pane=A.create({box,mode:'imu'});
+  try{
+    pane.shown(true);
+    const result=await pane.start({single:true,checks:['imu-still','motor-encoder'],tests:['heading-finish']});
+    assert.deepEqual(calls,['heading-finish'],result.text);
+    assert.match(state.asked,/ten turns/);
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
+});
