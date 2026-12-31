@@ -601,3 +601,25 @@ test('three hung heartbeat requests free a slot for a fresh beat before the Hub 
     assert.equal(sent.at(-1),'X\n');
   }finally{await link.close();}
 });
+
+test('short heartbeat deadlines do not use up the read failure budget or mask a failed Stop',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),enc=new TextEncoder();
+  let polls=0,ended=false;
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":6}');
+    if(!init.body?.length){
+      if(++polls===2)await wait(300);
+      return reply(200);
+    }
+    throw Object.assign(Error('request expired'),{name:'TimeoutError'});
+  });
+  const link=await c.tcp(20886);
+  link.onClose(()=>ended=true);
+  try{
+    await wait(60);
+    for(let i=0;i<5;i++){await link.write(enc.encode('P\n'));await wait(10);}
+    assert.equal(ended,false);
+    await link.write(enc.encode('X\n'));await wait(5);
+    assert.equal(ended,true);
+  }finally{await link.close();}
+});

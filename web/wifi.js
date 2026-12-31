@@ -248,7 +248,13 @@ function open(host){
     let stopping=false;
     const flush=async()=>{if(sending)return;sending=true;
       try{while(out.length&&!closed){const all=join(out);out=[];let left=all.length;for(const piece of pieces(all)){if(closed)break;stopping=hasX(all.subarray(all.length-left));left-=piece.length;
-        try{writing=post(piece);await writing;fails=0;}catch{if(closed||!BEATS.test(new TextDecoder().decode(piece))||++fails>=4)end();}}}}finally{sending=false;writing=null;stopping=false;}};
+        try{writing=post(piece);await writing;fails=0;}
+        catch(e){
+          // Expiring our own short heartbeat deadline frees a socket. It isn't
+          // another failed sensor poll. Polls still detect a lost connection.
+          const beat=BEATS.test(new TextDecoder().decode(piece));
+          if(closed||!beat||(!(piece.length===2&&e.name==='TimeoutError')&&++fails>=4))end();
+        }}}}finally{sending=false;writing=null;stopping=false;}};
     return {
       async write(bytes){if(closed)return false;
         // A heartbeat alone (P) waits behind nothing: behind a slow write the hub would hear nothing for 300 ms and stop the robot.
