@@ -725,3 +725,25 @@ test('timestamped Java and companions move together on rename without changing c
     await assert.rejects(team.saveArtifact({...args,...invalid}));
   }
 });
+
+test('folder autosaves a portable calibration beside the full private calibration and respects outside edits',async t=>{
+  globalThis.DeckCalibrationFile=require('../ui/calibration-file.js');
+  t.after(()=>{delete globalThis.DeckCalibrationFile;});
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  const save=async top=>{
+    const p=JSON.parse(namedRobot());
+    const data={controller:'ftc',robot:{drivetrain:'mecanum'},calibration:{hub:{serial:'private'},chassis:{turnTune:{standard:{at:'2026-12-31',top,least:.08,brake:.002,slowFrom:45,done:2}}}}};
+    Object.assign(p,data);Object.assign(p.setups[0].data,data);
+    team.storage.setItem(PROJECT,JSON.stringify(p));await team.flush();
+  };
+  const path='Comet/Calibrate/Calibration.torquecal';
+  await save(.45);
+  assert.equal(JSON.parse(await readAt(dir,path)).settings.turn.top,.45);
+  await save(.75);
+  const text=await readAt(dir,path);
+  assert.doesNotMatch(text,/private/);
+  assert.equal(JSON.parse(text).settings.turn.top,.75);
+  const writer=await entryAt(dir,path).createWritable({mode:'exclusive'});await writer.write('outside');await writer.close();
+  await assert.rejects(save(.8));
+  assert.equal(await readAt(dir,path),'outside');
+});

@@ -311,7 +311,7 @@
   .cal-sense-note { color: var(--muted); }
   .cal-sense-note.bad { padding: 8px 12px; border: 1px solid var(--warn-line); border-radius: var(--r-ctl); background: var(--warn-bg); color: var(--warn); }
   .cal-sense-rows .bad { color: var(--bad); }
-  .at-route { padding: 0 0 var(--space-3); border-bottom: 1px solid var(--line); }
+  .at-route { padding: 0; margin-bottom: 0; }
   .at-facts > span { color: var(--quiet); }
   .at-run.good { color: var(--ok); }
   .at-run.bad { color: var(--warn); }

@@ -452,6 +452,11 @@
   }
   // Use the robot's last accepted run, never a partial retry or the simulator's own measurements.
   function simulationDrive(project){
+    const response=measuredDrive(project),s=globalThis.DeckCalibrationFile?.active(project);
+    if(!s?.forward&&!s?.strafe)return response;
+    return {...response,...(s.forward?{forward:s.forward}:{}),...(s.strafe?{strafe:s.strafe}:{})};
+  }
+  function measuredDrive(project){
     const ch=project.calibration?.chassis,rec=ch?.byGeneral,motion=ch?.motion;
     // The matched speed of the swerve modules is relative to this
     // chassis's ordinary free speed. It is not a measured distance scale.

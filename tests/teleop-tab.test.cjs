@@ -281,29 +281,29 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   assert.equal(A.cleanName('  Red "left"\n side \\ 2  '),'Red left side 2');assert.equal(A.cleanName('x'.repeat(90)).length,60);assert.equal(A.defaultName({name:'Qualifier'}),'Qualifier (Torque)');assert.equal(A.facts({paths:3,actions:1,seconds:12.34}),'3 paths · 1 action · about 12.3 s');assert.equal(A.facts({paths:1,actions:0,seconds:null}),'1 path');
   let name='',route={name:'Qualifier',paths:3,actions:2,seconds:14.2,stamp:1,problem:'',report:null},why='',block='',sentNote=null,connected=true,made=0,badNames='';const sent=[];
   const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},filesBox={innerHTML:'',addEventListener(){},querySelector(){return null;}},codeBox={innerHTML:''},routePick={innerHTML:'',value:'',parentElement:{hidden:true}},wait=()=>new Promise(r=>setTimeout(r,20));
-  let active='q';const ui=A.create({box,filesBox,codeBox,routePick,routes:()=>[{id:'q',name:'Qualifier'},{id:'f',name:'Final'}],activeRoute:()=>active,pickRoute:async id=>{active=id;route={...route,name:'Final',stamp:3};},route:()=>route,supported:()=>why,calibrationNote:()=>block,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
+  let active='q';const sendButton={setAttribute(k,v){this[k]=v;}};const ui=A.create({sendButton,box,filesBox,codeBox,routePick,routes:()=>[{id:'q',name:'Qualifier'},{id:'f',name:'Final'}],activeRoute:()=>active,pickRoute:async id=>{active=id;route={...route,name:'Final',stamp:3};},route:()=>route,supported:()=>why,calibrationNote:()=>block,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
     send:async out=>{sent.push(out);return 'Built.';},sent:{get:()=>sentNote,set:v=>{sentNote=v;}},connected:()=>connected,busy:()=>'',names:()=>badNames,toRun(){},toPlan(){},toFiles(){},saveFile:async()=>null,copy:async()=>{}});
   ui.refresh();await wait();
   assert.match(box.innerHTML,/<b>Qualifier<\/b><button[^>]+data-at="rename"/);assert.match(box.innerHTML,/3 paths · 2 actions · about 14\.2 s/);assert.match(box.innerHTML,/Not run in Run &amp; review yet/);assert.doesNotMatch(box.innerHTML,/Shows on the Driver Station|Not on the robot yet/);
-  assert.match(box.innerHTML,/<dialog class="at-name"/,'Send to robot asks for the name in a pop-up');assert.match(box.innerHTML,/data-at="send">Send to robot/);assert.equal(ui.name(),'Qualifier (Torque)');
+  assert.match(box.innerHTML,/<dialog class="at-name"/,'Send to robot asks for the name in a pop-up');assert.doesNotMatch(box.innerHTML,/data-at="send"/);assert.equal(sendButton.textContent,"Send to robot");assert.equal(ui.name(),'Qualifier (Torque)');
   // The same route is not written again; a changed one, or a new name, is.
   ui.refresh();await wait();assert.equal(made,1);route={...route,stamp:2,report:{title:'Finished in 13.9 s',level:'ok'}};ui.refresh();await wait();assert.equal(made,2);assert.match(box.innerHTML,/class="at-run ok">Run &amp; review: Finished in 13\.9 s/);
   name='Red left';ui.refresh();await wait();assert.equal(made,3);assert.match(box.innerHTML,/<b>Red left<\/b>/);
   // Save to a file (Export → Autonomous' second sub-tab) has the same code, saved, copied or read; the first sub-tab only sends it.
   assert.match(codeBox.innerHTML,/@Autonomous\(name = &quot;Red left&quot;\)/);assert.match(filesBox.innerHTML,/data-at="save">Save source file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy code/);assert.doesNotMatch(box.innerHTML,/data-at="(save|copy)"|See the code/);
   // A route that cannot be sent, or a robot Torque writes no autonomous for, says why and sends nothing.
-  route={...route,problem:'Add a path first by clicking the field in Path planning.'};ui.refresh();assert.match(box.innerHTML,/Add a path first/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.match(filesBox.innerHTML,/data-at="plan">Open Path planning/);
-  route={...route,problem:''};why='Autonomous on a Control Hub is exported for mecanum and tank drivetrains.';ui.refresh();assert.match(box.innerHTML,/exported for mecanum and tank drivetrains/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.equal(sent.length,0);
+  route={...route,problem:'Add a path first by clicking the field in Path planning.'};ui.refresh();assert.match(box.innerHTML,/Add a path first/);assert.equal(sendButton['data-send-disabled'],'true');assert.match(filesBox.innerHTML,/data-at="plan">Open Path planning/);
+  route={...route,problem:''};why='Autonomous on a Control Hub is exported for mecanum and tank drivetrains.';ui.refresh();assert.match(box.innerHTML,/exported for mecanum and tank drivetrains/);assert.equal(sendButton['data-send-disabled'],'true');assert.equal(sent.length,0);
   // Renaming needs only the route, so Rename… stays on while no code is written for this robot.
   assert.match(box.innerHTML,/data-at="rename">Rename…/);assert.match(filesBox.innerHTML,/data-at="save" disabled/);assert.match(filesBox.innerHTML,/data-at="copy" disabled/);
   // A missing calibration explains the fallback without blocking Send.
   why='';block='This route uses default turn settings.';ui.refresh();await wait();
-  assert.doesNotMatch(box.innerHTML,/default turn settings/);assert.doesNotMatch(box.innerHTML,/data-at="send" disabled/);
+  assert.doesNotMatch(box.innerHTML,/default turn settings/);assert.equal(sendButton['data-send-disabled'],'false');
   assert.match(box.innerHTML,/data-at="rename">Rename…/);assert.match(filesBox.innerHTML,/data-at="save">Save source file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy code/);block='';
   // Device names the robot's active configuration lacks are said above Send to robot, which stays usable. With no robot, the page says nothing about one:
   // the line at the top of Export does (ui/simulation.js exportLink).
-  why='';badNames='A device name this code uses does not match the robot’s active configuration “competition”: lift.';ui.refresh();await wait();assert.doesNotMatch(box.innerHTML,/data-at-names|a device name/i);assert.doesNotMatch(box.innerHTML,/data-at="send" disabled/);
-  connected=false;ui.refresh();assert.doesNotMatch(box.innerHTML,/data-at-names|No robot is connected|No Control Hub is connected|Simulated<\/span>/);assert.match(box.innerHTML,/data-at="send" disabled/);
+  why='';badNames='A device name this code uses does not match the robot’s active configuration “competition”: lift.';ui.refresh();await wait();assert.doesNotMatch(box.innerHTML,/data-at-names|a device name/i);assert.equal(sendButton['data-send-disabled'],'false');
+  connected=false;ui.refresh();assert.doesNotMatch(box.innerHTML,/data-at-names|No robot is connected|No Control Hub is connected|Simulated<\/span>/);assert.equal(sendButton['data-send-disabled'],'true');
   assert.doesNotMatch(box.innerHTML,/data-at="files"/);assert.equal(routePick.parentElement.hidden,false);assert.equal(routePick.value,'q');
   name='';routePick.value='f';await routePick.onchange();await wait();assert.equal(active,'f');assert.equal(routePick.disabled,false);assert.match(box.innerHTML,/<b>Final<\/b>/);
 });
@@ -322,10 +322,10 @@ test('the name pop-up refuses a name something else on the robot has, and typing
 
 test('why Autonomous’ Send to robot is off is the full-size block above its card, once, and not a hover tip only',async()=>{
   let code=null,busy='',stamp=1;const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20)),block=s=>`<div class="notice warn cal-wait"><p>${s}</p></div><section class="cal-card rt-card at-card">`;
-  const ui=A.create({box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>code,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>true,busy:()=>busy,toRun(){},saveFile:async()=>null,copy:async()=>{}});
-  ui.refresh();await wait();assert.ok(box.innerHTML.includes(block('Wait for Torque to generate the autonomous.')));assert.match(box.innerHTML,/data-at="send" disabled data-disabled-reason="Wait for Torque to generate the autonomous\."/);
+  const sendButton={setAttribute(){}};const ui=A.create({sendButton,box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>code,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>true,busy:()=>busy,toRun(){},saveFile:async()=>null,copy:async()=>{}});
+  ui.refresh();await wait();assert.ok(box.innerHTML.includes(block('Wait for Torque to generate the autonomous.')));assert.equal(sendButton.title,'Wait for Torque to generate the autonomous.');
   code={files:{'a/R.java':'x'},name:'R.java',source:'x',opMode:'R'};busy='A check or a tune is running in Mechanisms.';stamp=2;ui.refresh();await wait();ui.refresh();
-  assert.ok(box.innerHTML.includes(block('A check or a tune is running in Mechanisms.')));assert.equal(box.innerHTML.split('A check or a tune is running').length-1,2,'the block and the button’s own reason, not the status line too');
+  assert.ok(box.innerHTML.includes(block('A check or a tune is running in Mechanisms.')));assert.equal(box.innerHTML.split('A check or a tune is running').length-1,1,'one explanation in the card');
   busy='';ui.refresh();assert.doesNotMatch(box.innerHTML,/cal-wait/,'nothing blocks: no block');
 });
 
@@ -445,8 +445,8 @@ test('Export’s tabs follow the save-only flag as it changes, so the website se
   saveOnly=true;tele.refresh();assert.match(t.box.innerHTML,/<h2>TeleOp code<\/h2>/);assert.doesNotMatch(t.box.innerHTML,/data-rt="send"/);
   const a={box:box(),filesBox:box(),get web(){return saveOnly;},route:()=>({name:'Q',paths:1,actions:0,seconds:1,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},
     code:async()=>({files:{'a/Q.java':'x'},name:'Q.java',source:'x',opMode:'Q'}),send:async()=>'ok',sent:{get:()=>null,set(){}},connected:()=>'hub',busy:()=>'',saveFile:async()=>null,copy:async()=>{}};
-  const auto=A.create(a);auto.refresh();await new Promise(r=>setTimeout(r,20));assert.doesNotMatch(a.box.innerHTML,/data-at="send"/);
-  saveOnly=false;auto.refresh();assert.match(a.box.innerHTML,/data-at="send">Send to robot/);
+  a.sendButton={setAttribute(){}};const auto=A.create(a);auto.refresh();await new Promise(r=>setTimeout(r,20));assert.doesNotMatch(a.box.innerHTML,/data-at="send"/);
+  saveOnly=false;auto.refresh();assert.equal(a.sendButton.textContent,'Send to robot');
 });
 
 test('an emptied number box keeps its last value and says so: 0 is never made up',()=>{

@@ -7095,7 +7095,10 @@ r.sensorPlace=sp;
       exportSubSelect(tab,key);
       // Only an explicit save click creates a dated copy. Entering Export,
       // restoring the previous tab and moving focus must never write a file.
-      if(key==='files'&&window.TorqueWorkspace)void (tab==='auto'?autoTab:teleopTab)?.saveCurrent();
+      if(tab==='auto'){
+        if(key==='files')void autoTab?.saveCurrent();
+        else if(!webSaveOnly())void autoTab?.send();
+      }else if(key==='files'&&window.TorqueWorkspace)void teleopTab?.saveCurrent();
     };
     b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.parentElement.querySelectorAll('[data-export-sub]')],other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];exportSubSelect(tab,other.dataset.exportSub.split(':')[1]);other.focus();};}
   for(const b of $$('[data-export-tab]')){b.onclick=()=>exportSelect(b.dataset.exportTab);b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.closest('.flow-steps').querySelectorAll('[role=tab]')].filter(x=>!x.hidden),other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];exportSelect(other.dataset.exportTab);other.focus();};}
@@ -7308,6 +7311,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const competition=()=>window.DeckWiring.competitionHtml(project,hubUsb());
   const teleopTarget=()=>project.controller==='ftc'&&setupConn&&!setupConn.mm?calTargetKey():null;
   function saveGenerated(category,name,text,sources){
+    if(window.TorqueTemporary){
+      const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([text]));
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);return Promise.resolve(name);
+    }
     if(!native)return Promise.reject(Error('Saving needs the desktop app.'));
     if(!window.TorqueWorkspace)return api.simFile('code-save',{name,text});
     if(!save())return Promise.reject(Error('Resolve the robot save error first.'));
@@ -7383,14 +7390,19 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     let devices=null;
     if(xml)try{devices=window.DeckHubSetup.readout(RobotConfig.parse(xml));}catch{}
     const hardware=out.hardware;
-    return window.DeckAutoTab.exportIssues({
+    const imported=window.DeckCalibrationFile.active(project);
+    const issues=window.DeckAutoTab.exportIssues({
       hardware,unverified:!devices,actions:exporter.actions(L().route).length,
       devices,rows:exportProgress()?.rows||{},evidence:kitEvidence(),names:devices?robotNameCheck(read):'',
-      defaults:hardware.drive?.kind!=='swerve'&&(chassisCal?.needsImu?.()||routeTurn()?.measured===false)?'The code uses default turn settings. Run Turn tuning in Calibrate to measure this chassis.':'',
+      defaults:hardware.drive?.kind!=='swerve'&&!imported?.turn&&(chassisCal?.needsImu?.()||routeTurn()?.measured===false)?'The code uses default turn settings. Run Turn tuning in Calibrate to measure this chassis.':'',
       warning,code:out||{},report:project.practice.mode!=='teleop'?lastReport:null
     });
+    if(imported)issues.unshift({title:'Calibration file loaded',text:'Using '+Object.keys(imported).map(k=>({wheels:'wheel balance',turn:'turn tuning',forward:'forward speed',strafe:'strafe speed'})[k]).join(', ')+'. Verify these settings suit this robot before sending.'});
+    return issues;
   }
-  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},folder:!!window.TorqueWorkspace,temporary:!!window.TorqueTemporary,box:$('#export-auto'),filesBox:$('#export-auto-files'),fileStatus:$('#export-auto-receipt'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
+  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},folder:!!window.TorqueWorkspace,temporary:!!window.TorqueTemporary,box:$('#export-auto'),sendButton:$('#export-auto-tab-send'),
+    importFile:text=>{window.DeckCalibrationFile.apply(project,text);lastReport=null;save();},
+    filesBox:$('#export-auto-files'),fileStatus:$('#export-auto-receipt'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
     calibrationKey:()=>{const c=project.calibration;return TU.hash([project.setupId,project.setupName,L().id,exportClass(),project.export.packageName,start,project.robot,
       project.sensors.localization,project.timing,project.tuning,project.kinematics,project.mechanisms,c?.mechs,c?.hub?.readout,c?.hub?.hash,c?.hub?.source,c?.hub?.guessed,c?.chassis,c?.electronics?.left,c?.fieldCamera?.setup,info?.tuning,info?.target]);},
     // This robot's routes, and the one in use: picking one here also picks it in Simulate and clears the previous run.
@@ -7439,7 +7451,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         return `Built on the robot in ${r.seconds} s. ${first}${picked}`;}finally{robotSending--;}},
     // Device names the robot's active configuration does not have: the autonomous would stop at INIT.
     checkConnection:checkSendConnection,visible:()=>exporting&&exportTab==='auto'&&exportSub.auto==='send',
-    issues:autonomousIssues,toSetup:()=>toSetupParts(),toCalibrate:()=>toCalibrate('imucal'),
+    issues:autonomousIssues,
     sent:{get:()=>robotStore.getItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id),set:v=>robotStore.setItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id,v)},
     connected:()=>setupConn&&!!setupConn.mm===(project.controller==='motionmodule')?calTargetKey():null,busy:exportBusy,
     toRun:async()=>{await api.page?.('simulation');selectTab('run');},
@@ -7713,7 +7725,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved();void writeCheckpointFile(project);
       return {ok:true,renamed:true,plan:{...p,configuration:to},text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
     window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,saveProblem:()=>saveProblem,runView,runCode,runAside,runFocus,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
-      wheelPlan,putWheelNames,saveValues:()=>{const code=chassisCal?.code();if(!code)throw Error('Torque has no measured values for this robot yet.');return api.simFile('code-save',{name:'TorqueCalibration.java',text:code});},robotName:()=>autoTarget()?.setupName||'',
+      wheelPlan,putWheelNames,saveCalibration:()=>saveGenerated('Calibrate','Calibration.torquecal',JSON.stringify(window.DeckCalibrationFile.create(project),null,2)),saveValues:()=>{const code=chassisCal?.code();if(!code)throw Error('Torque has no measured values for this robot yet.');return api.simFile('code-save',{name:'TorqueCalibration.java',text:code});},robotName:()=>autoTarget()?.setupName||'',
       hardwareTabs:hardwareHere,guidedDrive:()=>robotSection==='guided',
       diagnostics:()=>hardwareHere()?hardwareTests?.plan():null,
       runHardwareTest:(id,o)=>hardwareTests?.automatic(id,o),

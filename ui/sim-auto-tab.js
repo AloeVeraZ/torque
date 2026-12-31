@@ -10,7 +10,7 @@
   //       code() -> Promise<{files (the autonomous and its check TeleOp), name (the file), source, opMode (as the Driver Station shows it),
   //         checkOpMode (the check TeleOp's)}>,
   //       send(out) -> Promise<text>, sent: {get() -> text, set(text)}, connected(), busy() -> why not now or '', visible(),
-  //       issues(code) -> advisory findings for the selected route, toSetup(), toCalibrate(),
+  //       issues(code) -> advisory findings for the selected route, importFile(text),
   //       toRun() (opens Simulate → Run & review), saveFile(name, text) -> Promise<path|null>, copy(text),
   //       taken(name) -> '' or what else on this robot has that name, checkConnection() -> fresh controller read}
   const sig=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;};
@@ -70,11 +70,12 @@
     const sourceKey=(route,name)=>JSON.stringify([route.name,route.paths,route.actions,route.stamp,name,!!o.motionModule?.(),o.calibrationKey?.()]);
     function make(route,name){const key=sourceKey(route,name);
       if(key===codeKey)return;if(codeKey){said='';savedNote='';}codeKey=key;code=null;codeErr='';
-      Promise.resolve().then(()=>o.code()).then(out=>{if(codeKey===key)code=out;},e=>{if(codeKey===key)codeErr=String(e?.message||e);}).finally(()=>{if(codeKey===key)render();});}
-    let checking=false,reviewing=false;
-    function beginSend(){
+      building=Promise.resolve().then(()=>o.code()).then(out=>{if(codeKey===key)code=out;},e=>{if(codeKey===key)codeErr=String(e?.message||e);}).finally(()=>{if(codeKey===key)render();});}
+    let checking=false,reviewing=false,building;
+    async function beginSend(){
       const route=o.route(),key=sourceKey(route,nameOf(o,route)),target=o.connected();
-      if(!target||checking||reviewing||picking||sending||!code||key!==codeKey||route.problem||o.supported()||o.sendBlock?.()||o.busy())return render();
+      if(target&&!code&&!checking&&!sending&&!picking){render();await building;}
+      if(!target||(o.visible&&!o.visible())||checking||reviewing||picking||sending||!code||target!==o.connected()||key!==codeKey||route.problem||o.supported()||o.sendBlock?.()||o.busy())return render();
       checking=true;said='';noteFor=target;render();
       const current=()=>{
         const live=o.route();
@@ -90,26 +91,47 @@
         review(issues,route,()=>{
           if(!current()||JSON.stringify(issues)!==JSON.stringify(o.issues(code,read)))return changed();
           ask(true);
-        });
+        },current);
       }).catch(e=>{
         checking=false;noteFor=target;said=`It was not sent: ${e?.message||e}`;render();
       });
     }
-    function review(issues,route,proceed){
+    function review(issues,route,proceed,current){
       const dialog=document.createElement('dialog');
       dialog.className='at-review';dialog.setAttribute('aria-labelledby','at-review-title');
-      const fixes={setup:'Open Setup',calibrate:'Open Calibrate',run:'Open Run & review'};
+
       const button=(value,text,primary=false)=>h('button',{type:'submit',value,className:primary?'primary':'secondary'},text);
       show(dialog,h('form',{method:'dialog'},h('h2',{id:'at-review-title'},'Review before sending'),
         h('p',{className:'hint'},route.name),
         h('ul',null,issues.map(({title,text,fix},i)=>h('li',{key:i},h('strong',null,title),h('p',{'data-at-names':title==='Check device names'?'':undefined},text)))),
-        h('div',{className:'button-row'},[...new Set(issues.map(x=>x.fix).filter(Boolean))].map(k=>button(k,fixes[k]))),
+        h('div',{className:'button-row'},o.importFile&&!o.motionModule?.()&&h('button',{type:'button',className:'secondary','data-open-cal':''},'Open file…'),
+          issues.some(x=>x.fix==='run')&&button('run','Open Run & review')),
+        h('input',{type:'file',hidden:true,accept:'.torquecal','data-cal-file':''}),
+        h('p',{role:'alert','data-file-error':''}),
         h('div',{className:'button-row'},button('cancel','Cancel'),button('continue','Continue to send',true))));
       document.body.append(dialog);reviewing=true;
+      const picker=dialog.querySelector('[data-cal-file]'),open=dialog.querySelector('[data-open-cal]');
+      if(open)open.onclick=()=>picker.click();
+      picker.onchange=async()=>{
+        const file=picker.files[0];picker.value='';
+        if(!file)return;
+        const buttons=dialog.querySelectorAll('button');
+        buttons.forEach(b=>b.disabled=true);
+        try{
+          if(!/\.torquecal$/i.test(file.name)||file.size>2000000)throw Error('Choose a .torquecal file under 2 MB.');
+          const text=await file.text();
+          if(!dialog.open)return;
+          if(!current())throw Error('The robot or route changed. Cancel and try again.');
+          o.importFile(text);
+          dialog.close('reload');
+        }catch(e){
+          dialog.querySelector('[data-file-error]').textContent=e instanceof SyntaxError?'This calibration file is damaged.':e.message;
+          buttons.forEach(b=>b.disabled=false);
+        }
+      };
       dialog.onclose=()=>{
         const choice=dialog.returnValue;reviewing=false;show(dialog,null);dialog.remove();
-        if(choice==='setup')return o.toSetup();
-        if(choice==='calibrate')return o.toCalibrate();
+        if(choice==='reload'){render();return beginSend();}
         if(choice==='run')return o.toRun();
         if(choice!=='continue')return;
         proceed();
@@ -127,6 +149,12 @@
       const renameWhy=route.problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':'');
       // block: why only Send waits; the code is still written, saved and copied.
       const block=o.sendBlock?.()||'',sendReason=checking?'Checking the connection…':unavailable||block||(sim?(o.motionModule?.()?'Connect the controller first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
+      if(o.sendButton&&!o.web){
+        o.sendButton.textContent=checking?'Checking…':sending?'Sending…':sendLabel();
+        o.sendButton.title=sendReason||'';
+        o.sendButton.setAttribute('data-send-disabled',String(!!sendReason));
+        o.sendButton.setAttribute('aria-busy',String(checking||sending));
+      }
       // Why Send to robot is off, in the full-size block above it: not a problem already said in red. With no robot,
       // Export's own block says that, and what else is missing (block) is a line in the card: one block at a time.
       const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):sim?'':block||o.busy();
@@ -141,8 +169,6 @@
             route.paths?h('span',{className:'at-run'+(route.report?.level?' '+route.report.level:'')},run):null),
             h('div',{className:'button-row'},planButton||h('button',{type:'button',className:'secondary','data-at':'run'},'Open Run & review'))),
           problem?Note(problem,true):sim&&block&&!o.web?Note(block):null,
-          h('div',{className:'button-row rt-send'},o.web?h('button',{type:'button',className:'primary','data-at':'files'},'Save to a file'):
-            h('button',{type:'button',className:'primary','data-at':'send',...off(sendReason),'aria-busy':checking||sending||undefined},checking?'Checking…':sending?'Sending…':sendLabel())),
           sending||said?h('p',{className:'hint',role:'status','data-at-status':''},sending?'Sending it to the robot and building it there…':said):null),
         h('dialog',{key:'name',className:'at-name','aria-labelledby':'at-name-title'},h('form',{method:'dialog'},h('h2',{id:'at-name-title'},'Name the autonomous'),
           h('p',{className:'hint'},`This is the name ${station()} shows in its Autonomous list.`),
@@ -152,17 +178,17 @@
       if(!box.querySelector?.('dialog[open]'))show(box,Send());
       // Save to a file: this autonomous as the code Send to robot puts on the robot, or why there is none yet (the formats under
       // it can also include companion files).
-      const receipt=o.temporary?'Temporary session. Choose storage to save files.':savedNote;
+      const receipt=savedNote;
       if(o.fileStatus)show(o.fileStatus,receipt||problem?h('p',{className:'hint',role:'status','data-at-saved':''},problem||receipt):null);
       if(o.filesBox)show(o.filesBox,[problem&&!o.fileStatus?h('p',{key:'problem',className:'cal-sense-note bad'},problem):null,
-        h('div',{key:'save',className:'button-row'},planButton,h('button',{type:'button',className:'primary','data-at':'save',...off(o.temporary?'Choose storage to save files.':saving?'Saving…':unavailable)},o.folder?'Save a copy':'Save source file…'),
+        h('div',{key:'save',className:'button-row'},planButton,h('button',{type:'button',className:'primary','data-at':'save',...off(saving?'Saving…':unavailable)},o.folder?'Save a copy':'Save source file…'),
           h('button',{type:'button',className:'secondary','data-at':'copy',...off(unavailable)},'Copy code'),!o.fileStatus&&h('span',{className:'hint',role:'status','data-at-saved':''},receipt))]);
       if(o.codeBox)show(o.codeBox,h(Code,{name:code&&ok?code.name:'',source:code&&ok?code.source:'','data-at-code':'',why:problem?'The code shows here once the route is ready.':'Torque is writing the code…'}));}
     // The pop-up: the name, then what to do with it (send it, or only keep it).
     let saving=false;
     async function saveCurrent(){
       const route=o.route(),expected=sourceKey(route,nameOf(o,route));
-      if(saving||picking||sending||route.problem||o.supported()||o.temporary)return;
+      if(saving||picking||sending||route.problem||o.supported())return;
       const current=()=>{const live=o.route();return !live.problem&&expected===sourceKey(live,nameOf(o,live));};
       saving=true;savedNote='Saving…';render();
       try{
@@ -205,5 +231,5 @@
         return Promise.resolve(o.copy(source)).then(()=>note('Copied.'),()=>note('It could not be copied. Select the code on this page and copy it.'));
       }};
     box.addEventListener('click',click);o.filesBox?.addEventListener?.('click',click);
-    return {refresh:render,saveCurrent,name:()=>nameOf(o,o.route())};}
+    return {refresh:render,send:beginSend,saveCurrent,name:()=>nameOf(o,o.route())};}
   return {create,exportIssues,cleanName,defaultName,facts};});

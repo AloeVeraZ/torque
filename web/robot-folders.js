@@ -18,7 +18,7 @@ export function checkFolders(list){
   for(const s of list){
     if(!s||typeof s.id!=='string'||!s.id||!validName(s,true)||!hashOk(s.hash)||
       names.has(nameKey(s.name))||ids.has(s.id)||
-      (s.sections!==undefined&&(!s.sections||Object.keys(sections).some(key=>!hashOk(s.sections[key])))))throw Error('The robot folder list is damaged.');
+      (s.sections!==undefined&&(!s.sections||Object.keys(sections).some(key=>!hashOk(s.sections[key]))||('portable' in s.sections&&!hashOk(s.sections.portable)))))throw Error('The robot folder list is damaged.');
     names.add(nameKey(s.name));ids.add(s.id);
   }
   return list;
@@ -47,6 +47,12 @@ const stampPattern=/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z(?: \(\d+\))?$/;
 const safeFile=name=>typeof name==='string'&&name.length<=200&&name.trim()===name&&!!name&&
   !/^[.~]|[~.]$|[<>:"/\\|?*\x00-\x1f\x7f\ud800-\udfff]|^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\.|$)/iu.test(name.normalize('NFKC'))&&nameKey(name)!==nameKey(receipt);
 const outside=path=>Object.assign(Error('“'+path+'” changed outside Torque. Move it aside and try again.'),{outside:true});
+const portable={category:'Calibrate',key:'portable',name:'Calibration.torquecal'};
+function sectionList(row){
+  const list=Object.entries(sections).map(([category,name])=>({category,name}));
+  if(row.sections?.portable)list.push(portable);
+  return list;
+}
 function sectionFiles(robot){
   const {torqueOwner,setupId,setupName,robotPreset,model,mechanisms,kinematics,sensors,controller,
     calibration,tuning,timing,orientations,imuSource,practice,layouts,program}=robot;
@@ -57,8 +63,13 @@ function sectionFiles(robot){
     TeleOp:{drivetrain:robot.robot?.drivetrain,mechanisms,kinematics,controls:calibration?.teleop},
     Videos:{practice}
   };
-  return Object.entries(data).map(([category,values])=>({category,name:sections[category],
+  const files=Object.entries(data).map(([category,values])=>({category,name:sections[category],
     body:JSON.stringify({torqueOwner,setupId,setupName,torqueSection:category,...values},null,2)}));
+  if(robot.controller==='ftc'&&robot.robot&&globalThis.DeckCalibrationFile){
+    const report=globalThis.DeckCalibrationFile.create(robot);
+    files.push({...portable,body:JSON.stringify(report,null,2)});
+  }
+  return files;
 }
 
 export async function nestedFolder(dir){
@@ -189,20 +200,21 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
     const fail=()=>outside([row.name,category,name].join('/'));
     if(file.size>32*1024*1024)throw fail();
     const text=await file.text(),hash=await digest(text);
-    if(![row,old,written.get(nameKey(row.name))].some(r=>r?.sections?.[category]===hash))throw fail();
+    if(![row,old,written.get(nameKey(row.name))].some(r=>r?.sections?.[section.key||category]===hash))throw fail();
     const data=JSON.parse(text);
+    if(section.key==='portable'&&data.format==='Torque calibration')return hash;
     if(data.torqueOwner!==owner||data.setupId!==row.id||data.torqueSection!==category)throw fail();
     return hash;
   }
   async function planSections(row,old,files,verify,recovering){
     const sub=await optional(dir,row.name,'dir'),jobs=[];
     for(const section of files){
-      const {category,name,body}=section;
+      const {category,name,body,key=category}=section;
       const parent=sub&&await optional(sub,category,'dir');
       const handle=parent&&await optional(parent,name);
-      if(!recovering&&row.sections[category]===old?.sections?.[category]&&await populated(handle))continue;
+      if(!recovering&&row.sections[key]===old?.sections?.[key]&&await populated(handle))continue;
       const hash=await checkSection(handle,row,section,old);
-      if(hash===row.sections[category])continue;
+      if(hash===row.sections[key])continue;
       jobs.push(async()=>{
         await verify();
         const robot=await dir.getDirectoryHandle(row.name);
@@ -324,13 +336,13 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
     if((await file.getFile()).size)await verifyFile(file,old);
     await verify();
     if(renamed)await retireBundles(sub,old,renamed,verify);
-    if(old.sections)for(const [category,name] of Object.entries(sections)){
+    if(old.sections)for(const {category,name,key} of sectionList(old)){
       const folder=await optional(sub,category,'dir');
       if(!folder)continue;
       const target=await optional(folder,name);
       if(target){
         await verify();
-        try{await checkSection(target,old,{category,name});}
+        try{await checkSection(target,old,{category,name,key});}
         catch(e){if(e.outside)continue;throw e;}
         await folder.removeEntry(name);
       }
@@ -397,8 +409,8 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
       if(!recovering&&old?.sections&&old.source===source&&names.has(nameKey(name))){
         const sub=await optional(dir,name,'dir');
         if(sub&&await populated(await optional(sub,FILE))){
-          let complete=true;
-          for(const [category,file] of Object.entries(sections)){
+          let complete=!!old.sections.portable||robot.controller!=='ftc'||!globalThis.DeckCalibrationFile;
+          for(const {category,name:file} of sectionList(old)){
             const folder=await optional(sub,category,'dir');
             if(!folder||!await populated(await optional(folder,file))){complete=false;break;}
           }
@@ -415,7 +427,7 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
       const files=target&&!target.sections?[]:sectionFiles(robot);
       if(files.length){
         row.sections={};
-        for(const {category,body} of files)row.sections[category]=await digest(body);
+        for(const {category,body,key=category} of files)row.sections[key]=await digest(body);
       }
       const prior=old?.name===name?old:target||null;
       // Detect an external edit before staging a recovery record.

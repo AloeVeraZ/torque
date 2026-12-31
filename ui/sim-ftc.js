@@ -113,6 +113,11 @@
       h.drive.comp=(globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js')).compOf(comp,wheels.map(([,m])=>m));
       if(h.drive.comp)note('Drive motor balance','Measured');
     }
+    const imported=globalThis.DeckCalibrationFile?.active(project);
+    if(imported?.wheels&&wheels.every(([k])=>imported.wheels[k])){
+      h.drive.comp={balance:wheels.map(([k])=>imported.wheels[k].balance),kS:wheels.map(([k])=>imported.wheels[k].kS)};
+      note('Drive motor balance','Calibration file');
+    }
     const response=auto.simulationDrive(project);
     if(response?.forward||response?.strafe){
       h.response={};
@@ -209,6 +214,11 @@
   function podCountSign(project,key){try{const h=autonomousHardware(project),pod=h.pods.find(p=>p.key===key);return pod&&!h.measuredPodEncoders&&Object.values(h.drive.motors).some(m=>m.name===pod.name&&m.mount<0)?-1:1;}catch{return 1;}}
   function nativeTurn(project,turn){
     const ch=project?.calibration?.chassis;
+    const imported=globalThis.DeckCalibrationFile?.active(project)?.turn;
+    if(imported){
+      const H=globalThis.DeckChassisCal||require('./sim-chassis-cal.js');
+      return {...H.turnOf({}),...imported,backwards:turn?.backwards===true,measured:true,which:'file'};
+    }
     if(!ch?.turnTune)return turn;
     const H=globalThis.DeckChassisCal||require('./sim-chassis-cal.js');
     if(!H.imuDone(ch))return H.turnOf({});

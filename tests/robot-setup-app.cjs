@@ -48,7 +48,7 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
       const {Network}=req('./src/network.cjs');Network.prototype.status=async()=>({connected:true,native:true,ssid:'FTC-Sim'});},[ROBOT,STATION,robot.udpPort]);
     const loaded=()=>page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});
     const exportPanel=async()=>{await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');
-      await page.click('#export-tab-auto');await page.click('#export-auto-tab-send');};
+      await page.click('#export-tab-auto');};
     const text=s=>page.textContent(s),finished=()=>page.waitForFunction(()=>/Built on the robot|could not build|It was not sent/.test(document.querySelector('[data-at-status]')?.textContent||''),null,{timeout:90000});
     await loaded();await page.evaluate(()=>window.deck.network());await page.evaluate(host=>window.deck.save({name:'Sim hub',url:host,kind:'ftc'}),ROBOT);await exportPanel();
     // Debug and Calibrate open once Setup has read the robot and its active configuration.
@@ -58,7 +58,7 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     // ---- A: no connection to pick. Setup finds the robot saved for this Wi-Fi, and Export's line names it.
     await page.waitForFunction(()=>/^Connected to .+ over Wi-Fi\.$/.test(document.querySelector('#export-link').textContent),null,{timeout:40000});
     // Setup uses the robot’s matching drive names. Only the two missing mechanism devices need attention.
-    await page.click('[data-at=send]');
+    await page.click('#export-auto-tab-send');
     await page.waitForFunction(()=>/^2 device names in Setup/.test(document.querySelector('dialog.at-review li p[data-at-names]')?.textContent||''),null,{timeout:40000});
     const warning=await text('dialog.at-review li p[data-at-names]');assert.match(warning,/indexer/);assert.match(warning,/turret/);assert.doesNotMatch(warning,/front_left/);
     await page.screenshot({path:path.join(out,'a-names.png')});

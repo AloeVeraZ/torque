@@ -1664,10 +1664,11 @@
 
     // The report to keep and the values for the team's code. Only a real robot has values: the simulated one's never go in that file.
     const reportButtons=()=>{const rec=accepted(),sim=savedSource()==='simulation',day=finite(Date.parse(rec?.at))?new Date(rec.at).toLocaleDateString():'';
-      return `<div class="button-row" data-fca-report><button type="button" class="secondary" data-fca="report">Print the report</button>${rec&&!sim&&H().saveValues?'<button type="button" class="secondary" data-fca="values">Save the values for your code</button>':''}</div>
+      return `<div class="button-row" data-fca-report><button type="button" class="secondary" data-fca="report">Print the report</button>${!sim&&H().saveCalibration?'<button type="button" class="secondary" data-fca="portable">Save calibration file…</button>':''}${rec&&!sim&&H().saveValues?'<button type="button" class="secondary" data-fca="values">Save the values for your code</button>':''}</div>
         <p class="hint">The report is one page about this robot. To keep it as a file, choose Save as PDF in the print window.${sim?'':rec?` The values are the ones Torque saved${day?' on '+esc(day):''}, in TorqueCalibration.java.`:' There are no values for your code until Run All saves its settings.'}</p>${reportSaid?`<p class="hint" role="status" data-fca-report-said>${esc(reportSaid)}</p>`:''}`;};
     let reportSaid='';
     async function reportAct(a){const rec=accepted(),rows=phaseRows().map(r=>r.id==='results'?{...r,run:{...r.run,health:ratingOf(r)}}:r),sim=savedSource()==='simulation';reportSaid='';
+      if(a==='portable'){try{const name=await H().saveCalibration();reportSaid=name?'Saved '+name:'';}catch(e){reportSaid=e.message;}return paint();}
       if(a==='values'){try{const name=await H().saveValues?.();reportSaid=name?`${name} is saved. Put it in OnBot Java or TeamCode, then read its numbers from your op modes.`:'';}catch(e){reportSaid=`The values were not saved: ${e?.message||e}`;}return paint();}
       const end=rows.find(r=>r.id==='results'),when=Date.parse(end?.measuredAt||checkpoint?.at||''),day=ms=>new Date(ms).toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'});
       const map=rows.find(r=>r.id==='corners')?.run;
@@ -2464,7 +2465,7 @@
       }
       if(a==='odometry'&&mode()==='imu'&&secondIds().size)return void start({...sectionPlan(true),single:true});
       if(a==='wheel-names'||a==='wheel-print'||a==='wheel-other-end')return void wheelAct(a);
-      if(a==='report'||a==='values')return void reportAct(a);
+      if(a==='report'||a==='values'||a==='portable')return void reportAct(a);
       if(a==='undo'&&undoToken!==null){
         // Undo puts whole records back, so anything Setup or Calibrate changed since would go too.
         if(JSON.stringify(H().records?.snapshot?.())!==afterRun){undoToken=null;problem='Setup or calibration changed after this tuning, so Torque cannot undo it without losing those changes.';paint();

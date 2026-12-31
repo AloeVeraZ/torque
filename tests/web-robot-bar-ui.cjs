@@ -30,7 +30,7 @@ async function walk(browser,url,width,height,colorScheme){
   await page.waitForFunction(()=>document.querySelector('#sim-setup strong').textContent==='Opened robot');
   await page.click('#sim-setup');await page.locator('#sim-setup-list').getByText(demo,{exact:true}).click();await page.waitForFunction(n=>document.querySelector('#sim-setup strong').textContent===n,demo);
   // Export by mouse: each choice shows its own things, and one green button.
-  await page.click('#export-tab');await page.click('#export-tab-auto');await page.click('#export-auto-tab-files');
+  await page.click('#export-tab');await page.click('#export-tab-auto');const [download]=await Promise.all([page.waitForEvent('download'),page.click('#export-auto-tab-files')]);assert.match(download.suggestedFilename(),/\.java$/);
   await page.waitForFunction(()=>/@Autonomous/.test(document.querySelector('[data-at-code]')?.textContent||''),null,{timeout:30000});
   const green=()=>page.evaluate(()=>[...document.querySelectorAll('#export-view .primary')].filter(b=>b.checkVisibility()).map(b=>b.textContent));
   assert.deepEqual(await green(),[]);await shot('auto-files');await page.click('#sim-export-formats > summary');
@@ -39,7 +39,7 @@ async function walk(browser,url,width,height,colorScheme){
   assert.ok(await shown('#sim-export-onbot'));const [pp]=await Promise.all([page.waitForEvent('download'),page.click('#sim-export-pp')]);assert.match(pp.suggestedFilename(),/\.pp$/);
   assert.equal(await page.locator('#sim-export-ready,#sim-export-checklist,dialog.at-review').count(),0);
   await page.click('#sim-export-formats > summary');
-  await page.click('#export-auto-tab-send');assert.deepEqual(await green(),['Send to robot']);assert.ok(await page.locator('#export-auto [data-at=send]').isDisabled());await shot('auto-send');
+  await page.click('#export-auto-tab-send');assert.deepEqual(await green(),[]);assert.equal(await page.locator('#export-auto [data-at=send]').count(),0);assert.equal(await page.getAttribute('#export-auto-tab-send','data-send-disabled'),'true');await shot('auto-send');
   await page.click('[data-at=rename]');await page.fill('#at-name-input','Left side');await page.click('[data-at-go]');await page.waitForFunction(()=>/Left side/.test(document.querySelector('#export-auto .at-named').textContent));
   await page.waitForFunction(()=>/name = "Left side"/.test(document.querySelector('[data-at-code]')?.textContent||''));
 

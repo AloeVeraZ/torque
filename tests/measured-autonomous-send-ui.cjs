@@ -57,12 +57,12 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
     await page.evaluate(()=>window.deck.page('simulation'));
     await page.waitForFunction(()=>/Route ready to run/.test(document.querySelector('#sim-plan-status')?.textContent),null,{timeout:12000});
     await page.evaluate(()=>window.deck.page('export'));
-    await page.waitForSelector('#export-auto [data-at="send"]:not([disabled])',{timeout:8000}).catch(async err=>{
+    await page.waitForSelector('#export-auto-tab-send[data-send-disabled="false"]',{timeout:8000}).catch(async err=>{
       const screen=await page.evaluate(()=>[state.page,document.querySelector('#export-link')?.textContent,document.querySelector('#export-auto')?.textContent,document.querySelector('#sim-run-status')?.textContent]);
       throw Error(screen.join('\n'),{cause:err});
     });
     assert.doesNotMatch(await page.locator('#export-auto').innerText(),/might run into something|both bumpers/);
-    await page.click('#export-auto-tab-files');
+    await page.press('#export-auto-tab-send','ArrowRight');
     await page.click('#sim-export-formats summary');
     const className=page.locator('#sim-export-class');
     await className.fill('RevisedAutoRoute');
@@ -81,20 +81,19 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
       assert.match(await report.innerText(),/Path 2 might run into something/);
       await report.locator('[value=continue]').click();
     };
-    await page.click('#export-auto-files [data-at="save"]');
+    await page.click('#export-auto-tab-files');
     await page.waitForFunction(()=>document.querySelector('[data-at-saved]')?.textContent.includes('Saved'));
     assert.equal(await page.locator('#sim-export-ready,dialog.at-review').count(),0);
-    await page.click('#export-auto-tab-send');
     await app.evaluate(()=>{global.measuredSend.offline=true;});
-    await page.click('#export-auto [data-at=send]');
+    await page.click('#export-auto-tab-send');
     await page.waitForFunction(()=>document.querySelector('[data-at-status]')?.textContent.includes('Hub unreachable'),null,{timeout:5000});
     assert.equal(await page.locator('dialog[open]').count(),0);
     assert.equal(await app.evaluate(()=>{global.measuredSend.offline=false;return global.measuredSend.invocations.length;}),0);
-    await page.click('#export-auto [data-at=send]');
+    await page.click('#export-auto-tab-send');
     await page.click('dialog.at-review [value=cancel]');
     assert.equal(await app.evaluate(()=>global.measuredSend.invocations.length),0);
 
-    await page.locator('#export-auto [data-at="send"]').click();
+    await page.locator('#export-auto-tab-send').click();
     await review();await page.locator('#export-auto dialog[open] [data-at-go]').click();
     await page.waitForFunction(()=>/Built on the robot/.test(document.querySelector('[data-at-status]')?.textContent),null,{timeout:6000})
       .catch(async e=>{throw Error(await page.locator('#export-auto').innerText(),{cause:e});});
@@ -113,9 +112,22 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
     assert.match(math,/\/4\*0\.02125/);
     assert.match(math,/\/4\*0\.035625/);
     assert.match(math,/DRIVE_ENCODER_SIGN/);
+    assert.equal(await page.locator('#export-auto [data-at=send]').count(),0);
+    await page.click('#export-auto-tab-send');
+    const dialog=page.locator('dialog.at-review[open]');
+    const [picker]=await Promise.all([page.waitForEvent('filechooser'),dialog.locator('[data-open-cal]').click()]);
+    assert.equal(await picker.element().getAttribute('accept'),'.torquecal');
+    const calibration={format:'Torque calibration',version:1,drivetrain:'mecanum',settings:{turn:{top:.738,least:.12,brake:.002,slowFrom:50,done:2}}};
+    calibration.settings.wheels=Object.fromEntries(['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>[k,{balance:i===0?.939:1,kS:.02}]));
+    await picker.setFiles({name:'test.torquecal',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(calibration))});
+    await page.waitForSelector('dialog.at-review[open] :text("Calibration file loaded")',{timeout:6000});
+    assert.match(await page.locator('[data-at-code]').textContent(),/turnTop=0\.738/);
+    assert.match(await page.locator('[data-at-code]').textContent(),/DRIVE_BALANCE = \{0\.939/);
+    await dialog.locator('[value=cancel]').click();
+    assert.equal(await app.evaluate(()=>global.measuredSend.invocations.length),1);
     // A live configuration mismatch must fail before any new source file is uploaded.
     await app.evaluate((_e,changed)=>{global.measuredSend.changed=changed;},xml.replace('name="armServo" port="0"','name="armServo" port="1"'));
-    await page.locator('#export-auto [data-at="send"]').click();
+    await page.locator('#export-auto-tab-send').click();
     await review();await page.locator('#export-auto dialog[open] [data-at-go]').click();
     await page.waitForFunction(()=>/active configuration or route changed/.test(document.querySelector('[data-at-status]')?.textContent),null,{timeout:6000});
     assert.equal(await app.evaluate(()=>{global.measuredSend.changed=null;return global.measuredSend.invocations.length;}),1);
