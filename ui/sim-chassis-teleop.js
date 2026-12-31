@@ -584,11 +584,24 @@
     const r=s.rate,err=target-h,ahead=target-(h+r*k.lag),slow=Math.abs(r)<TURN_LAW.still;
     if(s.there){if(Math.abs(err)>2*k.done)s.there=false;}else if(Math.abs(err)<=k.done&&slow)s.there=true;
     let want=0;
-    if(!s.there&&Math.abs(ahead)>.5*k.done){let mag=k.top*Math.min(1,Math.abs(ahead)/k.slowFrom);
+    if(!s.there&&Math.abs(ahead)>.5*k.done){const x=Math.abs(ahead)/k.slowFrom;
+      let cap=k.top,mag=cap*Math.min(1,x);
+      if(k.approach>0){
+        cap=k.approach+(k.top-k.approach)*(.5-.5*Math.cos(Math.PI*Math.min(1,Math.max(0,x-1))));
+        mag=cap*(.5-.5*Math.cos(Math.PI*Math.min(1,x)));
+      }
       if(Math.sign(ahead)!==s.way){s.way=Math.sign(ahead);s.push=0;}
       s.push=slow?Math.min(3*k.least,Math.max(s.push,.5*k.least)+dt*2*k.least):Math.max(.5*k.least,Math.min(s.push,k.least)-dt*3*k.least);mag=Math.max(mag,s.push);
-      want=Math.max(-k.top,Math.min(k.top,Math.sign(ahead)*mag-k.brake*r));}
+      want=Math.max(-cap,Math.min(cap,Math.sign(ahead)*mag-k.brake*r));}
     else s.push=0;
+    if(k.approach>0&&Math.abs(err)<4){
+      if(Math.abs(err)<=k.done||Math.abs(r)>2)s.pulseEnd=0;
+      else if(t>=(s.pulseReady||0)){
+        s.pulseEnd=t+Math.min(.095,.012+.029*Math.abs(err));
+        s.pulseReady=s.pulseEnd+.12;
+      }
+      return s.sent=t<s.pulseEnd?Math.sign(err)*Math.min(k.approach,k.least):0;
+    }
     const sent=s.sent,step=dt/TURN_LAW.ramp;
     s.sent=Math.abs(want)<Math.abs(sent)||want*sent<0?want:sent+Math.max(-step,Math.min(step,want-sent));
     return s.sent;}

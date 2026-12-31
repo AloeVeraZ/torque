@@ -1216,3 +1216,32 @@ public class Station {
     assert.deepEqual(out,['listening=true','loop runs=true','uncommanded CR servo left alone=true','CR servo runs=true','a CR servo without PWM disable stops on expiry=true','a newer connection stops it=true','its pulse=Torque Debug disconnected.','readings after the clock went back=true','motor runs=true','a quiet link stops it with the clock set back=true','the webcam says it failed=true','crash=none','the next page is not hung up on=true','a full queue drops stale motion=true']);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('pivot curve blends full travel into the approach limit and stops at zero',()=>{
+  const k={top:1,approach:.6,least:.03,slowFrom:20,brake:0,lag:0,done:.1};
+  for(const [left,expected] of [[90,1],[40,1],[30,.8],[20,.6],[10,.3],[0,0]]){
+    const s=T.turnState();
+    T.turnStep(s,left,0,0,k);
+    assert.ok(Math.abs(T.turnStep(s,left,0,.5,k)-expected)<1e-6);
+  }
+});
+
+test('pivot speed check reports rest and oscillations from the simulated Hub',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    const data=SIM.replace('f[0], 1, 2);','f[0], 1, Double.parseDouble(f[2])*.005);')
+      .replace('      u.run();','      u.testAngle = Double.parseDouble(f[2]); u.automatic = true; u.top = u.most; u.approach = Math.min(.6,u.top); u.slowFrom = 20; u.least = .18; u.scale = s.sign; u.run();');
+    fs.writeFileSync(path.join(dir,'Sim.java'),data);compile(dir,['Sim.java']);
+    const rows=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','angles-auto:1:90:.25','angles-auto:1:25:.25','angles-auto:1:90:1'],{encoding:'utf8'}).trim().split(/\r?\n/);
+    for(const row of rows){
+      const r=JSON.parse(row);
+      assert.equal(r.turns.length,2);
+      for(const turn of r.turns){
+        assert.ok(turn.quiet&&turn.settled&&turn.crossings<=2);
+        assert.ok(Math.abs(turn.final-turn.target)<=r.tolerance);
+        assert.equal(typeof turn.quiet,'boolean');assert.ok(Number.isInteger(turn.crossings));
+        assert.equal(r.tolerance,Math.abs(turn.target)*.005);
+      }
+    }
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

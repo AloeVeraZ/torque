@@ -668,7 +668,7 @@ public class TorqueDebug extends LinearOpMode {
         final List<Integer> drive = new ArrayList<>(); final List<Double> powers = new ArrayList<>(); String missing = "";
         // The extra field is the test angle in degrees or the starting power for a tuning.
         int end = f.length; double extra = 1;
-        if ((f.length - 12) % 2 == 1) { extra = Double.parseDouble(f[f.length - 1]); end--; }
+        if ((f.length - 12) % 2 == 1) { extra = Double.parseDouble(targetTest ? f[f.length - 1].split(":")[0] : f[f.length - 1]); end--; }
         // A motor's power, or power:start:balance when Calibrate measured what that wheel needs (TorqueDebugTurn.wheels).
         final double[] starts = new double[f.length], balances = new double[f.length]; boolean boosted = false;
         for (int i = 12; i + 1 < end; i += 2) {
@@ -682,6 +682,8 @@ public class TorqueDebug extends LinearOpMode {
         TorqueDebugTurnHub robot = new TorqueDebugTurnHub(this, device, pin, drive, mnt);
         // Every turn belongs to the connection that started it: a new one never picks up a turn it did not start.
         robot.owner = owner;
+        boolean pivot = targetTest && end < f.length && f[end].contains(":");
+        if (pivot) tol = extra * .005;
         TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol);
         t.pinpoint = pin; t.most = clamp(extra, 0.5, 1); t.automatic = automatic; t.only = keep;
         t.top = clamp(Double.parseDouble(f[4]), 0.1, 1); t.least = clamp(Double.parseDouble(f[5]), 0.02, 0.3); t.slowFrom = clamp(Double.parseDouble(f[6]), 10, 180);
@@ -702,7 +704,14 @@ public class TorqueDebug extends LinearOpMode {
                 if (end == f.length || !Double.isFinite(extra) || extra < 20 || extra > 90 || Math.abs(scale) < .5 || Math.abs(scale) > 2) {
                     t.state = "problem: The relative turn needs a target from 20° to 90° and a valid heading scale."; t.finished = true; return;
                 }
-                t.testAngle = extra; t.top = Math.min(t.top, .45);
+                t.testAngle = extra;
+                if (pivot) {
+                    t.approach = Double.parseDouble(f[end].substring(f[end].indexOf(':') + 1));
+                    if (!(t.approach >= .25 && t.approach <= Math.min(.8, t.top))) {
+                        t.state = "problem: Invalid approach power."; t.finished = true; return;
+                    }
+                    t.slowFrom = 20;
+                } else t.top = Math.min(t.top, .45);
             }
             for (int m : t.motors) if (motorCut[m] || motorPower[m] != 0 || loopOn(false, m) != null) {
                 t.state = "problem: A drive motor is busy or stopped by the current limit."; t.finished = true; return;
@@ -1388,7 +1397,7 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     String manifest() {
-        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseLineMax\":" + TorqueChassisLine.MAX_POWER + ",\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true");
+        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseLineMax\":" + TorqueChassisLine.MAX_POWER + ",\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true,\"pivotRamp\":true");
         b.append(",\"controlHubSerial\":").append(str(com.qualcomm.robotcore.util.Device.getSerialNumberOrUnknown()));
         List<String> motorPorts = new ArrayList<>();
         for (DcMotorEx motor : motors) {
@@ -1686,6 +1695,7 @@ final class TorqueDebugTurn implements Runnable {
     static final double[] TEST_ANGLES = {90, 0, -90, 0, 180, 0};
 
     // The law: the numbers it turns by, and its state for one turn.
+    double approach = 0, pulseEnd, pulseReady; int crossings;
     double top = 0.25, least = 0.07, slowFrom = 60, brake = 0.002, done = 2, lag = 0.02;
     /** The turn power IMU tuning starts at (the team's Turn power, 50% to 100%): it goes up from there to 100%. */
     double most = 1;
@@ -1775,7 +1785,7 @@ final class TorqueDebugTurn implements Runnable {
     static double wrap(double degrees) { return degrees - 360.0 * Math.round(degrees / 360.0); }
 
     /** A new turn: the law starts again. */
-    void begin() { at = Double.NaN; last = Double.NaN; rate = 0; sent = 0; push = 0; way = 0; there = false; }
+    void begin() { pulseEnd = pulseReady = 0; at = Double.NaN; last = Double.NaN; rate = 0; sent = 0; push = 0; way = 0; there = false; }
 
     /** One step of the turn law towards target (degrees), with the heading h now and t seconds. Returns the turn power. */
     double step(double target, double h, double t) {
@@ -1786,11 +1796,26 @@ final class TorqueDebugTurn implements Runnable {
         if (there) { if (Math.abs(err) > 2 * done) there = false; } else if (Math.abs(err) <= done && slow) there = true;
         double want = 0;
         if (!there && Math.abs(ahead) > 0.5 * done) {
-            double mag = top * Math.min(1, Math.abs(ahead) / slowFrom);
+            double x = Math.abs(ahead) / slowFrom;
+            double mag = top * Math.min(1, x);
+            double cap = top;
+            if (approach > 0) {
+                cap = approach + (top - approach) * (.5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x - 1))));
+                mag = cap * (.5 - .5 * Math.cos(Math.PI * Math.min(1, x)));
+            }
             if (Math.signum(ahead) != way) { way = Math.signum(ahead); push = 0; }
             push = slow ? Math.min(3 * least, Math.max(push, 0.5 * least) + dt * 2 * least) : Math.max(0.5 * least, Math.min(push, least) - dt * 3 * least); mag = Math.max(mag, push);
-            want = Math.max(-top, Math.min(top, Math.signum(ahead) * mag - brake * r));
+            want = Math.max(-cap, Math.min(cap, Math.signum(ahead) * mag - brake * r));
         } else push = 0;
+        if (approach > 0 && Math.abs(err) < 4) {
+            if (Math.abs(err) <= done || Math.abs(r) > 2) pulseEnd = 0;
+            else if (t >= pulseReady) {
+                pulseEnd = t + Math.min(.095, .012 + .029 * Math.abs(err));
+                pulseReady = pulseEnd + .12;
+            }
+            sent = t < pulseEnd ? Math.copySign(Math.min(approach, least), err) : 0;
+            return sent;
+        }
         double step = dt / RAMP;
         sent = Math.abs(want) < Math.abs(sent) || want * sent < 0 ? want : sent + Math.max(-step, Math.min(step, want - sent));
         return sent;
@@ -1924,6 +1949,7 @@ final class TorqueDebugTurn implements Runnable {
         begin(); lag = lagHere();
         double t0 = robot.seconds(), start = read(), target = relative ? start + requested : requested;
         double dir = Math.signum(target - start), far = 0, arrive = -1, thereAt = -1, t = 0;
+        crossings = 0; double side = dir;
         double err0 = Math.abs(target - start); boolean near = false, held = false; int wrong = 0;
         double[] peak = {0};
         countStill(start, t0);
@@ -1937,6 +1963,7 @@ final class TorqueDebugTurn implements Runnable {
             if (t > 1.5 && Math.abs(target - start) >= 20 && Math.abs(h - start) < 5) { blind = true; break; }
             if (Math.abs(target - h) <= 0.5 * err0) near = true;
             if (dir != 0 && !near && (h - start) * -dir > 20) { if (++wrong >= 2) { runaway = true; break; } } else wrong = 0;
+            if (Math.abs(target-h) > tolerance && Math.signum(target-h) != side) { crossings++; side = -side; }
             far = Math.max(far, (h - target) * dir);
             if (arrive < 0 && Math.abs(target - h) <= tolerance) arrive = t;
             power(step(target, h, t));
@@ -1996,7 +2023,7 @@ final class TorqueDebugTurn implements Runnable {
             }
             if (turns.length() > 0) turns.append(',');
             turns.append(String.format(java.util.Locale.US,
-                    "{\"target\":%.2f,\"peak\":%.2f,\"final\":%.2f,\"settled\":%s,\"seconds\":%.2f}", r[3], r[4], r[5], r[6] == 1, r[7]));
+                    "{\"target\":%.2f,\"peak\":%.2f,\"final\":%.2f,\"settled\":%s,\"seconds\":%.2f,\"quiet\":%s,\"crossings\":%d}", r[3], r[4], r[5], r[6] == 1, r[7], r[8] == 1, crossings));
             if (r[8] == 0) break;
         }
         if (!alive()) return;

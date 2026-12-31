@@ -69,7 +69,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     assert.equal(done.results,'done',await pane.innerText());
     assert.equal(await pane.locator('[data-fca=odometry]').count(),0,'no odometry part without an odometry sensor');
     assert.equal(done['test:odometry-line'],'skipped');
-    assert.ok(Object.entries(done).every(([id,state])=>state===(id==='test:odometry-line'?'skipped':'done')),JSON.stringify(done));
+    assert.ok(Object.entries(done).every(([id,state])=>state===(['test:odometry-line','test:heading-finish'].includes(id)?'skipped':'done')),JSON.stringify(done));
     assert.deepEqual(await page.evaluate(()=>rig.runs),[core]);
     const last=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.runs.at(-1));
     assert.deepEqual(last.tests.map(t=>t.id),ids);

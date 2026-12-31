@@ -18,7 +18,7 @@
     {id:'turn-response',title:'Turn response',detail:floor+' Torque sends one short pulse in each direction and records the heading change.'},
     {id:'relative-turn',title:'Relative turns to a target',detail:floor+' Torque turns left and then right by the selected angle.'},
     {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque checks both stops on each round trip. On supported Hubs, a pass increases power from 25% to 30%, then 35%. External odometry measures travel separately from the drive encoders.'},
-    {id:'heading-finish',title:'Heading settling time',detail:floor+' Torque compares two 30° round trips, then verifies the faster approach at 20°, a random angle and 90°. Keep clear for ten turns.'},
+    {id:'heading-finish',title:'Heading settling time',detail:floor+' Torque tests short and long pivots in both directions up to 100% power. Final error must stay within 0.5% of each turn.'},
     {id:'imu-orientation',title:'Verify a turn by hand',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
     {id:'motor-encoder',title:'Motor response and encoder ports on a stand',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'}
   ];
@@ -59,6 +59,7 @@
     return (moves?live.drive:live.hub)||(moves&&id!=='relative-turn'&&id!=='heading-finish'?live.motion:'')||
       (id==='motor-encoder'&&!live.manifest?.chassisPulseCurrent?'Torque is putting the current Torque Debug on the robot, which measures current during each motor pulse. This check can run once its readings come.':'')||
       ((id==='relative-turn'||id==='heading-finish')&&!live.manifest?.relativeTurn?'Torque is putting the current Torque Debug on the robot. This check can run once its readings come.':'')||
+      (id==='heading-finish'&&!live.manifest?.pivotRamp?'Update Torque Debug to measure pivot speeds.':'')||
       (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?
         useDrive(project,live.manifest)?'Run Motor and encoder response and check wheel directions. This estimate needs four working drive encoders and live IMU readings.':
           'Torque needs live position readings from the odometry sensor in Setup → Configure for the straight-line check.':'');
@@ -470,24 +471,47 @@
     }
   }
 
-  // Change one variable only. Compare the same left/right pair at the same power.
-  async function headingFinish(gains,run,random=Math.random){
-    const rounds=[],base=gains.slowFrom,trial=Math.max(20,Math.round(base*.75));
-    const summary=problem=>({rounds,base,trial,problem,slowFrom:problem?base:trial});
-    if(trial>=base)return summary('Already at the shortest approach. Kept the current settings.');
-    for(const angle of [30,30,20,40+Math.floor(random()*31),90]){
-      const pair=await run(angle,rounds.length?trial:base,rounds.length+1);
-      const {turns}=turnMetrics(pair);
-      if(turns.length!==2||turns.some(t=>Math.abs(Math.abs(t.target)-angle)>.1||t.seconds<=0||!t.settled))
-        throw Error('The robot did not settle at both targets. Kept the current settings.');
-      const seconds=turns.reduce((sum,t)=>sum+t.seconds,0)/2;
-      rounds.push({angle,seconds,turns});
-      if(turns.some(t=>Math.abs(t.error)>gains.done||t.overshoot>Math.max(3,gains.done*2)))
-        return summary('A turn missed tolerance or overshot. Kept the current settings.');
-      if(rounds.length===2&&(seconds>rounds[0].seconds*.95||turns.some((t,i)=>t.seconds>rounds[0].turns[i].seconds+.05)))
-        return summary('The shorter approach was not consistently faster. Kept the current settings.');
+  function firstLinePower(line){
+    return line?.pairs?.find(p=>lineLevels.includes(p.limit)&&lineScore(p,line.goal)<=1)?.limit??linePower;
+  }
+  // Only raise travel power after a complete, quiet pair. Freeze approach power
+  // on the first miss and retest the same angle before going any faster.
+  async function headingFinish(gains,run,random=Math.random,start=.25){
+    const rounds=[],base=gains.slowFrom;
+    // Reuse the random targets so elapsed times compare equal distances.
+    const angle=70+Math.floor(random()*21),short=20+Math.floor(random()*11);
+    let best=null,locked=false,fastest=Infinity,quickestShort=Infinity;
+    async function test(top,approach,angle){
+      const {turns}=turnMetrics(await run(angle,top,approach,rounds.length+1));
+      if(turns.length!==2||turns.some(t=>Math.abs(Math.abs(t.target)-angle)>.1||t.seconds<=0||t.quiet!==true))
+        throw Error('The robot did not come to rest at both targets. Stopped the speed check.');
+      const ok=turns.every(t=>t.settled&&Math.abs(t.error)<=angle*.005+1e-8&&t.overshoot<=Math.max(2,angle*.03)&&t.crossings<=2);
+      rounds.push({angle,top,approach,turns,ok,seconds:(turns[0].seconds+turns[1].seconds)/2});
+      return ok;
     }
-    return summary('');
+    for(let pct=Math.round(start*100);pct<=100;pct=Math.min(100,(Math.floor(pct/10)+1)*10)){
+      const top=pct/100;
+      let approach=locked||pct>80?best.approach:top;
+      if(!await test(top,approach,angle)){
+        if(!best||approach===best.approach)break;
+        locked=true;approach=best.approach;
+        if(!await test(top,approach,angle))break;
+      }
+      // Small pivots exercise the approach without a long acceleration.
+      let travel=rounds.at(-1).seconds;
+      if(!locked&&pct<=80&&(!await test(top,approach,short)||rounds.at(-1).seconds>quickestShort)){
+        if(!best)break;
+        locked=true;approach=best.approach;
+        if(!await test(top,approach,angle))break;
+        travel=rounds.at(-1).seconds;
+      }
+      if(travel<=fastest){
+        fastest=travel;best={top,approach};
+        if(!locked&&pct<=80)quickestShort=rounds.at(-1).seconds;
+      }
+      if(pct===100)break;
+    }
+    return {rounds,base,slowFrom:20,...best,problem:best?'':'No speed passed both directions. Kept the previous turn settings.'};
   }
   async function diagnostic(id,ctx,{angle=45,goal=6}={}){
     const {debug,ch,project,up,mount,wheels,roles}=ctx,names=wheels.map(m=>m.name),yaw=()=>imuCal().yawReader('hub',ch.imu,up),read=yaw();
@@ -531,15 +555,21 @@
       // The two turns, made once more when both came back and did not both settle: one bad look is no answer. With one turn the robot
       // was not at rest, so another job would turn it further from where it began.
       if(id==='heading-finish'){
-        const result=await headingFinish(gains,async(degrees,slowFrom,index)=>{
+        if(!ctx.manifest?.pivotRamp)throw Error('Update Torque Debug to measure pivot speeds.');
+        const row=project.calibration?.tuningProgress?.['control-hub']?.rows?.['test:odometry-line'];
+        const line=row?.run?.tests?.find(t=>t.id==='odometry-line')?.readings;
+        const saved=project.calibration?.chassis?.lineStart;
+        const start=saved?.hardware===auto().dependency(project,'drive')&&lineLevels.includes(saved.power)?saved.power:
+          row?.state==='done'&&line?.pairs?firstLinePower(line):linePower;
+        const result=await headingFinish(gains,async(degrees,top,approach,index)=>{
           if(!ctx.current())throw Error('Stopped before the next turn.');
-          ctx.say('Heading check '+index+' of 5 · '+degrees+'° each way');
-          return diagnostic('relative-turn',{...ctx,finishSlow:slowFrom},{angle:degrees});
-        });
+          ctx.say('Pivot '+index+' · '+degrees+'° each way · '+Math.round(top*100)+'% travel · '+Math.round(approach*100)+'% approach');
+          return diagnostic('relative-turn',{...ctx,finishSlow:20,pivot:{top,approach}},{angle:degrees});
+        },Math.random,start);
         return {...result,hardware:auto().dependency(project,'drive'),settings:gains};
       }
       let metrics;
-      const walk=await teleop().walkPowers([Math.min(.45,gains.top)],async(top,again)=>{
+      const walk=await teleop().walkPowers([ctx.pivot?.top??Math.min(.45,gains.top)],async(top,again)=>{
         checkHub();
         const n=Math.floor(Math.random()*1e8),command=teleop().turnLineOf({job:'check',id:n,tolerance:gains.done,turn:{...gains,top,slowFrom:ctx.finishSlow??gains.slowFrom},
           heading:{kind:'hub',name:ch.imu},mount:{logo:mount.hubLogo,usb:mount.hubUsb},scale:up.sign*expected.sign,
@@ -554,11 +584,11 @@
         // Same reply window as Hub turn tuning. No command is resent.
         },()=>!!reply,false,null,imuCal().LIMITS.replyS);
         try{
-          if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle)===false)throw Error('Torque Debug did not start the turn.');
+          if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle+(ctx.pivot?':'+ctx.pivot.approach:''))===false)throw Error('Torque Debug did not start the turn.');
           await capture;
         }catch(e){ctx.stop();await capture.catch(()=>{});throw e;}
         if(!reply?.result)throw Object.assign(Error(headingFailure((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,''))),{aborted:true});
-        metrics=turnMetrics(JSON.parse(reply.result));return metrics.turns.length<2?undefined:metrics.turns.every(t=>t.settled);
+        metrics=turnMetrics(JSON.parse(reply.result));return ctx.pivot||metrics.turns.length<2?undefined:metrics.turns.every(t=>t.settled);
       });
       const title=catalog.find(t=>t.id===id).title,problem=metrics.turns.length<2?`${title} made one turn that did not come to rest, so Torque did not turn the robot back.`:
         walk.issue>=0?`${walk.words(title)} Both target turns must settle.`:'';
@@ -670,7 +700,7 @@
       result={...raw,agrees:raw.axis===raw.expected.axis&&raw.sign===raw.expected.sign};
       if(!result.agrees)issue='The recorded turn disagrees with the mounting in Setup → Mechanisms.';
     }else if(id==='heading-finish'){
-      if(!Array.isArray(raw.rounds)||raw.rounds.length>5||!raw.problem&&raw.rounds.length!==5)return null;
+      if(!Array.isArray(raw.rounds)||raw.rounds.length>18||!raw.problem&&!raw.approach&&raw.rounds.length!==5)return null;
       try{for(const pair of raw.rounds)turnMetrics({...pair,tolerance:raw.settings.done});}catch{return null;}
       result=raw;issue=raw.problem||'';
     }else if(id==='relative-turn'){
@@ -766,8 +796,8 @@
   }
   function resultLines(id,r){
     if(id==='heading-finish')return [...r.rounds.map((a,i)=>
-      (i?'Trial':'Baseline')+' · '+a.angle+'° · '+f(a.seconds,2)+' s average · '+f(Math.max(...a.turns.map(t=>Math.abs(t.error))),1)+'° worst error'),
-      r.problem||'Start slowing at '+r.slowFrom+'° instead of '+r.base+'°.'];
+      (a.top?Math.round(a.top*100)+'% / '+Math.round(a.approach*100)+'% '+(a.ok?'passed':'missed'):i?'Trial':'Baseline')+' · '+a.angle+'° · '+f(a.seconds,2)+' s average · '+f(Math.max(...a.turns.map(t=>Math.abs(t.error))),1)+'° worst error'),
+      r.problem||(r.approach?'Kept '+Math.round(r.top*100)+'% travel and '+Math.round(r.approach*100)+'% approach.':'Start slowing at '+r.slowFrom+'° instead of '+r.base+'°.')];
     if(id==='imu-still')return [`Axis ${r.axis}. Standard deviation ${f(r.noise,2)}° and signed drift ${f(r.drift,2)}°/s over ${f(r.duration,2)} s and ${r.samples} samples.`];
     if(id==='imu-orientation')return [`Observed ${f(r.turned)}° left around hub axis ${r.axis}. The reading ${r.sign>0?'increased':'decreased'}.`,
       r.agrees?'The axis and sign match the mounting in Setup → Mechanisms.':`Setup expects axis ${r.expected.axis} and ${r.expected.sign>0?'an increasing':'a decreasing'} reading. Check the Control Hub mounting.`];
@@ -1027,5 +1057,5 @@
     });
     return {plan,refresh(){if(active&&!active.valid())stop('The robot or the page changed while recording. Start again.');paint();},stop,busy:()=>!!active,automatic};
   }
-  return {catalog,headingFinish,automaticIds,guidedIds,create,availability,hubImuName,robotImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
+  return {catalog,firstLinePower,headingFinish,automaticIds,guidedIds,create,availability,hubImuName,robotImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
 });

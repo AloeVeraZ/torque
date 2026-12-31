@@ -2124,6 +2124,6 @@ test('a new heading check alone reuses verified wheel checks and does not restar
     pane.shown(true);
     const result=await pane.start({single:true,checks:['imu-still','motor-encoder'],tests:['heading-finish']});
     assert.deepEqual(calls,['heading-finish'],result.text);
-    assert.match(state.asked,/ten turns/);
+    assert.match(state.asked,/36 turns.*100%/);
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
 });

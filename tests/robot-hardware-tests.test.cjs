@@ -884,8 +884,17 @@ test('stationary drift waits through silence and starts a clean sample after a W
   }finally{clearInterval(timer);}
 });
 
-test('heading settling compares equal angles and keeps the old approach on a miss',async()=>{
- const run=async(fail,slow)=>H.headingFinish({slowFrom:80,done:2},async(angle,from,i)=>({tolerance:2,turns:[angle,-angle].map(target=>({target,final:target,peak:target+(i===fail?6:0),settled:true,seconds:slow||i===1?1:.8}))}),()=>.5);
- const good=await run();assert.deepEqual(good.rounds.map(r=>r.angle),[30,30,20,55,90]);assert.equal(good.slowFrom,60);
- assert.equal((await run(4)).slowFrom,80);assert.equal((await run(null,true)).slowFrom,80);
+test('pivot sweep starts at the lowest passing line, freezes the approach on oscillation and keeps the last pair',async()=>{
+  const pose=x=>({pose:{x,y:0,h:0}});
+  const start=H.firstLinePower({goal:6,pairs:[{limit:.25,out:pose(2),back:pose(0)},{limit:.30,out:pose(6),back:pose(0)}]});
+  assert.equal(start,.3);
+  const run=(miss,initial=start)=>H.headingFinish({slowFrom:80},async(angle,top,approach)=>({tolerance:angle*.005,
+    turns:[angle,-angle].map(target=>({target,final:target,peak:target,settled:true,quiet:true,crossings:0,seconds:1,...miss(top,approach,target)}))}),()=>.5,initial);
+  const good=await run(()=>({}),.25);
+  assert.deepEqual([...new Set(good.rounds.map(r=>r.top))],[.25,.3,.4,.5,.6,.7,.8,.9,1]);
+  assert.equal(good.approach,.8);assert.equal(good.top,1);
+  const limited=await run((t,a,x)=>a>.6?{crossings:3}:t>.9?{final:x+.5}:{});
+  assert.equal(limited.rounds[0].top,.3);assert.equal(limited.approach,.6);assert.equal(limited.top,.9);
+  assert.equal((await run(()=>({settled:false}))).top,undefined);
+  await assert.rejects(run(()=>({quiet:false})),/rest/);
 });

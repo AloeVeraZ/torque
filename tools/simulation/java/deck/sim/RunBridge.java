@@ -153,7 +153,7 @@ public final class RunBridge {
         config.acceleration=Math.max(20,Math.min(maxF*3,num(tune,"maxAcceleration")*.65));
         // Turning on the spot as Calibrate's IMU tuning measured it, in the units and with the margins the exported autonomous uses (ui/sim-ftc.js).
         if (m.has("turn") && m.get("turn").isJsonObject()) { JsonObject tn = m.getAsJsonObject("turn");
-            config.turnTop = num(tn, "top"); config.turnLeast = num(tn, "least"); config.turnSlow = Math.toRadians(num(tn, "slowFrom")); config.turnBrake = num(tn, "brake") * 180 / Math.PI;
+            config.turnApproach = tn.has("approach") ? num(tn,"approach") : 0; config.turnTop = num(tn, "top"); config.turnLeast = num(tn, "least"); config.turnSlow = Math.toRadians(num(tn, "slowFrom")); config.turnBrake = num(tn, "brake") * 180 / Math.PI;
             config.turnDone = Math.toRadians(Math.max(1, num(tn, "done")) * .7); config.turnLag = num(tn, "lag"); }
         DeckFollower follower = new DeckFollower(localizer, drivetrain, config, SimClock::nanoTime);
         Pose startPose = new Pose(num(start, "x"), num(start, "y"), num(start, "heading"));

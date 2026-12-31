@@ -1678,7 +1678,7 @@
     // floorTests: driving checks follow without another prompt, so this one asks for their 3 ft on every side.
     function confirmFloorSpace(checkId,linePlan,turns,step){
       const movements={
-        'heading-finish':'Up to ten turns in pairs from 20° to 90°, at up to 45% turn power.',
+        'heading-finish':'Up to 36 turns in pairs from 20° to 90°, at up to 100% turn power.',
         'motor-encoder':'Each motor runs in both directions. The chassis can move as the wheels turn.',
         'wheel-map':'The robot turns and slides to identify which motor drives each wheel.',
         directions:'The robot turns to check its drive directions and IMU orientation.',

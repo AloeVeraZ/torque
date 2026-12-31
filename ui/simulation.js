@@ -7671,8 +7671,13 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       return !!(local||file);
     }
     function saveResult(id,result,source=tuningSource()){
-      if(id==='heading-finish'&&source==='control-hub'&&result.outcome==='completed'&&result.rounds?.length===5){
-        (project.calibration.chassis??={}).headingFinish={hardware:result.hardware,base:result.base,slowFrom:result.slowFrom,settings:result.settings};
+      if(id==='odometry-line'&&source==='control-hub'&&result.outcome==='completed'&&result.pairs){
+        (project.calibration.chassis??={}).lineStart={hardware:window.DeckAutoCalibration.dependency(project,'drive'),power:window.DeckRobotHardwareTests.firstLinePower(result)};
+      }
+      if(id==='heading-finish'&&source==='control-hub'&&result.outcome==='completed'&&result.approach){
+        // A fresh physical pivot supersedes just the imported turn profile.
+        if(window.DeckCalibrationFile?.active(project)?.turn)delete project.calibration.chassis.portable.settings.turn;
+        (project.calibration.chassis??={}).headingFinish={top:result.top,approach:result.approach,hardware:result.hardware,base:result.base,slowFrom:result.slowFrom,settings:result.settings};
       }
       const saved=window.DeckCalibrationHistory.append(project,id,result,source);save();if(saved&&source==='control-hub')void syncHubTuning({runs:[saved]});if(saved&&id!=='general')void writeCheckpointFile(project);return saved;
     }
@@ -7827,7 +7832,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       for(const kind of ['drivetrain','localizer'])if(measured[kind])for(const [key,value] of Object.entries(measured[kind].fields))
         summary.push({parameter:key,value:Array.isArray(value)?value.join(', '):value,unit:'',target:external});
       const turn=window.DeckSimFtc.nativeTurn(project,chassisCal?.turn?.());
-      if(turn?.measured)for(const [key,name,unit] of [['top','Maximum turn power','power'],['least','Minimum turn power','power'],['slowFrom','Turn slowdown angle','°'],['brake','Turn braking','power/(°/s)'],['lag','Turn lag','s']]){
+      if(turn?.measured)for(const [key,name,unit] of [['top','Maximum turn power','power'],['approach','Pivot approach power','power'],['least','Minimum turn power','power'],['slowFrom','Turn slowdown angle','°'],['brake','Turn braking','power/(°/s)'],['lag','Turn lag','s']]){
         if(finite(turn[key]))summary.push({parameter:name,value:turn[key],unit,target:'native'});}
       const response=simulationDrive();
       for(const [axis,name,unit] of [['forward','Forward speed estimate','in/s'],['strafe','Sideways speed estimate','in/s'],['gyroDrift','IMU drift','°/min']]){

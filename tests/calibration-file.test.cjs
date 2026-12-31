@@ -32,5 +32,8 @@ test('a standalone verified finish uses the measured approach even without a sta
   p.calibration={chassis:{headingFinish:{hardware:A.dependency(p,'drive'),settings:{...base,top:.95,slowFrom:76},base:76,slowFrom:57}}};
   const result=F.nativeTurn(p,base);
   assert.equal(result.slowFrom,57);assert.equal(result.top,.45);
+  Object.assign(p.calibration.chassis.headingFinish,{slowFrom:20,top:1,approach:.6});
+  const ramp=F.nativeTurn(p,base);
+  assert.equal(ramp.top,1);assert.equal(ramp.approach,.6);assert.equal(ramp.slowFrom,20);
   p.robot.driveRpm+=10;assert.deepEqual(F.nativeTurn(p,base),base);
 });

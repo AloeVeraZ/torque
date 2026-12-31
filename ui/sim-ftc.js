@@ -214,8 +214,9 @@
   function podCountSign(project,key){try{const h=autonomousHardware(project),pod=h.pods.find(p=>p.key===key);return pod&&!h.measuredPodEncoders&&Object.values(h.drive.motors).some(m=>m.name===pod.name&&m.mount<0)?-1:1;}catch{return 1;}}
   function nativeTurn(project,turn){
     const base=baseTurn(project,turn),finish=project?.calibration?.chassis?.headingFinish;
+    const ramp=Number.isFinite(finish?.top)&&Number.isFinite(finish.approach)&&finish.approach>=.25&&finish.approach<=Math.min(.8,finish.top)&&finish.top<=1&&finish.slowFrom===20;
     if(!finish?.settings||base?.which==='file'||finish.base!==finish.settings.slowFrom||
-       finish.slowFrom!==Math.max(20,Math.round(finish.base*.75)))return base;
+       !ramp&&finish.slowFrom!==Math.max(20,Math.round(finish.base*.75)))return base;
     const auto=globalThis.DeckAutoCalibration||require('./auto-calibration.js');
     if(finish.hardware!==auto.dependency(project,'drive'))return base;
     const H=globalThis.DeckChassisCal||require('./sim-chassis-cal.js');
@@ -225,7 +226,7 @@
     // A standalone check only tested the Hub's 45% limit.
     if(base?.measured&&['slowFrom','top','least','brake','done','lag'].some(k=>profile[k]!==base[k]))return base;
     return {...profile,backwards:base?.backwards===true,top:base?.measured?base.top:Math.min(.45,profile.top),
-      slowFrom:finish.slowFrom,which:'heading-finish'};
+      ...(ramp?{top:finish.top,approach:finish.approach}:{}),slowFrom:finish.slowFrom,which:'heading-finish'};
   }
   function baseTurn(project,turn){
     const ch=project?.calibration?.chassis;
@@ -284,7 +285,7 @@ public final class Constants {
         config.acceleration=${n(Math.max(20,Math.min(t.maxForward*3,(t.maxAcceleration??t.maxForward*2)*.65)))}; config.tank=${h.drive.kind==='tank'};
         config.maxPathSpeed=${n(t.maxPathSpeed??.8)};${(tn=>tn?`
         // Turning on the spot, as Calibrate set it${tn.measured?' from what it measured on the robot':''}.
-        config.turnTop=${n(tn.top)}; config.turnLeast=${n(tn.least)}; config.turnSlow=Math.toRadians(${n(tn.slowFrom)}); config.turnBrake=${n(+(tn.brake*180/Math.PI).toFixed(4))}; config.turnDone=Math.toRadians(${n(+(Math.max(1,tn.done)*.7).toFixed(2))}); config.turnLag=${n(+(tn.lag??.02).toFixed(4))};`:'')(options.turn)}
+        ${tn.approach?'config.turnApproach='+n(tn.approach)+'; ':''}config.turnTop=${n(tn.top)}; config.turnLeast=${n(tn.least)}; config.turnSlow=Math.toRadians(${n(tn.slowFrom)}); config.turnBrake=${n(+(tn.brake*180/Math.PI).toFixed(4))}; config.turnDone=Math.toRadians(${n(+(Math.max(1,tn.done)*.7).toFixed(2))}); config.turnLag=${n(+(tn.lag??.02).toFixed(4))};`:'')(options.turn)}
         ElapsedTime clock = new ElapsedTime();
         return new DeckFollower(hardware, hardware, config, () -> clock.nanoseconds());
     }
@@ -869,13 +870,14 @@ ${steps.map(s=>'            '+s.text).join('\n')}
     /** Keep the planned centre through the turn, including after a bump. */
     private Pose turnTo(Pose centre, double heading, int leg, int legs) {
         Pose target = new Pose(centre.x(), centre.y(), heading);
+        ${options.turn?.approach?'double pivotTolerance = Math.max(Math.toRadians(.1), Math.min(Math.toRadians(.45), Math.abs(angle(heading - follower.pose().heading())) * .005));':''}
         follower.hold(target);
         ElapsedTime timer = new ElapsedTime();
         double settledSince = -1;
         while (opModeIsActive()) {
             follower.update();
             report(leg, legs, "Turning");
-            boolean on = near(target, .9) && Math.abs(angle(heading - follower.pose().heading())) < Math.toRadians(${n(Math.max(1,options.turn?.done??1.5))});
+            boolean on = near(target, .9) && Math.abs(angle(heading - follower.pose().heading())) < ${options.turn?.approach?'pivotTolerance':'Math.toRadians('+n(Math.max(1,options.turn?.done??1.5))+')'};
             if (!on) settledSince = -1;
             else if (settledSince < 0) settledSince = timer.seconds();
             else if (timer.seconds() - settledSince > 0.15) break;
