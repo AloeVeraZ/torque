@@ -119,7 +119,7 @@ export function station(env){
     async openSettings(){open1();env.navigate('connect');return true;},
     async programAndManage(){open1();const h=usb()?await env.reach?.().catch(()=>null):cur.c.host;if(!h||typeof h!=='string')throw Error(said.manage);
       env.openTab(`http://${h.includes(':')?`[${h}]`:h}:8080/`);return true;},
-    async devicePhoto(tag){const file=globalThis.DeckDeviceArt?.PHOTOS?.[String(tag||'')]?.[2]?.file;return file?new URL('assets/mechanisms/'+file,doc.baseURI).href:null;},
+    async devicePhoto(tag){const file=globalThis.DeckDeviceArt?.PHOTOS?.[globalThis.DeckDeviceArt.photoKey(tag)]?.[2]?.file;return file?new URL('assets/mechanisms/'+file,doc.baseURI).href:null;},
     async saveFile({name,data,kind}={}){open1();if(!['png','svg'].includes(kind)||typeof data!=='string')throw Error('Choose PNG or SVG.');
       const safe=String(name||'pinout').replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,80)||'pinout';
       return env.download(`${safe}.${kind}`,kind==='png'?Uint8Array.from(atob(data),x=>x.charCodeAt(0)):data);},

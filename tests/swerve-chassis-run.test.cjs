@@ -487,3 +487,37 @@ test('Run steering only uses a fixed servo-only list and cannot start on differe
   await d.go('steering');
   assert.deepEqual(d.sent,[]);
 });
+
+test('Confirm pod positions wakes one servo at a time, crosses encoder zero and adapts to friction',async()=>{
+  const r=hostRun(lunala(),{pods:{deadband:.14,top:540,offset:{front:.99},start:{front:0},sense:{front:-1,backLeft:1,backRight:-1}}});
+  await r.go('straight');await r.go('pair');r.sent.length=0;
+  const st=await r.go('order');
+  assert.equal(st.order.state,'done',st.order.text);
+  assert.equal(r.asked.filter(k=>k==='order').length,3);
+  const loops=r.sent.filter(l=>l.startsWith('Q\t')).map(l=>l.split('\t'));
+  assert.ok(loops.some(q=>Math.abs(+q[9])>.11));
+  assert.ok(loops.every(q=>Math.abs(+q[9])+Math.abs(+q[5])*+q[12]/2<.251));
+  assert.ok(r.sent.every(l=>/^(Q\t|C\t|X$)/.test(l)));
+  assert.equal(r.sent.at(-1),'X');
+});
+
+test('Confirm pod positions never accepts a frozen, missing or unpowered encoder',async()=>{
+  for(const mode of ['frozen','missing','unpowered','replay']){
+    const r=hostRun(lunala());
+    await r.go('straight');await r.go('pair');r.sent.length=0;
+    const debug=r.h.debug;
+    debug.listen=fn=>r.robot.listen((f,v)=>{
+      if(mode==='frozen')return fn({t:1},v);
+      if(mode==='missing')delete v['a:frontPodE'];
+      if(mode==='unpowered')v['a:frontPodE']=0;
+      if(mode==='replay'&&r.sent.some(l=>l.startsWith('Q\t')))return;
+      fn(f,v);
+    });
+    const st=await r.go('order');
+    assert.equal(st.order.state,'failed',mode);
+    assert.match(st.order.text,/frontPodE/);
+    assert.ok(!r.asked.includes('order'));
+    assert.equal(r.sent.filter(l=>l.startsWith('Q\t')).length,mode==='replay'?1:0);
+    assert.equal(r.sent.at(-1),'X');
+  }
+});

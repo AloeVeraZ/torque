@@ -44,6 +44,6 @@
       (m.querySelector('.chosen:enabled')||m.querySelector('[data-pick]:enabled'))?.focus();}
     document.addEventListener('mousedown',e=>{const s=e.button===0&&e.target.closest?.(SELECTS);if(!s||s.disabled)return;e.preventDefault();s.focus();open(s);},true);
     // Hovering the closed list shows the model it has.
-    document.addEventListener('pointermove',e=>{if(menu)return;const s=e.target.closest?.(SELECTS),card=e.target.closest?.('[data-tip-tag]');if(s&&tagOf(s.value,s))showTip(tagOf(s.value,s),s,s);else if(card)showTip(card.dataset.tipTag,card,card);else if(tip)hideTip();});}
+    document.addEventListener('pointermove',e=>{if(menu)return;const s=e.target.closest?.(SELECTS),card=e.target.closest?.('[data-tip-tag]');if(s&&tagOf(s.value,s))showTip(tagOf(s.value,s),s,s);else if(card&&!card.closest('#rs-step-configure,.ce-menu.driver-menu'))showTip(card.dataset.tipTag,card,card);else if(tip)hideTip();});}
   window.DeckPartPicker={install,dress,preload,photoNow:tag=>A()?ready.get(A().photoKey(tag))||null:null};
 })();

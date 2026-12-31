@@ -76,7 +76,9 @@
     const values=()=>{const v={...sample},ang=sim.angles?.()||{};for(const m of fb.modules){const turn=m.second?(ang[m.key]||0)*10:0;v[`m:${m.drive.name}:pos`]=Math.round((ticks[m.key]||0)+turn);if(m.second)v[`m:${m.second.name}:pos`]=Math.round(-(ticks[m.key]||0)+turn);}return v;};
     const step=dt=>{t+=dt*1000;clock.tick(dt*1000);const v=sample;
       for(const [n,l] of loops){const now=v['a:'+l.sensor];if(!Number.isFinite(now))continue;if(l.law){sim.send(`C\t${n}\t${K().steerStep(l.state,wrap(l.target-now,l.span),now,dt,l.law).toFixed(3)}`);continue;}
-        const deg=wrap(l.target-now,l.span)/l.span*360;sim.send(`C\t${n}\t${Math.abs(deg)<=l.tolDeg?0:Math.max(-.5,Math.min(.5,l.g*(deg/60+Math.sign(deg)*.1))).toFixed(3)}`);}
+        const deg=wrap(l.target-now,l.span)/l.span*360;
+        if(l.simple){sim.send(`C\t${n}\t${l.kP*deg*l.span/360+(Math.abs(deg)>l.tolDeg?l.kS*Math.sign(deg):0)}`);continue;}
+        sim.send(`C\t${n}\t${Math.abs(deg)<=l.tolDeg?0:Math.max(-.5,Math.min(.5,l.g*(deg/60+Math.sign(deg)*.1))).toFixed(3)}`);}
       if(hand){const m=fb.modules.find(x=>x.key===hand.key),a=sim.angles?.()?.[hand.key],err=hand.target-a;if(!m||!Number.isFinite(a)||Math.abs(err)<.5||t>hand.until){for(const x of [m?.drive,m?.second,m?.steer].filter(Boolean))sim.send(`${x===m.steer&&m.steer.kind!=='dcmotor'?'C':'M'}\t${x.name}\t0`);const done=hand.done;hand=null;done();}
         else{const p=(Math.sign(err)*Math.max(.12,Math.min(.6,Math.abs(err)*.02))).toFixed(3);if(m.second){sim.send(`M\t${m.drive.name}\t${p}`);sim.send(`M\t${m.second.name}\t${p}`);}else if(m.steer)sim.send(`${m.steer.kind==='dcmotor'?'M':'C'}\t${m.steer.name}\t${p}`);}}
       for(const m of fb.modules){const d=drives.get(m.drive.name);let p=d&&t-d.at<=300?d.v:0;if(m.second){const b=drives.get(m.second.name),q=b&&t-b.at<=300?b.v:0;p=(p-q)/2;}ticks[m.key]=(ticks[m.key]||0)+p*dt*2800;}
@@ -85,7 +87,7 @@
         if(f[0]==='X'){loops.clear();drives.clear();sim.send('X');if(hand){const done=hand.done;hand=null;done();}}
         else if(f[0]==='Q'){const m=fb.modules.find(x=>x.steer?.name===f[1]),span=+f[12]||m?.encoder?.voltage||3.3,n=i=>+f[i];
           const law=f[14]==='S'?{kP:n(5),leadP:n(15),leadN:n(16),cP:n(17),cN:n(18),vP:n(19),vN:n(20),slope:n(21),vmax:n(22),zone:n(23),rP:n(24),rN:n(25),still:n(26),lag:n(27),ease:n(28),tol:n(11),wrap:span}:null;
-          loops.set(f[1],{sensor:f[2].replace(/^ana:/,''),target:+f[4],g:Math.sign(+f[5])||1,span,tolDeg:Math.max(1.5,(+f[11]||0)/span*360),...(law?{law,state:K().steerState()}:{})});}
+          loops.set(f[1],{sensor:f[2].replace(/^ana:/,''),target:+f[4],simple:n(7)===0&&!!n(9),kP:n(5),kS:n(9),g:Math.sign(+f[5])||1,span,tolDeg:Math.max(1.5,(+f[11]||0)/span*360),...(law?{law,state:K().steerState()}:{})});}
         else{if(f[0]==='C'||f[0]==='M')loops.delete(f[1]);if(f[0]==='M')drives.set(f[1],{v:+f[2],at:t});sim.send(line);}
         return Promise.resolve(true);},
       values,latest:()=>({values:values()}),running:()=>alive,listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},onEnd(fn){ends.add(fn);return ()=>ends.delete(fn);},
@@ -311,29 +313,92 @@
     const leftOut=off=>off.every(m=>pairs()?.[m.key]?.encoder)
       ?`Torque found the encoders for ${namesOf(off)} but needs their straight-ahead readings. Run Point the wheels straight again.`
       :`Torque cannot steer ${namesOf(off)} yet. Check the servo power and analog assignments, then run Find each module’s encoder.`;
-    // Encoders identify the shaft that moved, not the corner where it is mounted.
-    // Check steering alone, one pod at a time. All outputs are off
-    // while the operator identifies the moving pod.
+    // Confirm physical location before tuning. The Hub closes the loop locally.
+    // At this stage a clear sweep and return matter more than final accuracy.
+    const degrees=d=>Number.isFinite(d)?d.toFixed(1)+'°':'—';
     async function stepOrder(f){
       const {on,off}=readyOf(f);
       if(off.length)return {state:'failed',text:leftOut(off)};
+      const wiring=hardware(),io=link(),angles={};
       for(const m of on){
         if(stopped())return {state:'stopped'};
+        const n=encName(m),g=pairs()?.[m.key]?.g,span=spanOf(m),zero=rec().steer.zero[n];
+        const failed=text=>({state:'failed',text:m.name+' · '+m.steer.name+' / '+n+' · '+text});
+        if(Math.abs(g)!==1)return failed('The steering direction is unknown. Run Find each module’s encoder again.');
         run.ordered=m.key;
-        say(m.name+' pod · Watch it steer left, right and back to straight.');
-        for(const deg of [25,-25,0]){
-          hold(m,deg);
-          await settle([m],deg);
-          if(stopped())return {state:'stopped'};
-          if(!(Math.abs(wrapDeg(angleNow(m,link().values()||{})-deg))<8)){
-            send('X');return {state:'failed',text:m.name+' did not reach the steering target. Check its linkage and encoder.'};
+        const view=run.sweep={angles,expected:null,readings:[],name:m.name};
+        let stamp,last=-Infinity,signal=false,fault='',window=[],held=false;
+        const release=io.listen((frame,v)=>{
+          if(!Number.isFinite(frame.t)||frame.t===stamp||fault)return;
+          if(frame.t<stamp||frame.hubUnresponsive){fault='The Hub stopped sending reliable readings. Check the connection and retry.';return;}
+          if(frame.t-stamp>300)window=[];
+          stamp=frame.t;
+          for(const pod of on){
+            const volts=v['a:'+encName(pod)];
+            if(Number.isFinite(volts)&&volts>=0&&volts<=spanOf(pod)+.05)angles[pod.key]=angleNow(pod,v);
+            else delete angles[pod.key];
           }
-        }
-        send('X');
-        const yes=await ask({id:'order',kind:'yesno',q:'Did only the '+m.name.toLowerCase()+' pod steer both ways and return to straight?',yes:'Yes, next',no:'Wrong pod or no movement'});
+          const a=angles[m.key];
+          if(!Number.isFinite(a)){held=false;window=[];return;}
+          last=timeNow();
+          if(v['a:'+n]>=.003)signal=true;
+          if(view.expected===null)return;
+          const error=Math.abs(wrapDeg(a-view.expected));
+          if(Math.abs(a)>75){fault='The pod went outside the check range. Point the wheels straight and pair again.';return;}
+          // Several different Hub frames must agree. A fast pass through
+          // the band is not a hold, even when the browser repaints slowly.
+          if(error>9)window=[];
+          else{
+            window.push({t:stamp,a});
+            while(window.length>3&&stamp-window[1].t>=140)window.shift();
+          }
+          held=window.length>=3&&stamp-window[0].t>=140&&window.every(x=>Math.abs(x.a-a)<=4);
+        });
+        try{
+          say(m.name+' · Waiting for '+n+' before steering…');
+          // X releases PWM. Reuse pairing's wake signal on just this servo.
+          const start=timeNow();
+          while(timeNow()-start<WAKE_MS&&!stopped()&&!fault){
+            send(`C\t${m.steer.name}\t${AWAKE}`);await sleep(80);
+          }
+          if(stopped())return {state:'stopped'};
+          if(fault)return failed(fault);
+          if(!signal||timeNow()-last>300||!Number.isFinite(angles[m.key]))return failed('No fresh encoder angle. Check servo power and the analog input.');
+          if(Math.abs(angles[m.key])>55)return failed('The pod is '+degrees(angles[m.key])+' from straight. Point the wheels straight and pair again.');
+          for(const deg of [25,-25,0]){
+            if(stopped())return {state:'stopped'};
+            if(wiring!==hardware())return failed('Setup changed. Check the pod assignments and retry.');
+            view.expected=deg;window=[];held=false;
+            say(m.name+' · Expected '+deg+'° · Watch this pod steer and return to straight.');
+            const target=K().steerTarget(zero,deg,span,rec().pods?.[m.key]?.sense||1);
+            // Use more friction compensation only if fresh readings show
+            // a stall. Keep even a half-turn error within pairing's 25%.
+            const command=kS=>send(K().steerLoop({servo:m.steer.name,name:n},target,g,span,
+              {kP:2*(.25-kS)/span,kD:0,kS},7));
+            const began=timeNow();
+            let since=began,from=angles[m.key],level=0;
+            const powers=[.11,.15,.19];
+            command(powers[level]);
+            while(!held&&!fault&&!stopped()&&timeNow()-began<4000){
+              await sleep(40);
+              if(stopped()||fault||held)break;
+              if(timeNow()-last>600){fault='Encoder updates stopped. Check the connection and servo power, then retry.';break;}
+              if(timeNow()-since<480||last<since+300)continue;
+              const a=angles[m.key];
+              if(Math.abs(a-from)<2&&Math.abs(a-deg)>9&&level+1<powers.length)command(powers[++level]);
+              since=timeNow();from=a;
+            }
+            if(stopped())return {state:'stopped'};
+            if(fault)return failed(fault);
+            if(!held)return failed('Expected '+deg+'°, measured '+degrees(angles[m.key])+'. Check that this pod turns freely and its fourth wire reads the steering shaft.');
+            view.readings.push(degrees(angles[m.key]));
+          }
+        }finally{release();send('X');view.finished=true;}
+        const yes=await ask({id:'order',kind:'yesno',q:'Did only the '+m.name.toLowerCase()+' pod steer both ways and return to straight? Measured '+view.readings.join(' → ')+'.',yes:'Yes, next',no:'Wrong pod or no movement'});
         if(yes===null)return {state:'stopped'};
-        if(!yes)return {state:'failed',text:'Check the '+m.name.toLowerCase()+' steering servo '+m.steer.name+' in Setup → Mechanisms.'};
+        if(!yes)return failed('Check the steering servo assignment in Setup → Mechanisms.');
       }
+      run.ordered=null;
       return {state:'done',text:'Confirmed all '+on.length+' steering positions.'};
     }
     // A group check after the individual tunes. Require a sustained hold on
@@ -852,6 +917,37 @@
         return `<g class="swr-mod${on||run?.ordered===m.key?' on':''}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})"${pick?` data-swr-pick="${m.key}" role="checkbox" tabindex="0" aria-checked="${on}" aria-label="${esc(m.name)}"`:''}><circle r="22" class="swr-mod-ring"/><g transform="rotate(${known?(-deg).toFixed(1):0})"><rect x="-7" y="-15" width="14" height="30" rx="3" class="swr-wheel${known?'':' unknown'}"/>${spin?`<path d="${spin>0?'M0 -26 l-5 7 h10z':'M0 26 l-5 -7 h10z'}" class="swr-roll"/>`:''}</g><text y="38" text-anchor="middle">${esc(m.name)}</text></g>`;};
       return `<svg viewBox="-150 -150 300 300" role="img" aria-label="The modules from above, front at the top"><rect x="${(-W*s).toFixed(1)}" y="${(-L*s).toFixed(1)}" width="${(2*W*s).toFixed(1)}" height="${(2*L*s).toFixed(1)}" rx="10" class="swr-frame"/>${host.cad?.()?`<image data-swr-cad x="${-L*s}" y="${-W*s}" width="${2*L*s}" height="${2*W*s}" transform="rotate(-90)" opacity=".68"/>`:''}<path d="M-8 ${(-L*s-6).toFixed(1)} l8 -10 l8 10" class="swr-front"/>${f.modules.map(mod).join('')}</svg>`;}
     const link0=()=>host.sim()?simLinkNow:host.debug();
+    let camera=null;
+    function closeCamera(){
+      camera?.dispose();camera=null;
+      if(preview){preview._h=null;preview.setAttribute?.('aria-label','The modules from above');}
+    }
+    function drawPods(f){
+      const sweep=run?.now==='order'&&run.sweep;
+      if(sweep){
+        if(preview._h!=='order'){
+          preview._h='order';
+          preview.innerHTML='<div data-swr-model></div><div class="swr-readout"><b data-swr-name></b><span>Expected <strong data-swr-expected></strong></span><span data-swr-feedback></span></div>';
+          const el=preview.querySelector('[data-swr-model]');
+          camera=el&&host.podCamera?.(el,f.modules);
+          preview.setAttribute?.('aria-label',camera?'Steering from below, front at the top':'Pod steering');
+        }
+        if(camera)camera.paint(sweep.angles,run.ordered);
+        else{
+          const el=preview.querySelector('[data-swr-model]');
+          if(el)el.innerHTML=previewHtml(f);
+        }
+        const write=(key,text)=>{const el=preview.querySelector('[data-swr-'+key+']');if(el&&el.textContent!==text)el.textContent=text;};
+        write('name',sweep.name);
+        write('expected',degrees(sweep.expected));
+        write('feedback',(host.sim()?'Simulated ':sweep.finished?'Last measured ':'Measured ')+degrees(sweep.angles[run.ordered]));
+        return;
+      }
+      if(preview._h==='order')closeCamera();
+      const h=previewHtml(f);if(preview._h!==h){preview._h=h;preview.innerHTML=h;}
+      const image=preview.querySelector('[data-swr-cad]'),url=host.cad?.();
+      if(image&&url&&image._url!==url){image._url=url;image.setAttribute('href',url);}
+    }
     let liveWas=null;
     function paint(){if(!box||!shown)return;
       // Asked at every paint: the robot can connect after this page opened on the simulated one.
@@ -866,8 +962,7 @@
       if(box.dataset.html!==html){const focus=document.activeElement?.closest?.('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge],[data-swr-mark]'),key=focus?[...focus.attributes].filter(a=>a.name.startsWith('data-swr')).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join(''):'';box.dataset.html=html;box.innerHTML=html;if(key)box.querySelector(key)?.focus({preventScroll:true});}
       livePaint();}
     // Torque Debug or another check starting or stopping changes which buttons can be pressed: the whole pane is drawn again then.
-    function livePaint(){if(!shown)return;if(!run&&notLive()!==liveWas)return paint();const f=fb();if(!f)return;if(preview){const h=previewHtml(f);if(preview._h!==h){preview._h=h;preview.innerHTML=h;}
-        const image=preview.querySelector('[data-swr-cad]'),url=host.cad?.();if(image&&url&&image._url!==url){image._url=url;image.setAttribute('href',url);}}
+    function livePaint(){if(!shown)return;if(!run&&notLive()!==liveWas)return paint();const f=fb();if(!f)return;if(preview)drawPods(f);
       const v=link0()?.values?.()||{};for(const el of box.querySelectorAll('[data-swr-volts]')){const x=v['a:'+el.dataset.swrVolts],t=Number.isFinite(x)?x.toFixed(3):'—';if(el.textContent!==t)el.textContent=t;}}
     function toggleMark(key){if(!asking?.marking)return;const s=asking.picked||(asking.picked=new Set());if(s.has(key))s.delete(key);else s.add(key);paint();}
     box?.addEventListener('click',e=>{const t=e.target.closest('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge]');if(!t||t.disabled)return;
@@ -885,7 +980,7 @@
     dialog?.addEventListener('click',e=>{const b=e.target.closest('[data-swr-popup]');if(!b||b.disabled)return;if(b.dataset.swrPopup==='make')return void allow();popup=null;dialog.close();});
     // The live readings redraw the preview and the volts a few times a second while the pane shows.
     function shownSet(on){on=!!on;leaving=!on&&!!run;if(leaving)stop();
-      if(leaving||on===shown)return;shown=on;clearInterval(liveTimer);if(on){liveTimer=setInterval(livePaint,120);paint();const o=owed;owed=null;if(o&&o.target===host.target?.())endPopup(o.problems);}else{stop();if(dialog?.open&&!popup)dialog.close();host.needDebug?.(false);}}
+      if(leaving||on===shown)return;shown=on;clearInterval(liveTimer);if(on){liveTimer=setInterval(livePaint,120);paint();const o=owed;owed=null;if(o&&o.target===host.target?.())endPopup(o.problems);}else{closeCamera();stop();if(dialog?.open&&!popup)dialog.close();host.needDebug?.(false);}}
     // respond: the answer to the question on screen, as its buttons give it (true / false, or the modules marked), for tests.
     return {paint,shown:shownSet,start,stop,running:()=>!!run,respond:v=>{if(asking)answer(v);},state:()=>({running:!!run,asking:asking?{id:asking.id,kind:asking.kind}:null,states:states(),popup:popup?{name:popup.name,problems:popup.probs.map(p=>p.text)}:null}),
       // The simulated robot starts afresh (another robot, or the robot connected again).

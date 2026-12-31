@@ -43,7 +43,7 @@
   // What a port offers: the legal list, grouped by maker, and what it already has.
   const menuTypes=(family,tag)=>{const list=[...C().DEVICE_TYPES[family]];if(tag&&!list.some(([t])=>t===tag))list.push([tag,tag]);return list;};
   const nameOf=(family,tag)=>(C().DEVICE_TYPES[family]?.find(([t])=>t===tag)||[tag,A().info(tag).name])[1];
-  const figure=(tag,cls='')=>tag?`<span class="ce-fig ${cls}" data-fig="${esc(tag)}">${A().svg(tag,{title:false})}</span>`:`<span class="ce-fig empty ${cls}"></span>`;
+  const figure=(tag,cls='')=>tag?`<span class="ce-fig ${cls}" data-fig="${esc(tag)}"></span>`:`<span class="ce-fig empty ${cls}"></span>`;
   const entry=(attr,title,detail,on)=>`<button type="button" class="ce-entry" ${attr}${on?' aria-current="true"':''}><span class="ce-entry-text"><b>${esc(title)}</b><small>${esc(detail)}</small></span><i aria-hidden="true">›</i></button>`;
   // The right side: every hub in the portal.
   // sim: the hubs are this robot's simulated ones (no Control Hub plugged in), so none is said to be connected.
@@ -145,7 +145,7 @@
   // The left side, before a family is open: what the hub picked has.
   function familiesHtml(e){const R=C(),h=e.hubs[e.hub];if(!h)return '';const count=(f,bus)=>e.devices.filter(d=>sameHub(d,h)&&d.family===f&&(bus===undefined||d.bus===bus));
     return `${(h.tag==='ServoHub'?FAMILIES.filter(([f])=>f==='servo'):FAMILIES).map(([f,t])=>entry(`data-ce-family="${f}"`,t,`Ports 0–${R.PORT_COUNT[f]-1} · ${count(f).length} configured`)).join('')}${h.tag==='ServoHub'?'':[0,1,2,3].map(b=>{const list=count('i2c',b);return entry(`data-ce-family="i2c" data-ce-bus="${b}"`,`I2C Bus ${b}`,list.length?list.map(d=>d.name||'(no name)').join(', '):'No devices');}).join('')}`;}
-  const pick=(attr,family,tag,label)=>`<button type="button" class="ce-pick" ${attr} data-tip-tag="${esc(tag||'')}" aria-haspopup="dialog" aria-label="${esc(label)}: ${esc(tag?nameOf(family,tag):'Nothing')}">${figure(tag,'small')}<span class="ce-pick-name">${esc(tag?nameOf(family,tag):'Nothing')}</span><i aria-hidden="true">▾</i></button>`;
+  const pick=(attr,family,tag,label,picture=tag)=>`<button type="button" class="ce-pick" ${attr} data-tip-tag="${esc(picture||'')}" aria-haspopup="dialog" aria-label="${esc(label)}: ${esc(tag?nameOf(family,tag):'Nothing')}">${figure(picture,'small')}<span class="ce-pick-name">${esc(tag?nameOf(family,tag):'Nothing')}</span><i aria-hidden="true">▾</i></button>`;
   const nameBox=(d,id,label)=>`<label class="sr-only" for="${id}">${esc(label)} name</label><input id="${id}" class="ce-name" data-ce-name="${d.family}|${d.port}|${d.bus??''}" value="${esc(d.name)}" placeholder="Device name" maxlength="40" spellcheck="false">`;
   // A motor port's encoder input: whether a cable is plugged into it, and, when Setup has a pod or an encoder sensor, whose it is.
   // The tick says what encoder.plugged says (DeckWiring.encoderCable: the configuration's note, else Setup's), as Calibrate does.
@@ -192,7 +192,7 @@
       return `${list.length?wait(check?.off):''}<div class="ce-ports">${list.map((d,i)=>`<div class="ce-port used"><span class="ce-no">Port ${i}</span>${pick(`data-ce-i2c="${d.port}"`,'i2c',d.tag,`${h.name} I2C bus ${e.bus} device ${i}`)}${nameBox(d,`ce-name-i2c-${d.port}`,`I2C bus ${e.bus} device ${i}`)}<button type="button" class="secondary ce-del" data-ce-remove="${d.port}">Delete</button>${roleSelect(d,h,roleOf,e.hubs)||useSelect(d,portRole?.(d,h,e.hubs))}${liveHtml(d,check)}</div>`).join('')||'<p class="hint">No devices on this bus. Press Add for each sensor plugged into it.</p>'}</div><button type="button" class="secondary ce-add" data-ce-add>Add</button>`;}
     return `${f==='digital'?'<p class="hint">A REV Touch Sensor reads on the odd channel of each digital connector (1, 3, 5, 7).</p>':''}${f==='motor'?checkBar(check):e.devices.some(d=>sameHub(d,h)&&d.family===f)?wait(check?.off)+(f==='servo'&&check?.note||''):''}<div class="ce-ports">${Array.from({length:R.PORT_COUNT[f]},(_,port)=>{const d=e.devices.find(x=>sameHub(x,h)&&x.family===f&&x.port===port);
       const use=d?portRole?.(d,h,e.hubs):null;
-      return `<div class="ce-port${d?' used':''}"><span class="ce-no">Port ${port}</span>${pick(`data-ce-type="${port}"`,f,d?.tag,`${h.name} ${SINGULAR[f]} port ${port}`)}${d?nameBox(d,`ce-name-${port}`,`${SINGULAR[f]} port ${port}`):'<span class="ce-empty">No device attached</span>'}${d?useSelect(d,use):''}${d&&f==='motor'?details(d,port,use,check):''}${d&&f==='servo'?servoHtml(d,check):''}${d?liveHtml(d,check):''}</div>`;}).join('')}</div>`;}
+      return `<div class="ce-port${d?' used':''}"><span class="ce-no">Port ${port}</span>${pick(`data-ce-type="${port}"`,f,d?.tag,`${h.name} ${SINGULAR[f]} port ${port}`,use?.picture)}${d?nameBox(d,`ce-name-${port}`,`${SINGULAR[f]} port ${port}`):'<span class="ce-empty">No device attached</span>'}${d?useSelect(d,use):''}${d&&f==='motor'?details(d,port,use,check):''}${d&&f==='servo'?servoHtml(d,check):''}${d?liveHtml(d,check):''}</div>`;}).join('')}</div>`;}
   // What Setup has that no port of this configuration is used as yet, under the hub's list of ports. Nothing stops Save.
   // u: {list, problems}, the problems being about ports of this hub that have nothing on them here.
   const unplacedHtml=u=>`${u?.list?.length?`<p class="hint ce-unplaced" data-ce-unplaced>Not on a port in this configuration yet: ${esc(u.list.join(', '))}. ${u.motorFull?'All motor ports are in use. Check the motors or add an Expansion Hub in Setup → Hubs.':'Choose a port and set Robot uses it as.'}</p>`:''}`;
@@ -213,7 +213,7 @@
   // checks are done with Torque Debug)}. A result stays beside its motor while the configuration, hub, port, name and type are
   // the same.
   function create({box,api}){let edit=null,note='',badNote='',rowNote=null,busy=false,menu=null,held=false,later=false;const photos=new Map(),photo=tag=>{if(!api.photo||!tag||!A().photoOf(tag))return Promise.resolve(null);if(!photos.has(tag))photos.set(tag,Promise.resolve(api.photo(tag)).catch(()=>null).then(u=>{if(!u)photos.delete(tag);return u;}));return photos.get(tag);};
-    const dress=root=>{for(const f of root.querySelectorAll('[data-fig]')){void photo(f.dataset.fig).then(url=>{if(!url||!f.isConnected)return;const img=document.createElement('img');img.alt='';img.src=url;f.replaceChildren(img);f.classList.add('photo');});}};
+    const dress=root=>{for(const f of root.querySelectorAll('[data-fig]')){void photo(A().photoKey(f.dataset.fig)).then(url=>{if(!url||!f.isConnected)return;const img=document.createElement('img');img.alt=A().photoOf(f.dataset.fig)?.caption||'';img.src=url;f.replaceChildren(img);f.classList.add('photo');});}};
     const checks=new Map();let checking=null,checkRun=false;
     const checkKey=d=>[api.motorCheck?.robot?.()||'',edit?.name,d.module?.portal,d.module?.address,d.port,String(d.name).trim(),d.tag].join('|');
     // Each motor's power for Check, in %, kept by its port; servos' last words and the live readings, kept by device.
@@ -287,10 +287,10 @@
       if(session&&!servos.size&&!spinning)sessionEnd();}
     // The list a port's type is picked from. The picture of what is under the pointer shows beside it.
     function closeMenu(){if(!menu)return;const m=menu;menu=null;m.backdrop.remove();m.remove();hideTip();m.anchor?.isConnected&&m.anchor.focus();}
-    function openMenu(anchor,family,tag,nothing,onPick,fresh=false){closeMenu();const m=document.createElement('div'),backdrop=document.createElement('div');m.className='ce-menu driver-menu';backdrop.className='ce-backdrop';m.setAttribute('role','listbox');
+    function openMenu(anchor,family,tag,nothing,onPick,fresh=false){closeMenu();hideTip();const m=document.createElement('div'),backdrop=document.createElement('div');m.className='ce-menu driver-menu';backdrop.className='ce-backdrop';m.setAttribute('role','listbox');
       const groups=new Map();for(const [t,l] of menuTypes(family,tag)){const g=A().info(t).maker||'Other';if(!groups.has(g))groups.set(g,[]);groups.get(g).push([t,l]);}
       const option=(t,l,sub)=>`<button type="button" role="option" class="ce-option${t===(tag||'')?' chosen':''}" data-pick="${esc(t)}" data-tip-tag="${esc(t)}" aria-selected="${t===(tag||'')}">${figure(t,'small')}<span><b>${esc(l)}</b><small>${esc(sub)}</small></span></button>`;
-      m.innerHTML=`${nothing?option('','Nothing','Port left empty'):''}${[...groups].map(([g,items])=>`<h4>${esc(g)}</h4>${items.map(([t,l])=>option(t,l,A().info(t).maker||'')).join('')}`).join('')}`;
+      m.innerHTML=`${nothing?option('','Nothing','Port left empty'):''}${[...groups].map(([g,items])=>`<h4>${esc(g)}</h4>${items.map(([t,l])=>option(t,l,A().info(t).maker==='Any maker'?A().photoOf(t)?.caption||'Any maker':A().info(t).maker||'')).join('')}`).join('')}`;
       m.onclick=ev=>{const o=ev.target.closest('[data-pick]');if(!o)return;const t=o.dataset.pick;closeMenu();if(fresh||t!==(tag||''))onPick(t);};
       m.onkeydown=ev=>{const all=[...m.querySelectorAll('[data-pick]')],i=all.indexOf(document.activeElement);if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeMenu();}else if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){ev.preventDefault();all[Math.max(0,Math.min(all.length-1,(i<0?0:i)+(ev.key==='ArrowDown'?1:-1)))].focus();}};
       backdrop.onpointerdown=()=>closeMenu();document.body.append(backdrop,m);menu=m;m.anchor=anchor;m.backdrop=backdrop;dress(m);

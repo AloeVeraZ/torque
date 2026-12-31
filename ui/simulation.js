@@ -3502,6 +3502,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // encoder.plugged: whether the motor's encoder cable is plugged in, by the one rule Calibrate uses too (DeckWiring.encoderCable):
   // the draft's own note, else what Setup has. Save writes a note only when the tick was changed, never Setup's guess.
   function portRole(d,h,hubs){if(project.controller!=='ftc')return null;const W=window.DeckWiring,st=W.state(project),hub=cfgHub(h,hubs),port=portOf(d),use=W.portRoles(st,{family:d.family,name:d.name,hub,port});
+    const modelId=use.now&&st.rows.find(r=>r.key===use.now)?.model;
+    const picture=modelId&&window.DeckHardware.pictureTag(modelId);
+    if(picture&&picture.split('|')[1]===d.tag&&window.DeckDeviceArt.photoOf(picture))use.picture=picture;
     if(d.family!=='motor')return use;const enc=W.encoderRoles(st,{name:d.name,hub,port}),ride=st.rows.find(r=>r.key===enc.now);
     // A pod Torque only planned here, still under a name of its own, is not picked yet: the code asks for it by that name.
     return {...use,encoder:{...enc,...(ride?.role==='pod'&&ride.planned&&ride.name!==String(d.name).trim()?{now:''}:{}),plugged:W.encoderCable(st,String(d.name).trim(),typeof d.encoder==='boolean'?{[String(d.name).trim()]:{encoder:d.encoder}}:{})}};}
@@ -7390,8 +7393,46 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(!owner())return {ok:false,text:'The configuration was sent. Reconnect to the same robot to check its active configuration.'};
     return {ok:true};}
   // No robot to run on: the run drives the simulated pods, and keeps what it finds in the simulated robot's own calibration.
+  // A private clone for calibration. Steering must never change the pose
+  // used in Setup or Simulate. The two rigged starter files use module order.
+  function podCamera(el,modules){
+    const four=demonStarter(project)&&model?.builtin==='demon';
+    if(!four&&!(kiwiStarter(project)&&model?.builtin==='kiwi'))return null;
+    if(!M()||!model?.holder)return null;
+    const viewer=M().preview(el,{bare:true});
+    if(!viewer.body){viewer.dispose();return null;}
+    viewer.update(model.holder,chassisFootprint(),kiwiView);
+    const nodes=[];
+    viewer.body().traverse(o=>{const i=o.userData.deckSteer?.index;if(Number.isInteger(i))nodes[i]=o;});
+    if(modules.some((m,i)=>!nodes[i])){viewer.dispose();return null;}
+    const labels=modules.map(m=>{
+      const tag=document.createElement('span');
+      tag.textContent=m.name;tag.className='swr-pod-label';el.append(tag);return tag;
+    });
+    viewer.onFrame(()=>{
+      const b=el.getBoundingClientRect();
+      modules.forEach((m,i)=>{
+        const at=(four?demonWheels:kiwiWheels)[m.key];
+        const p=viewer.screenAt([at.x,at.y,0]);
+        labels[i].style.left=(p.x-b.left)+'px';labels[i].style.top=(p.y-b.top)+'px';
+      });
+    });
+    viewer.fromBelow();
+    return {dispose:()=>viewer.dispose(),paint(angles,key){
+      let changed=false;
+      modules.forEach((m,i)=>{
+        const rad=angles[m.key]*Math.PI/180;
+        labels[i].classList.toggle('on',key===m.key);
+        if(Number.isFinite(rad)&&Math.abs(nodes[i].rotation.z-rad)>.003){
+          nodes[i].rotation.z=rad;changed=true;
+        }
+      });
+      if(changed)viewer.resize();
+    }};
+  }
   const swerveSim=()=>!calConnection();
   swerveRun=window.DeckSwerveRun&&calRoot?window.DeckSwerveRun.create({box:$('#cal-swerve'),preview:$('[data-swerve-preview]'),dialog:$('#cal-swerve-config'),host:{
+    podCamera,
     cad:()=>((kiwiStarter(project)&&model?.builtin==='kiwi')||(demonStarter(project)&&model?.builtin==='demon'))?model.picture?.url:null,
     project:()=>swerveSim()?sampleProject():project,realProject:()=>project,sim:swerveSim,target:()=>swerveSim()?project.setupId:calTargetKey(),
     debug:()=>({servoNote:()=>liveDebug?.servoNote()||'',send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},running:()=>!!liveDebug?.running(),latest:()=>liveDebug?.latest()||{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''}),

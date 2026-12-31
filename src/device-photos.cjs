@@ -15,7 +15,7 @@ function productImage(html,page){
 }
 const baseOf=tag=>String(tag).replace(/[^\w.-]+/g,'_');
 class DevicePhotos {
-  constructor(dir,{fetch:get=globalThis.fetch,timeout=12000}={}){this.dir=dir;this.get=get;this.timeout=timeout;this.pending=new Map();this.failed=new Map();}
+  constructor(dir,{fetch:get=globalThis.fetch,timeout=12000,bundled=true}={}){this.bundled=bundled;this.dir=dir;this.get=get;this.timeout=timeout;this.pending=new Map();this.failed=new Map();}
   file(tag){const base=baseOf(tag);for(const ext of Object.values(TYPES)){const f=path.join(this.dir,`${base}.${ext}`);if(fs.existsSync(f))return f;}return null;}
   // Where a device's photo comes from: its listing and, when Deck names one, the photo itself.
   source(tag){const [page,,o]=Art.PHOTOS[tag];return {page,image:o?.image||null};}
@@ -26,7 +26,7 @@ class DevicePhotos {
     if(typeof tag!=='string'||!Object.hasOwn(Art.PHOTOS,tag))return null;
     // Kit photos ship with the picker. The file name comes only from our product list.
     const file=Art.PHOTOS[tag][2]?.file;
-    if(file){const local=path.join(__dirname,'../ui/assets/mechanisms',file);if(fs.existsSync(local))return dataUrl(local);}
+    if(this.bundled&&file){const local=path.join(__dirname,'../ui/assets/mechanisms',file);if(fs.existsSync(local))return dataUrl(local);}
     const have=this.file(tag);if(have&&!this.stale(tag))return dataUrl(have);
     // After a failure (no internet), wait a minute before trying that photo again.
     if(Date.now()-(this.failed.get(tag)||0)<60000)return have?dataUrl(have):null;

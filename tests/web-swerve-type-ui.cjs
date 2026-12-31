@@ -13,20 +13,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
     browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader']});
     const ctx=await browser.newContext({viewport:{width:1366,height:760}});await isolate(ctx,url);
     const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
-    // Exercise the normal disconnected state first. Only this isolated test can
-    // opt into the built-in pod simulator. Never open a hardware session.
-    await page.addInitScript(()=>Object.defineProperty(window,'DeckSwerveRun',{configurable:true,set(api){
-      const create=api.create;
-      api.create=opts=>{
-        const {host}=opts,blocked=host.blocked;
-        host.blocked=()=>window.testPods&&host.sim()?'':blocked();
-        host.debug=()=>{throw Error('Unexpected hardware request in the pod simulator');};
-        const pane=create(opts);
-        window.enableTestPods=()=>{window.testPods=true;pane.paint();};
-        return pane;
-      };
-      Object.defineProperty(window,'DeckSwerveRun',{value:api,writable:true,configurable:true});
-    }}));
+    await require('./fixtures/web-pods.cjs')(page);
     await page.goto(url);await page.click('#web-browser-store');await page.click('#robot-setup-tab');
     await page.click('#sim-setup-new');await page.locator('dialog[open] input').first().press('Enter');
     const setup=async()=>{await page.click('#robot-setup-tab');await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');};

@@ -298,6 +298,10 @@
   .swr-preview svg { display: block; inline-size: min(100%, 22rem, 60dvh); margin-inline: auto; }
   /* In that short pane the modules' picture fits whole too. */
   @container (max-height: 26rem) { .swr-preview svg { inline-size: min(100%, 100cqh - 3rem); } }
+  [data-swr-model]:has(canvas) { position: relative; block-size: clamp(10rem, min(40dvh, 100cqh - 5rem), 26rem); overflow: hidden; }
+  .swr-pod-label { position: absolute; transform: translate(-50%, 1.5rem); max-inline-size: 100%; padding: var(--space-1) var(--space-2); background: var(--surface); color: var(--muted); border-radius: var(--r-tag); font-size: var(--text-sm); pointer-events: none; }
+  .swr-pod-label.on { background: var(--text); color: var(--bg); font-weight: 600; }
+  .swr-readout { display: flex; justify-content: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-2); font-variant-numeric: tabular-nums; border-block-start: 1px solid var(--line); }
   .swr-frame { fill: none; stroke: var(--line-strong); stroke-width: 2; }
   .swr-front { fill: none; stroke: var(--muted); stroke-width: 2; }
   .swr-mod-ring { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
@@ -328,6 +332,7 @@
     .hardware-run-layout:has(#cal-swerve:not([hidden])) { display: flex; flex-direction: column; }
     /* The page scrolls here, so the picture moves with it and the words never pass behind it. */
     .swr-preview { order: -1; position: static; }
+    [data-swr-model]:has(canvas) { block-size: clamp(10rem, 30dvh, 16rem); }
     /* Stop floats at the bottom right, as a mecanum's does: in reach from the top of the page to its end. */
     #cal-swerve .button-row:has([data-swr="stop"]) { position: static; }
     #cal-swerve [data-swr="stop"] { position: fixed; inset: auto var(--page-gutter) calc(var(--phone-nav, 0px) + var(--space-3)) auto; z-index: var(--z-bar); }

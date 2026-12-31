@@ -895,7 +895,7 @@ window.deck={
   },
   // Drive showing that this robot couldn't be reached has nothing left to try again.
   remove:async id=>{robots.remove(id);const {error,robot}=drive.state();if(error&&robot?.id===id){presses++;forgetTabRobot();await drive.close();}render();await window.TorqueWorkspace?.flush();},
-  devicePhoto:async tag=>{const file=window.DeckDeviceArt.PHOTOS[tag]?.[2]?.file;return file?"assets/mechanisms/"+file:null;},
+  devicePhoto:async tag=>{const file=window.DeckDeviceArt.PHOTOS[window.DeckDeviceArt.photoKey(tag)]?.[2]?.file;return file?"assets/mechanisms/"+file:null;},
   open,cancelOpen,openExternal:async address=>openTab(address),
   // Close robot: the student closed it, so nothing reopens it by itself until a press connects.
   close:async()=>{presses++;dismissed=true;forgetTabRobot();stillOwed();await drive.close();stillUpdating();letGo();},
