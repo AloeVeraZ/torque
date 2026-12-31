@@ -184,7 +184,7 @@ function liveImu(){
   const host={project:()=>project,chassis:()=>ch,debug:()=>debug,source:()=>'control-hub',targetKey:()=>'k'};
   const tests=H.create({box:{addEventListener(){}},host});
   const emit=fields=>{Object.assign(frame,fields);for(const fn of listeners)fn(frame,v);};
-  return {project,ch,frame,v,manifest,sent,emit,listeners,live:()=>H.availability(project,ch,debug,'control-hub'),run:id=>tests.automatic(id,{stopped:()=>false})};
+  return {project,ch,frame,v,manifest,sent,emit,listeners,host,debug,tests,live:()=>H.availability(project,ch,debug,'control-hub'),run:id=>tests.automatic(id,{stopped:()=>false})};
 }
 
 test('IMU diagnostics distinguish checking, missing, stale, paused for a turn and unresponsive, using only the selected sensor',()=>{
@@ -932,4 +932,88 @@ test('a faster ramp can replace a weaker fallback without overwriting a precisio
   assert.equal(H.keepPivot({...previous,seconds:.60},next,'a'),true);
   assert.equal(H.keepPivot(previous,{...next,worst:1.1},'a'),true);
   assert.equal(H.keepPivot(previous,next,'b'),false);
+});
+
+function pivotReply(angle,top,error=0){
+  return {tolerance:2,turns:[angle,-angle].map(target=>({target,final:target+error,peak:target+error,
+    settled:true,quiet:true,crossings:0,seconds:1,motion:1-top/2,off:.3,speed:100,
+    peakPower:top,fastShare:.65,release:4,cutRate:50}))};
+}
+
+test('a lost link keeps the frozen six-turn fallback over a later unfinished profile',async()=>{
+  let count=0;
+  await assert.rejects(H.headingFinish({slowFrom:76,done:2},async(angle,top,approach,i,k)=>{
+    count++;
+    if(i===16)throw Error('lost');
+    return pivotReply(angle,top,angle===30?.7:0);
+  },()=>.5,.3),error=>{
+    const r=error.partial;
+    assert.equal(r.rounds.length,15);
+    assert.equal(r.top,1);
+    assert.equal(r.partial,true);
+    assert.ok(r.interrupted&&!r.sweepOnly&&!r.ok);
+    assert.match(r.problem,/lost.*six verification/);
+    return true;
+  });
+  assert.equal(count,16);
+});
+
+test('a link interruption keeps only accepted settings for this drive and never sends a retry',async()=>{
+  for(const mode of ['lost','previous','immediate','stop','changed','miss']){
+    const {host,debug,manifest,project,tests,emit}=liveImu();
+    const hardware=require('../ui/auto-calibration.js').dependency(project,'drive');
+    const previous={hardware,top:.7,partial:true,seconds:1.2,worst:1.75};
+    if(mode==='previous'||mode==='immediate')project.calibration.chassis={headingFinish:previous};
+    let n=0,linked=true,saved;
+    host.saveResult=(id,r)=>{saved=r;};
+    manifest.pivotCurve=true;
+    debug.running=()=>linked;
+    debug.send=async line=>{
+      if(line==='X')return true;
+      const id=Number(line.split('\t')[2]);
+      n++;
+      if(n===3||mode==='immediate'){
+        if(mode==='changed')project.robot.driveRpm=234;
+        linked=false;
+        return false;
+      }
+      emit({t:100*n,tt:{id,fin:1,result:JSON.stringify(pivotReply(75,n===1?.25:.3,mode==='miss'?.9:.2))}});
+      return true;
+    };
+    const r=await tests.automatic('heading-finish',{stopped:()=>false,canceled:()=>mode==='stop'&&!linked});
+    if(mode==='immediate'){
+      assert.equal(n,1);
+      assert.equal(r.outcome,'missed');
+      assert.ok(saved.keepPrevious);
+      assert.equal(saved.activeTop,.7);
+      assert.equal(saved.activeWorst,1.75);
+      continue;
+    }
+    assert.equal(n,3,r.problem);
+    if(mode==='lost'||mode==='previous'){
+      assert.equal(r.outcome,'missed');
+      assert.equal(r.blocksDrive,true);
+      assert.ok(saved.sweepOnly&&saved.interrupted&&saved.partial);
+      assert.equal(saved.top,.3);
+      assert.equal(saved.leftLead,saved.rounds[1].leftLead);
+      assert.equal(saved.activeTop,mode==='previous'?.7:.3);
+      assert.equal(saved.keepPrevious,mode==='previous');
+      assert.equal(saved.activeSweep,mode!=='previous');
+    }else{
+      assert.equal(r.outcome,mode==='stop'?'aborted':'failed');
+      assert.equal(saved?.approach,undefined);
+    }
+  }
+});
+
+test('an unreliable higher pivot ends movement and keeps the accepted lower pair',async()=>{
+  const result=await H.headingFinish({slowFrom:60,done:2},async(angle,top,approach,i)=>{
+    const r=pivotReply(angle,top);
+    if(i===4)r.turns[0].stalled=true;
+    return r;
+  });
+  assert.equal(result.rounds.length,4);
+  assert.equal(result.top,.4);
+  assert.ok(result.sweepOnly&&result.partial&&result.interrupted&&!result.ok);
+  assert.match(result.problem,/75°/);
 });

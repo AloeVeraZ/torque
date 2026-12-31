@@ -481,10 +481,24 @@
   function keepPivot(previous,result,hardware){
     if(!previous||previous.hardware!==hardware)return false;
     if(!previous.partial)return true;
+    // A single angle can never displace a profile checked at all three.
+    if(!!previous.sweepOnly!==!!result.sweepOnly)return !!result.sweepOnly;
     // A fallback can replace another fallback only with measured evidence.
     // Preserve an accurate setup when a faster run increases the worst miss.
     return !(result.worst<=previous.worst&&
       (finite(previous.seconds)?result.seconds<previous.seconds:result.top>=previous.top));
+  }
+  function pivotResult(project,result){
+    if(!result.partial&&!result.interrupted)return result;
+    const previous=project.calibration?.chassis?.headingFinish;
+    const imported=globalThis.DeckCalibrationFile?.active(project)?.turn;
+    const match=previous?.hardware===result.hardware&&finite(previous?.top);
+    const kept=imported||(match&&(!result.partial||keepPivot(previous,result,result.hardware))?previous:null);
+    if(!kept&&!result.partial)return result;
+    const active=kept||result;
+    const power=finite(active.top)?Math.round(100*active.top)+'% cruise':'previous settings';
+    return {...result,partial:true,keepPrevious:!!kept,activeTop:active.top,activeWorst:active.worst,activeSweep:!!active.sweepOnly,
+      problem:result.problem+(kept?' Kept ':' Using ')+power+(kept?' from the previous tune.':' as a fallback.')};
   }
   function firstLinePower(line){
     return line?.pairs?.find(p=>lineLevels.includes(p.limit)&&lineScore(p,line.goal)<=1)?.limit??linePower;
@@ -497,6 +511,17 @@
     const angles=[30,45+Math.floor(random()*21),90];
     const usable=Math.min(2,gains.done||2);
     let leftLead=0,rightLead=0,halt=false,rampTime=.205;
+    // Keep the settings that actually produced the accepted readings. The
+    // adjustments fitted from those readings have not themselves been tested.
+    let fallback=null;
+    const accepted=new Map();
+    function interrupted(reason){
+      const kept=fallback||[...accepted.values()].sort((a,b)=>a.seconds-b.seconds||a.worst-b.worst)[0];
+      if(!kept)return {rounds,base,interrupted:true,problem:reason};
+      const evidence=kept.sweepOnly?'Both 75° turns met the precision target. Other angles were not verified.':'All six verification turns finished before the interruption.';
+      return {rounds,base,slowFrom:20,...kept,ok:false,partial:true,interrupted:true,
+        problem:reason+' '+evidence};
+    }
     async function pair(angle,k,validation){
       const extra=clamp((angle-75)/15,0,1);
       // Short pivots have no cruising room. Blend the short cap into the
@@ -504,9 +529,15 @@
       const x=clamp((angle-30)/45,0,1),blend=x*x*(3-2*x);
       const top=k.shortTop+(k.top-k.shortTop)*blend;
       const profile={...k,top,lab:3,leftLead:blend*k.leftLead+extra*k.leftLong,rightLead:blend*k.rightLead+extra*k.rightLong};
-      const {turns}=turnMetrics(await run(angle,top,.25,rounds.length+1,profile));
-      if(turns.length!==2||turns.some(t=>Math.abs(Math.abs(t.target)-angle)>.1||t.seconds<=0||t.quiet!==true))
-        throw Error('The robot did not come to rest at both targets. Stopped the speed check.');
+      let turns;
+      try{
+        ({turns}=turnMetrics(await run(angle,top,.25,rounds.length+1,profile)));
+        if(turns.length!==2||turns.some(t=>Math.abs(Math.abs(t.target)-angle)>.1||t.seconds<=0||t.quiet!==true))
+          throw Error('The robot did not come to rest at both targets. Stopped the speed check.');
+      }catch(error){
+        if(error instanceof Error)error.partial=interrupted(error.message);
+        throw error;
+      }
       const measured=turns.every(t=>[t.off,t.motion,t.speed,t.peakPower,t.release,t.cutRate,t.fastShare].every(finite)&&t.fastShare>=0&&t.fastShare<=1&&
         t.off>0&&t.motion>0&&t.speed>0&&t.peakPower>0&&t.peakPower<=top+.001);
       const worst=Math.max(...turns.map(t=>Math.abs(t.error)));
@@ -517,6 +548,10 @@
       const fastShare=(turns[0].fastShare+turns[1].fastShare)/2;
       const row={...profile,angle,turns,validation,ok,worst,seconds,fastShare};
       rounds.push(row);
+      if(angle===75&&ok&&worst<=usable&&seconds<=(accepted.get(top)?.seconds??Infinity))
+        accepted.set(top,{...k,worst,seconds,sweepOnly:true});
+      // A failed probe or verification invalidates that cap, not lower passes.
+      if(!stable||worst>usable)accepted.delete(k.top);
       return {...row,usable:stable&&worst<=usable};
     }
     // Fit a cutoff offset independently for each direction. Rank by measured
@@ -549,7 +584,6 @@
         candidate(k,row);
       }
     }
-    let fallback=null;
     for(const c of candidates.sort(rank).filter((k,i,all)=>all.findIndex(x=>x.top===k.top)===i)){
       if(halt||rounds.length+3>18)break;
       // Learn long-turn coast separately. A correction must be checked
@@ -575,7 +609,8 @@
       if(candidate.ok)return {rounds,base,slowFrom:20,...candidate,problem:''};
       if(!fallback||seconds+.045*worst<fallback.seconds+.045*fallback.worst)fallback=candidate;
     }
-    if(fallback&&!halt)return {rounds,base,slowFrom:20,...fallback,partial:true,
+    if(halt&&(fallback||accepted.size))return interrupted('Stopped after unreliable motion or feedback.');
+    if(fallback)return {rounds,base,slowFrom:20,...fallback,partial:true,
       problem:'Missed the 0.5% target. All six verification turns at '+Math.round(fallback.top*100)+'% cruise and '+Math.round(fallback.shortTop*100)+'% short-turn power were within '+fallback.worst.toFixed(2)+'°.'};
     return {rounds,base,slowFrom:20,problem:halt?'Stopped after unreliable motion or feedback. Kept previous settings.':'No speed verified across all three angles. Kept previous settings.'};
   }
@@ -628,18 +663,16 @@
           row?.state==='done'&&line?.pairs?firstLinePower(line):linePower;
         const minimum=pivotMinimum(names,ctx.motorRecord?.motors,comp);
         if(minimum>start||minimum>.25)throw Error('The wheels need '+Math.round(minimum*100)+'% to start reliably, above the supported starting power. Check wheel drag before tuning.');
+        const hardware=auto().dependency(project,'drive');
         const result=await headingFinish(gains,async(degrees,top,approach,index,profile)=>{
           if(!ctx.current())throw Error('Stopped before the next turn.');
           ctx.say('Pivot '+index+' · '+degrees+'° each way · '+Math.round(profile.minRolling*100)+'% start · '+Math.round(top*100)+'% cap · '+Math.round(profile.rampTime*1000)+' ms ramp');
           return diagnostic('relative-turn',{...ctx,finishSlow:20,pivot:{top,approach,...profile}},{angle:degrees});
-        },Math.random,start,minimum);
-        const hardware=auto().dependency(project,'drive');
-        if(result.partial){
-          const keep=globalThis.DeckCalibrationFile?.active(project)?.turn||keepPivot(project.calibration?.chassis?.headingFinish,result,hardware);
-          result.keepPrevious=!!keep;
-          result.problem+=keep?' Kept the previous pivot settings.':' Using these measurements as a fallback.';
-        }
-        return {...result,hardware,settings:gains};
+        },Math.random,start,minimum).catch(error=>{
+          if(error.partial)error.partial={...error.partial,hardware,settings:gains};
+          throw error;
+        });
+        return pivotResult(project,{...result,hardware,settings:gains});
       }
       let metrics;
       const walk=await teleop().walkPowers([ctx.pivot?.top??Math.min(.45,gains.top)],async(top,again)=>{
@@ -1042,7 +1075,7 @@
         const outcome=bad.some(motorFault)?'failed':missed&&!result.higher?'missed':'completed';
         // A turn that did not settle holds the floor checks after it, as the one Turn tuning already sent does. A reading missed twice
         // does not: the next check is the same short moves out and back, and this one's row still says where it stopped.
-        const blocksDrive=bad.length>0||id==='relative-turn'&&outcome!=='completed';
+        const blocksDrive=!!result.interrupted||bad.length>0||id==='relative-turn'&&outcome!=='completed';
         const problem=result.problem||bad.map(motorLine).join(' ')||(result.agrees===false?lines.at(-1):'');
         await host.saveResult?.(id,{...meta,...result,lines,outcome,blocksDrive,problem},source);
         return {outcome,lines,blocksDrive,problem,readings:result};
@@ -1051,7 +1084,18 @@
         const outcome=canceled()?'aborted':'failed',problem=outcome==='aborted'?'Stopped.':e.message||String(e);
         // A check that moves the robot and was cut short (a safety guard, the link, power) holds every moving check after it;
         // only Stop pressed by a person does not, as the run ends there anyway.
-        const readings=e.partial,lines=readings?[...resultLines(id,readings),problem]:[problem];
+        // Link loss invalidates further motion, not pairs already completed on
+        // this drive. Never apply a checkpoint after Stop or a setup change.
+        const sameDrive=()=>host.project()===project&&host.targetKey()===key&&currentSource()===source&&
+          auto().dependency(project,'drive')===hardware;
+        const checkpoint=id==='heading-finish'&&outcome!=='aborted'&&e.partial?.hardware===hardware&&sameDrive()&&pivotResult(project,e.partial);
+        if(checkpoint?.partial){
+          const readings=checkpoint,lines=resultLines(id,readings);
+          const kept={outcome:'missed',blocksDrive:true,lines,problem:readings.problem};
+          await host.saveResult?.(id,{...meta,...readings,...kept},source);
+          return {...kept,readings};
+        }
+        const readings=id==='heading-finish'?checkpoint||null:e.partial,lines=readings?[...resultLines(id,readings),problem]:[problem];
         const blocksDrive=(moves||problem===hubFault(live.manifest))&&outcome!=='aborted';
         if(host.project()===project&&host.targetKey()===key)try{await host.saveResult?.(id,{...meta,...readings,outcome,problem,lines,blocksDrive},source);}
         catch{/* The error is still visible on this row. */}

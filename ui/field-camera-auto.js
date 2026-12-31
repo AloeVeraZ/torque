@@ -1227,7 +1227,10 @@
         const lineWord=line?.fallback?(lastPower>keptPower?`missed at ${Math.round(lastPower*100)}%, kept ${Math.round(keptPower*100)}%`:`missed pass ${line.pairs.length}, kept pass ${line.bestPass}`):
           lastPower?`passed at ${Math.round(keptPower*100)}%`:'';
         const pivot=x.id==='test:heading-finish'&&x.state==='incomplete'&&x.run?.tests?.find(t=>t.id==='heading-finish')?.readings;
-        const pivotWord=pivot?.partial?(pivot.keepPrevious?'kept previous settings':('fallback at '+Math.round(pivot.top*100)+'%'))+' · worst error '+pivot.worst.toFixed(2)+'°':'';
+        const activeTop=pivot?.keepPrevious?pivot.activeTop:pivot?.top;
+        const activeWorst=pivot?.keepPrevious?pivot.activeWorst:pivot?.worst;
+        const pivotWord=pivot?.partial?(pivot.keepPrevious?'kept ':'fallback at ')+(Number.isFinite(activeTop)?Math.round(activeTop*100)+'%':'previous settings')+
+          (pivot.activeSweep?' · 75° only':'')+(Number.isFinite(activeWorst)?' · worst error '+activeWorst.toFixed(2)+'°':''):'';
         const warning=!!pivotWord||(turn?.headingLost||x.id==='xy'&&x.run?.motion?.weak)&&x.state==='incomplete'||miss>kept||line?.fallback;
         const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):pivotWord?pivotWord:lineWord?lineWord:warning&&miss?`missed at ${miss}%, kept ${kept}%`:['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):higher?TUNE().higherWords(higher):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().needsConnection,
           saved=offline&&HISTORY().recheck(x.id,x),
