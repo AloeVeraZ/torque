@@ -59,3 +59,18 @@ test('a tank-style robot gets yellow paths too, as straight legs it drives along
   assert.deepEqual(r.unclear.map(u=>u.pin),[1,2]);assert.equal(r.nonholonomic,true);
   for(const s of r.segments){assert.equal(s.type,'line');const [a,b]=s.points,along=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI,d=((s.heading-along)%180+270)%180-90;assert.ok(Math.abs(d)<1e-6,`leg drives along its heading: ${s.heading} vs ${along}`);}
 });
+
+test('an automatic detour hands its actual exit heading to the next clearance check',()=>{
+  const layout=project([],[
+    {x:31.9,y:71.4,path:{rotate:'turn',heading:126}},
+    {x:33.3,y:56.9},{x:25.6,y:60.2}
+  ],{start:{x:9.97,y:72,heading:0},clearance:2});
+  const fp={front:8.66,rear:8.66,half:8.895},zones=[rect(48.27,72,2,38.95)];
+  const field={x0:1.31,y0:1.31,x1:142.69,y1:142.69};
+  assert.deepEqual(planner.analyze(layout,fp,zones,field,true),[]);
+  // Even cached per-leg diagnostics must be verified at the actual starting pose.
+  const r=planner.planLoose(layout,fp,zones,field,[{pin:2,code:'path',message:'No safe route'}]);
+  assert.deepEqual(r.unclear,[]);
+  assert.equal(r.segments.at(-1).heading,171);
+  assert.ok(planner.sweepClear(layout.pins[1],layout.pins[2],171,zones,fp,field));
+});

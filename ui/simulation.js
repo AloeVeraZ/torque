@@ -706,7 +706,7 @@ public class MyAuto implements DeckAutonomous {
       // A yellow path doing what it was expected to: the robot hit what is in the way and could not get past.
       const at=/stuck near \((-?\d+), (-?\d+)\)/.exec(m.error||''),hit=at&&L().route?.unclear?.length&&project.program.kind==='route';
       status('#sim-run-status',hit?'The robot ran into something on a yellow path.':'The program stopped.');err.hidden=false;
-      err.replaceChildren(Object.assign(document.createElement('p'),{textContent:hit?`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something. The robot hit it near (${at[1]}, ${at[2]}) in, backed up, tried again and could not get past, so the route stopped there, as it would on a real robot. In Path planning, move the yellow end points somewhere clear.`:m.error}),...(!hit&&m.trace?.length?[Object.assign(document.createElement('pre'),{textContent:m.trace.join('\n')})]:[]));selectTab('run');}
+      err.replaceChildren(Object.assign(document.createElement('p'),{textContent:hit?`${unclearPaths()} might run into something. The robot hit it near (${at[1]}, ${at[2]}) in, backed up, tried again and could not get past, so the route stopped there, as it would on a real robot. In Path planning, move the yellow end points somewhere clear.`:m.error}),...(!hit&&m.trace?.length?[Object.assign(document.createElement('pre'),{textContent:m.trace.join('\n')})]:[]));selectTab('run');}
     else if(m.state==='stopped'){runState='idle';status('#sim-run-status','Stopped.');}
     else if(m.state==='reset'){runState='idle';trail=[];status('#sim-run-status','Back at the starting pose.');}
     else if(m.state==='practice-finished'){runState='idle';status('#sim-run-status','Practice is over, so the controls no longer drive the robot.');}
@@ -917,7 +917,7 @@ public class MyAuto implements DeckAutonomous {
     // ...and so does a route that cannot be driven yet, naming the path to fix.
     else if(blocked)$('#sim-run-readiness').textContent=`The route cannot run yet. ${blocked.pin!==null?`Fix path ${blocked.pin+1}`:'Fix the problem'} in Path planning.`;
     // A route with yellow paths runs: say so, and what will happen.
-    else if(!teleop&&L().route?.unclear?.length)$('#sim-run-readiness').textContent=`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something. Move the yellow endpoints to avoid collisions.`;
+    else if(!teleop&&L().route?.unclear?.length)$('#sim-run-readiness').textContent=`${unclearPaths()} might run into something. Move the yellow endpoints to avoid collisions.`;
     if(needsRuntime())$('#sim-run-readiness').textContent=runtimeNote;
     // Only something to act on shows in the Run column: no route, a route to fix, or a program other than the route.
     $('#sim-run-readiness').classList.toggle('sim-routine',!noRoute&&!blocked&&(teleop||project.program.kind==='route'&&!L().route?.unclear?.length));
@@ -955,8 +955,9 @@ public class MyAuto implements DeckAutonomous {
   // The paths a planned route drives as drawn, for messages: "Path 5" or "Paths 5 and 7".
   function pathNames(pins){const n=[...new Set(pins.filter(Number.isInteger))].sort((a,b)=>a-b).map(p=>p+1);return n.length?`Path${n.length>1?'s':''} ${n.join(', ').replace(/, ([^,]*)$/,' and $1')}`:'';}
   function unclearPaths(){return pathNames((L().route?.unclear||[]).map(u=>u.pin));}
+  const routeWarning=()=>L().route?.unclear?.length?`${unclearPaths()} might run into something. Check the yellow paths in Run & review. The robot will follow the exported route as drawn.`:'';
   // What a yellow path does, in the route checks.
-  const unclearText=u=>`Path to pin ${u.pin+1} ${({clearance:'ends where the robot does not fit',turn:'ends with a turn that sweeps into something',after:'starts where the robot does not fit',path:'has no clear way round what is in the way'})[u.code]||'cannot keep clear'}. Run drives it as drawn, so the robot hits what is in the way.`;
+  const unclearText=u=>`Path ${u.pin+1} might run into something. ${({clearance:'Check the robot footprint at the endpoint.',turn:'Check the clearance during the turn.',after:'Check the starting position.'})[u.code]||'The planner could not verify the requested clearance.'} Preview it in Run & review.`;
   // A path the route check or the planner flagged; its row in the path list glows amber.
   const pathNeedsChange=i=>diagnostics.some(d=>d.pin===i)||!!planError&&blockedPin===i;
   // A run report tip can take you straight to the setting it names.
@@ -1002,7 +1003,7 @@ public class MyAuto implements DeckAutonomous {
     const mode=project.practice.mode,auto=project.practice.autoSeconds,est=routeEstimate(),kind=project.program.kind,blocked=routeBlocked(),noRoute=mode!=='teleop'&&['route','opmode'].includes(kind)&&!L().pins.length;
     const title=blocked?'Fix the route before running it':mode==='teleop'?'Ready to practise TeleOp':mode==='match'?'Ready for a full match':'Ready to test your autonomous';
     const text=blocked?blocked.message:mode==='teleop'?'Drive with your controller.':mode==='match'?'TeleOp follows autonomous.':'';
-    const unclear=mode!=='teleop'&&kind==='route'&&L().route?.unclear?.length?`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something, shown yellow in Path planning. Watch the robot hit it. `:'';
+    const unclear=mode!=='teleop'&&kind==='route'&&L().route?.unclear?.length?`${unclearPaths()} might run into something, shown yellow in Path planning. Check the route in Run & review. `:'';
     const note=blocked?'':noRoute?'Add a path to start.':unclear+(est?.time&&mode!=='teleop'?`Path planning’s test drive took about ${est.time.toFixed(1)} s${est.time>auto?`, longer than the ${auto} s autonomous`:''}.`:'');
     const key=JSON.stringify([title,text,note,blocked?.pin]);if(resultsReady.dataset.key===key)return;resultsReady.dataset.key=key;resultsReady.classList.toggle('blocked',!!blocked);
     const go=blocked||noRoute?[Object.assign(document.createElement('button'),{type:'button',className:blocked?'primary':'secondary',textContent:blocked?.pin!=null?`Fix path ${blocked.pin+1}`:'Go to Path planning',onclick:()=>blocked?.pin!=null?editPath(blocked.pin):$('#sim-run-plan').click()})]:[];
@@ -1040,7 +1041,7 @@ public class MyAuto implements DeckAutonomous {
   function stageMarks(){
     const est=L().route&&!hardIssues().length?routeEstimate():null,auto=project.practice.autoSeconds,unclear=L().route?.unclear?.length;
     for(const row of $$('#sim-pin-list .sim-path-row'))row.classList.toggle('needs-change',pathNeedsChange(Number(row.dataset.path)));
-    const plan=!L().pins.length?['incomplete','No paths yet. Add one in Path planning.']:unclear?['attention',`${unclearPaths()} ${unclear>1?'run':'runs'} into something, and Run shows the robot hitting it`]:diagnostics.length||planError?['attention',`${diagnostics.length||1} route issue${diagnostics.length>1?'s':''} to fix`]:
+    const plan=!L().pins.length?['incomplete','No paths yet. Add one in Path planning.']:unclear?['attention',`${unclearPaths()} might run into something. Check the yellow paths in Run & review`]:diagnostics.length||planError?['attention',`${diagnostics.length||1} route issue${diagnostics.length>1?'s':''} to fix`]:
       est?.time>auto?['attention',`The route takes about ${est.time.toFixed(1)} s, longer than the ${auto} s autonomous`]:est&&(est.violations>0||est.miss>1.5)?['attention','The test drive touched something or missed the end point']:
       L().route&&!analysisPending?['done',`Route planned and checked${est?.time?` · about ${est.time.toFixed(1)} s`:''}`]:null;
     const run=lastReport&&!$('#sim-run-analysis').hidden?[lastReport.level==='ok'?'done':'attention',`Last run: ${lastReport.title}`]:null;
@@ -2136,7 +2137,7 @@ public class MyAuto implements DeckAutonomous {
       // Paths it could not keep clear stay listed, as warnings: the route runs and those paths are yellow.
       const unclear=Array.isArray(route.unclear)?route.unclear:[];diagnostics=unclear.map(u=>({pin:u.pin,code:u.code,message:unclearText(u)}));analysisPending=false;refreshDiagnostics();save();draw();
       const stops=route.stops.filter(s=>s.wait>0).length;
-      status('#sim-plan-status',unclear.length?`Route ready to run. Move yellow pins to avoid collisions.`:`Route ready: ${route.length.toFixed(0)} in${stops?`, ${stops} pause${stops>1?'s':''}`:''}`);
+      status('#sim-plan-status',unclear.length?`Route ready to run. Check the yellow paths for possible collisions.`:`Route ready: ${route.length.toFixed(0)} in${stops?`, ${stops} pause${stops>1?'s':''}`:''}`);
       tested();programPanel();if(!unclear.length)void autoExport();scheduleEstimate();exportRender();return route;
     }catch(e){if(seq===planSeq){l.route=null;planError=e.message;analysisPending=false;diagnostics=e.issues?.length?e.issues:planner.analyze(planRequest(l.style).project,geometry().footprint,info?.fieldZones||[],geometry().bounds);const m=/pin (\d+)/i.exec(e.message);blockedPin=m?Number(m[1])-1:-1;if(!diagnostics.length)diagnostics=[{pin:blockedPin>=0?blockedPin:null,code:'path',message:e.message}];refreshDiagnostics();draw();status('#sim-plan-status',`${diagnostics.length} issue${diagnostics.length===1?'':'s'} found. The route checks above the paths list every path that needs changing.`);exportRender();}return null;}
   }
@@ -2159,7 +2160,7 @@ public class MyAuto implements DeckAutonomous {
     const check=()=>{if(seq!==planSeq||generation!==load.seq||l!==L())throw Error('The field changed while optimizing. Press Optimize again.');};
     const compare=async candidates=>{const planned=[];for(const candidate of candidates){check();const signature=candidate.styles.join(',');if(seen.has(signature))continue;seen.add(signature);try{const route=await planWith({...request,project:candidate.project});
         // A shape the planner could only drive as drawn (yellow) is not a safe route to offer.
-        if(route.unclear?.length){reason=reason||`${pathNames(route.unclear.map(u=>u.pin))} ${new Set(route.unclear.map(u=>u.pin)).size>1?'run':'runs'} into something whatever its shape. Move the yellow end points somewhere clear, then press Optimize again.`;continue;}planned.push({...candidate,route});}catch(e){reason=reason||e.message;}}
+        if(route.unclear?.length){reason=reason||`${pathNames(route.unclear.map(u=>u.pin))} might run into something. Move the yellow end points somewhere clear, then press Optimize again.`;continue;}planned.push({...candidate,route});}catch(e){reason=reason||e.message;}}
       for(let from=0;from<planned.length;from+=6){check();status('#sim-plan-status',`Test-driving shape combinations ${rows.length+1}–${rows.length+Math.min(6,planned.length-from)}…`);const batch=planned.slice(from,from+6),results=await call('evaluate',batch.map(c=>trialRoute(c.route)));check();for(const [i,candidate]of batch.entries()){const result=results[i],last=l.pins.at(-1),ok=!!(result?.ok&&result.violations===0&&Math.hypot(result.truth.x-last.x,result.truth.y-last.y)<1.5),row={label:candidate.label,time:result?.time,ok,note:result?.error||(!ok?'touched a zone or missed the final pin':'')};rows.push(row);if(ok&&(!chosen||result.time<chosen.time))chosen={...candidate,time:result.time,row};}}};
     try{const candidates=C.drives[project.robot.drivetrain].holonomic?planner.shapeCandidates(request.project):[{project:request.project,styles:l.pins.map(()=> 'sharp'),label:'Tank route'}];await compare(candidates);if(chosen&&l.pins.length>4)await compare(planner.shapeCandidates(request.project,chosen.styles));
       if(!chosen)throw Error(reason||'None of the shapes tried finished clear of obstacles and on target. Leave more space around obstacles, or move the pins.');check();
@@ -2185,11 +2186,11 @@ public class MyAuto implements DeckAutonomous {
 
   // ------------------------------------------------------------------ export
   // Why there is nothing to export: no paths yet, still planning, or a route issue to fix first.
-  // A route with yellow paths runs in the simulator only: a real robot would drive into what is in the way.
-  const noRoute=()=>!L().pins.length?'Double-click or double-tap the field in Path planning to add a pin.':L().route?.unclear?.length?`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something (yellow in Path planning). Run drives it in the simulator, but move ${L().route.unclear.length>1?'those end points':'that end point'} clear before exporting the route or sending it to a robot.`:diagnostics.length?`Fix the route issue first (${diagnostics[0].message}). The route checks in Path planning show it.`:planError?`Fix the route first: ${planError}`:'The route is still being planned. Try again in a moment.';
+  // A generated route with a clearance warning is still exportable after review.
+  const noRoute=()=>!L().pins.length?'Double-click or double-tap the field in Path planning to add a pin.':diagnostics.length?`Fix the route issue first (${diagnostics[0].message}). The route checks in Path planning show it.`:planError?`Fix the route first: ${planError}`:'The route is still being planned. Try again in a moment.';
   function exportText(format){
     if(format==='config')return window.DeckSimFtc.robotConfiguration({robot:info?.robot||project.robot,localization:project.sensors.localization,mechanisms:info?.mechanisms||project.mechanisms,kinematics:project.kinematics}).xml;
-    const l=L(),route=l.route;if(!route||route.unclear?.length)throw Error(noRoute());
+    const l=L(),route=l.route;if(!route)throw Error(noRoute());
     if(format==='onbot')return teamCode(route,true).source;
     if(format==='motionmodule')return window.DeckSimMotionModule.autonomous(route,{...project.timing,...(project.timing.source==='robot'?info?.timing:{}),power:project.tuning.maxPathSpeed??.8},{name:l.name,mechanisms:robotMechanisms(),target:info?.target,robot:project.robot});
     if(format==='timed')return JSON.stringify({format:'deck-timed-drive-v1',controller:project.controller,units:'inches',feedback:'IMU heading only; no X/Y feedback',notice:'Simulation schedule; not a controller firmware integration.',start,field:l.field,...window.DeckTimed.compile(route,{...project.timing,...(project.timing.source==='robot'?info?.timing:{}),power:project.tuning.maxPathSpeed??.8})},null,2);
@@ -2200,7 +2201,11 @@ public class MyAuto implements DeckAutonomous {
   const companion=format=>format==='motionmodule'&&L().route?{name:'robot_actions.py',text:window.DeckSimMotionModule.actionsFile(L().route,{name:L().name,mechanisms:robotMechanisms()})}:undefined;
   // The OnBot Java check TeleOp goes beside the autonomous on every export.
   const beside=format=>{if(format!=='onbot'||!L().route)return undefined;const check=teamCode(L().route,true).check;return [{name:check.name,text:check.source}];};
-  async function exportRoute(format){
+  async function exportRoute(format,reviewed=false){
+    if(!reviewed&&autoTab&&['onbot','timed','java','motionmodule'].includes(format)&&L().route){
+      try{return autoTab.review('Export anyway',()=>void exportRoute(format,true));}
+      catch(e){return status('#sim-export-status',e.message);}
+    }
     try{if(format==='onbot'||format==='motionmodule'||format==='timed')await ready();
       const text=exportText(format),name=exportName(format);
       const left=format==='onbot'?teamCode(L().route,true).omittedActions:'';
@@ -2304,14 +2309,14 @@ public class MyAuto implements DeckAutonomous {
       if(/^[ABXY]$/.test(key))out.push({button:key.toLowerCase(),text:`${key} · ${label}`});
       else{const pad=/^D-pad ((?:up|down|left|right)(?:\/(?:up|down|left|right))*)$/.exec(key);if(pad)for(const dir of pad[1].split('/'))out.push({button:'dpad_'+dir,text:`${ARROWS[dir]} ${label}`});}}
     return out;}
-  $('#sim-export-teamcode').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.${out.omittedActions?` Torque left these actions for you to write: ${out.omittedActions}`:''}`);}catch(e){status('#sim-export-status',e.message);}};
+  $('#sim-export-teamcode').onclick=()=>autoTab.review('Export anyway',async()=>{try{await ready();if(!L().route)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.${out.omittedActions?` Torque left these actions for you to write: ${out.omittedActions}`:''}`);}catch(e){status('#sim-export-status',e.message);}});
   // Pedro Pathing 3: the route, its OpMode and action slots for a TeamCode built from the Pedro Quickstart.
   function pedroCode(route){const l=L(),lay={name:l.name,field:l.field,fieldName:GAMES[l.field],width:l.width,height:l.height,start,zones:l.zones};if(!info)throw Error('Wait for the simulation to load.');
     const calibration=window.DeckAutoCalibration,measuredTuning=window.DeckPedroCalibration?.measured(project.calibration?.chassis,calibration?.dependency(project,'foresight'));
     const measuredHardware=window.DeckPedroHardwareCalibration?.measured(project),ftc=window.DeckSimFtc;
     const hardware=ftc.hardwareIfSupported(project.robot,project.sensors.localization)?ftc.autonomousHardware(project):null;
     return window.DeckSimPedro.files({route,layout:lay,mechanisms:robotMechanisms(),kinematics:project.kinematics,localization:project.sensors.localization,target:info.target,robot:info.robot,setupName:project.setupName,packageName:project.export.packageName,className:exportClass(),defaultPower:project.tuning.maxPathSpeed??.8,hardware,tuning:info.tuning,measuredTuning,driveCalibration:hardware?.drive.reference,measuredHardware});}
-  $('#sim-export-pedro').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);const ready=$('#sim-export-ready');ready.dataset.pedro='1';checklist(out.checklist);ready.open=true;}}catch(e){status('#sim-export-status',e.message);}};
+  $('#sim-export-pedro').onclick=()=>autoTab.review('Export anyway',async()=>{try{await ready();if(!L().route)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{setupId:project.setupId,files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);const ready=$('#sim-export-ready');ready.dataset.pedro='1';checklist(out.checklist);ready.open=true;}}catch(e){status('#sim-export-status',e.message);}});
   // What an export proves and what the team still has to do, shown under the export buttons.
   // The Control Hub checklist for the current route; re-read when opened, since the route may have been re-planned.
   function exportChecklist(){try{const route=L().route;checklist(project.controller==='motionmodule'?[]:window.DeckSimFtc.checklist({mechanisms:null,actions:route?exporter.actions(route):[]}));}catch{checklist([]);}}
@@ -7368,13 +7373,30 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // Replanning after a load can replace the route with an identical copy during an upload.
   const routeStamps=new WeakMap();
   const routeStamp=r=>{if(!r)return 0;if(!routeStamps.has(r))routeStamps.set(r,TU.hash(r));return routeStamps.get(r);};
+  let exportProgress=()=>null;
+  function autonomousIssues(out){
+    const warning=routeWarning();
+    if(project.controller!=='ftc')return warning?[{title:'Path clearance',text:warning,fix:'run'}]:[];
+    const active=setupConn&&setupRead?.active,xml=active&&!active.guessed&&setupRead.files?.[active.name];
+    const hub=project.calibration?.hub;
+    let devices=hub&&!hub.guessed&&['usb','wifi','live'].includes(hub.source)&&Array.isArray(hub.readout)?hub.readout:null;
+    if(xml)try{devices=window.DeckHubSetup.readout(RobotConfig.parse(xml));}catch{}
+    // Generic route formats can be exported even without an FTC hardware generator.
+    const hardware=out?.hardware||window.DeckSimFtc.hardwareIfSupported(project.robot,project.sensors.localization)||{};
+    return window.DeckAutoTab.exportIssues({
+      hardware,
+      devices,rows:exportProgress()?.rows||{},evidence:kitEvidence(),names:xml?robotNameCheck():'',
+      defaults:hardware.drive?.kind!=='swerve'&&(chassisCal?.needsImu?.()||routeTurn()?.measured===false)?'The code uses default turn settings. Run Turn tuning in Calibrate to measure this chassis.':'',
+      warning,code:out||{},report:project.practice.mode!=='teleop'?lastReport:null
+    });
+  }
   autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},folder:!!window.TorqueWorkspace,temporary:!!window.TorqueTemporary,competition,box:$('#export-auto'),filesBox:$('#export-auto-files'),fileStatus:$('#export-auto-receipt'),guidanceBox:$('#export-auto-guidance'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
     calibrationKey:()=>{const c=project.calibration;return TU.hash([project.setupId,project.setupName,L().id,exportClass(),project.export.packageName,start,project.robot,
       project.sensors.localization,project.timing,project.tuning,project.kinematics,project.mechanisms,c?.mechs,c?.hub?.readout,c?.hub?.hash,c?.hub?.source,c?.hub?.guessed,c?.chassis,c?.electronics?.left,c?.fieldCamera?.setup,info?.tuning,info?.target]);},
     // This robot's routes, and the one in use: picking one here also picks it in Simulate and clears the previous run.
     routes:()=>project.layouts.map(l=>({id:l.id,name:l.name})),activeRoute:()=>L()?.id,pickRoute:id=>project.layouts.some(l=>l.id===id)?switchPath(id):null,
     route:()=>{const l=L(),r=l.route;let actions=0;try{actions=r?exporter.actions(r).length:0;}catch{}
-      return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r||r.unclear?.length?noRoute():'',report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
+      return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r?noRoute():'',warning:routeWarning(),report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
     supported:()=>{if(project.controller==='motionmodule')return '';
       try{window.DeckSimFtc.hardware(project.robot,project.sensors.localization,swerveNow());return '';}catch(e){return e.message;}},
     calibrationNote:()=>chassisCal?.needsImu?.()?'This route uses default turn settings. You can send it now or tune the chassis in Calibrate.':'',
@@ -7382,11 +7404,11 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     // Make this a Field camera run: Calibrate → Field camera compares this route's run with its plan from Simulate.
     fieldCamera:{get:()=>!!L().fieldCamera,set:v=>{const l=L();if(v)l.fieldCamera=true;else delete l.fieldCamera;save();}},
     code:async()=>{await ready();
-      if(!L().route||L().route.unclear?.length)throw Error(noRoute());
+      if(!L().route)throw Error(noRoute());
       // A MotionModule autonomous: autonomous.py and robot_actions.py, sent as the folder autonomous/<its name> (src/motionmodule-link.cjs deployAutonomous).
       if(project.controller==='motionmodule'){const source=exportText('motionmodule'),actions=companion('motionmodule');return {files:{'autonomous.py':source,...(actions?{[actions.name]:actions.text}:{})},name:'autonomous.py',source,opMode:L().autoName||L().name,checkOpMode:''};}
       const out=teamCode(L().route,true),named=(src,kind)=>(new RegExp(`@${kind}\\(name = "((?:\\\\.|[^"\\\\])*)"`).exec(src||'')||[])[1]?.replace(/\\(.)/g,'$1')||'';
-      return {files:out.files,name:out.name,source:out.source,pendingActions:out.pendingActions,armActions:out.armActions,omittedActions:out.omittedActions,feedback:out.hardware.localization,opMode:named(out.source,'Autonomous'),checkOpMode:named(out.check?.source,'TeleOp')};},
+      return {files:out.files,name:out.name,source:out.source,pendingActions:out.pendingActions,armActions:out.armActions,omittedActions:out.omittedActions,hardware:out.hardware,feedback:out.hardware.localization,opMode:named(out.source,'Autonomous'),checkOpMode:named(out.check?.source,'TeleOp')};},
     // Live readings use the robot's one program slot: they are stopped first.
     send:async(out,target)=>{
       const robot=project.setupId,layout=L().id;
@@ -7394,7 +7416,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(window.TorqueWorkspace){
         if(robot!==project.setupId||layout!==L().id)throw Error('The robot or route changed. Check the code and send again.');
         await saveGenerated('Autonomous',out.name,out.source,out.files);
-        if(robot!==project.setupId||layout!==L().id||!L().route||L().route.unclear?.length||
+        if(robot!==project.setupId||layout!==L().id||!L().route||
             (project.controller==='motionmodule'?exportText('motionmodule'):teamCode(L().route,true).source)!==out.source)
           throw Error('The robot or route changed. Check the code and send again.');
       }
@@ -7409,7 +7431,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         if(out.armActions?.length){
           const read=host==='usb'?await api.robotLink('read-usb'):await api.robotLink('read-all',{host});
           const active=read?.active,xml=active?.name&&!active.guessed&&read.files?.[active.name];
-          if(!xml||calTargetKey()!==target||(host==='usb'&&(!read.serial||read.serial!==setupConn?.serial))||!L().route||L().route.unclear?.length||
+          if(!xml||calTargetKey()!==target||(host==='usb'&&(!read.serial||read.serial!==setupConn?.serial))||!L().route||
               teamCode(L().route,true,window.DeckHubSetup.readout(RobotConfig.parse(xml))).source!==out.source)
             throw Error('The active configuration or route changed. Check the mechanism ports in Setup and open Export again.');
         }
@@ -7419,7 +7441,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         const first=out.checkOpMode?`On the Driver Station, run “${out.checkOpMode}” (TeleOp) first to test each device, then “${out.opMode}” (Autonomous).`:`On the Driver Station it is “${out.opMode}”, under Autonomous.`;
         return `Built on the robot in ${r.seconds} s. ${first}${picked}`;}finally{robotSending--;}},
     // Device names the robot's active configuration does not have: the autonomous would stop at INIT.
-    names:()=>robotNameCheck(),
+    issues:autonomousIssues,toSetup:()=>toSetupParts(),toCalibrate:()=>toCalibrate('imucal'),
     sent:{get:()=>robotStore.getItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id),set:v=>robotStore.setItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id,v)},
     connected:()=>setupConn&&!!setupConn.mm===(project.controller==='motionmodule')?calTargetKey():null,busy:exportBusy,
     toRun:async()=>{await api.page?.('simulation');selectTab('run');},
@@ -7594,6 +7616,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       return Object.keys(rows).length?{...progress,rows}:null;
     }
     const loadProgress=()=>forHub(window.DeckCalibrationHistory.progress(project,progressSource()),usbTuningTarget());
+    exportProgress=loadProgress;
     const hubMismatch=()=>setupConn?.host==='usb'&&liveDebug?.running()&&window.DeckAutoCalibration.hubMismatch(liveDebug.latest()?.manifest,setupRead?.serial);
     function usbTuningTarget(){
       const serial=setupRead?.serial,name=setupRead?.active?.name,xml=setupRead?.files?.[name];

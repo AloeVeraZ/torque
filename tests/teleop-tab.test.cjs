@@ -284,11 +284,11 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   let active='q';const ui=A.create({box,filesBox,codeBox,routePick,routes:()=>[{id:'q',name:'Qualifier'},{id:'f',name:'Final'}],activeRoute:()=>active,pickRoute:async id=>{active=id;route={...route,name:'Final',stamp:3};},route:()=>route,supported:()=>why,calibrationNote:()=>block,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
     send:async out=>{sent.push(out);return 'Built.';},sent:{get:()=>sentNote,set:v=>{sentNote=v;}},connected:()=>connected,busy:()=>'',names:()=>badNames,toRun(){},toPlan(){},toFiles(){},saveFile:async()=>null,copy:async()=>{}});
   ui.refresh();await wait();
-  assert.match(box.innerHTML,/<b>Qualifier<\/b><span>3 paths · 2 actions · about 14\.2 s<\/span>/);assert.match(box.innerHTML,/Not run in Run &amp; review yet/);assert.match(box.innerHTML,/Shows on the Driver Station as “Qualifier \(Torque\)”/);assert.match(box.innerHTML,/Not on the robot yet\./);
+  assert.match(box.innerHTML,/<b>Qualifier<\/b><button[^>]+data-at="rename"/);assert.match(box.innerHTML,/3 paths · 2 actions · about 14\.2 s/);assert.match(box.innerHTML,/Not run in Run &amp; review yet/);assert.doesNotMatch(box.innerHTML,/Shows on the Driver Station|Not on the robot yet/);
   assert.match(box.innerHTML,/<dialog class="at-name"/,'Send to robot asks for the name in a pop-up');assert.match(box.innerHTML,/data-at="send">Send to robot/);assert.equal(ui.name(),'Qualifier (Torque)');
   // The same route is not written again; a changed one, or a new name, is.
   ui.refresh();await wait();assert.equal(made,1);route={...route,stamp:2,report:{title:'Finished in 13.9 s',level:'ok'}};ui.refresh();await wait();assert.equal(made,2);assert.match(box.innerHTML,/class="at-run ok">Run &amp; review: Finished in 13\.9 s/);
-  name='Red left';ui.refresh();await wait();assert.equal(made,3);assert.match(box.innerHTML,/Shows on the Driver Station as “Red left”/);
+  name='Red left';ui.refresh();await wait();assert.equal(made,3);assert.match(box.innerHTML,/<b>Red left<\/b>/);
   // Save to a file (Export → Autonomous' second sub-tab) has the same code, saved, copied or read; the first sub-tab only sends it.
   assert.match(codeBox.innerHTML,/@Autonomous\(name = &quot;Red left&quot;\)/);assert.match(filesBox.innerHTML,/data-at="save">Save source file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy code/);assert.doesNotMatch(box.innerHTML,/data-at="(save|copy)"|See the code/);
   // A route that cannot be sent, or a robot Torque writes no autonomous for, says why and sends nothing.
@@ -298,14 +298,14 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   assert.match(box.innerHTML,/data-at="rename">Rename…/);assert.match(filesBox.innerHTML,/data-at="save" disabled/);assert.match(filesBox.innerHTML,/data-at="copy" disabled/);
   // A missing calibration explains the fallback without blocking Send.
   why='';block='This route uses default turn settings.';ui.refresh();await wait();
-  assert.match(box.innerHTML,/default turn settings/);assert.doesNotMatch(box.innerHTML,/data-at="send" disabled/);
+  assert.doesNotMatch(box.innerHTML,/default turn settings/);assert.doesNotMatch(box.innerHTML,/data-at="send" disabled/);
   assert.match(box.innerHTML,/data-at="rename">Rename…/);assert.match(filesBox.innerHTML,/data-at="save">Save source file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy code/);block='';
   // Device names the robot's active configuration lacks are said above Send to robot, which stays usable. With no robot, the page says nothing about one:
   // the line at the top of Export does (ui/simulation.js exportLink).
-  why='';badNames='A device name this code uses does not match the robot’s active configuration “competition”: lift.';ui.refresh();await wait();assert.match(box.innerHTML,/data-at-names>A device name this code uses does not match/);assert.doesNotMatch(box.innerHTML,/data-at="send" disabled/);
+  why='';badNames='A device name this code uses does not match the robot’s active configuration “competition”: lift.';ui.refresh();await wait();assert.doesNotMatch(box.innerHTML,/data-at-names|a device name/i);assert.doesNotMatch(box.innerHTML,/data-at="send" disabled/);
   connected=false;ui.refresh();assert.doesNotMatch(box.innerHTML,/data-at-names|No robot is connected|No Control Hub is connected|Simulated<\/span>/);assert.match(box.innerHTML,/data-at="send" disabled/);
-  assert.match(box.innerHTML,/data-at="files">Save to a file/);assert.equal(routePick.parentElement.hidden,false);assert.equal(routePick.value,'q');
-  routePick.value='f';await routePick.onchange();await wait();assert.equal(active,'f');assert.equal(routePick.disabled,false);assert.match(box.innerHTML,/<b>Final<\/b>/);
+  assert.doesNotMatch(box.innerHTML,/data-at="files"/);assert.equal(routePick.parentElement.hidden,false);assert.equal(routePick.value,'q');
+  name='';routePick.value='f';await routePick.onchange();await wait();assert.equal(active,'f');assert.equal(routePick.disabled,false);assert.match(box.innerHTML,/<b>Final<\/b>/);
 });
 
 test('the name pop-up refuses a name something else on the robot has, and typing clears that',async()=>{
@@ -476,7 +476,7 @@ test('what a send to one robot said is not said about the next one',async()=>{
   // Export → Autonomous the same.
   const box=boxed(),auto=A.create({...shared,box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>({files:{},name:'R.java',source:'x',opMode:'R'}),toRun(){}});
   auto.refresh();await wait();press(null,'send');go();await wait();connected=null;fail(Error('lost link'));await wait();assert.match(box.innerHTML,/data-at-status>It was not sent: lost link/);
-  connected='B';auto.refresh();assert.doesNotMatch(box.innerHTML,/lost link/);assert.match(box.innerHTML,/data-at-status>Not on the robot yet\./);
+  connected='B';auto.refresh();assert.doesNotMatch(box.innerHTML,/lost link/);assert.doesNotMatch(box.innerHTML,/Not on the robot yet/);
   press(null,'send');connected='A';go();assert.match(box.innerHTML,/The route or robot changed\. Review it and try again\./);auto.refresh();assert.match(box.innerHTML,/The route or robot changed/);
   const routePick={parentElement:{},value:'b'},pickBox=boxed(),pick=A.create({...shared,box:pickBox,routePick,routes:()=>[],activeRoute:()=>'a',pickRoute:async()=>{throw Error('it is damaged');},route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>null,toRun(){}});
   pick.refresh();await wait();routePick.value='b';await routePick.onchange();await wait();assert.match(pickBox.innerHTML,/Could not open the route: it is damaged/);
@@ -491,4 +491,23 @@ test('driver and operator can use the same controls for different mechanisms',()
   assert.match(b.tele.source,/clawNow = gamepad2.a/);
   state.mechs.claw.pad='gamepad1';
   assert.notEqual(build().list[1].a,'a');
+});
+
+test('Export distinguishes missing configuration, failed readings and unverified odometry',()=>{
+  const hardware={localization:'fused',pinpoint:'position'};
+  const devices=[{name:'position',kind:'pinpoint'}];
+  const reading=localizer=>({'test:odometry-line':{state:'done',run:{tests:[{id:'odometry-line',readings:{localizer}}]}}});
+  assert.match(A.exportIssues({hardware,devices:[]})[0].text,/does not list position/);
+  assert.match(A.exportIssues({hardware,devices,evidence:{fused:false}})[0].title,/did not respond/);
+  assert.match(A.exportIssues({hardware,devices})[0].title,/not verified/);
+  assert.match(A.exportIssues({hardware,devices,rows:reading('Drive encoders and IMU')})[0].text,/Calibrate used Drive encoders/);
+  assert.deepEqual(A.exportIssues({hardware,devices,rows:reading('Pinpoint')}),[]);
+  assert.match(A.exportIssues({hardware:{localization:'optical',otos:'tracker'},devices})[0].text,/tracker/);
+  assert.match(A.exportIssues({hardware:{localization:'odometry3',pods:[{name:'left'}]},devices})[0].text,/left/);
+  const rows=reading('Drive encoders and IMU');
+  Object.assign(rows['test:odometry-line'].run.tests[0].readings,{fallback:true,control:{power:.25}});
+  rows.turn={state:'failed',issue:'Heading unavailable.'};
+  const result=A.exportIssues({hardware:{localization:'encoders'},rows,warning:'Path 3 might run into something.'});
+  assert.deepEqual(result.map(r=>r.fix),['run','calibrate','calibrate']);
+  assert.match(result[1].text,/Heading unavailable/);assert.match(result[2].text,/25%/);
 });

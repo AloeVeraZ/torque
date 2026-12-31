@@ -33,7 +33,7 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
       const A=window.DeckAutoCalibration,C=window.DeckSimConfig,F=window.DeckSimFtc;
       const p={version:2,controller:'ftc',setupDone:true,setupId:'measured-send',setupName:'Measured send',robot:C.robot({drivetrain:'mecanum'},'ftc'),
         sensors:{localization:'encoders'},active:'blue',layouts:[{id:'blue',field:'empty',name:'Test route',start:{x:40,y:40,heading:90},
-          zones:[],pins:[{x:40,y:64,action:'Arm up'},{x:64,y:64}]}],export:{className:'MeasuredRoute',packageName:'org.firstinspires.ftc.teamcode'}};
+          zones:[{id:"wall",type:"rect",x:64,y:64,width:6,height:6,angle:0}],pins:[{x:40,y:64,action:'Arm up'},{x:64,y:64}]}],export:{className:'MeasuredRoute',packageName:'org.firstinspires.ftc.teamcode'}};
       p.kinematics={joints:[{id:'arm',name:'Arm',type:'revolute',axis:[0,1,0],lower:-10,upper:100,states:{up:45}}],
         actuators:[{id:'armServo',name:'Arm servo',joint:'arm',kind:'servo',model:'axon-max',device:'armServo',speed:90,servo:{center:.3}}]};
       const HS=window.DeckHubSetup,config=window.DeckRobotConfig.parse(xml);
@@ -54,13 +54,13 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
     await page.reload();
     await page.waitForFunction(()=>!!window.deck&&typeof state==='object');
     await page.evaluate(()=>window.deck.page('simulation'));
-    await page.waitForFunction(()=>/Route ready:/.test(document.querySelector('#sim-plan-status')?.textContent),null,{timeout:12000});
+    await page.waitForFunction(()=>/Route ready to run/.test(document.querySelector('#sim-plan-status')?.textContent),null,{timeout:12000});
     await page.evaluate(()=>window.deck.page('export'));
     await page.waitForSelector('#export-auto [data-at="send"]:not([disabled])',{timeout:8000}).catch(async err=>{
       const screen=await page.evaluate(()=>[state.page,document.querySelector('#export-link')?.textContent,document.querySelector('#export-auto')?.textContent,document.querySelector('#sim-run-status')?.textContent]);
       throw Error(screen.join('\n'),{cause:err});
     });
-    assert.match(await page.locator('#export-auto').innerText(),/both bumpers/);
+    assert.match(await page.locator('#export-auto').innerText(),/Path 2 might run into something/);
     await page.click('#export-auto-tab-files');
     await page.click('#sim-export-formats summary');
     const className=page.locator('#sim-export-class');
@@ -74,11 +74,17 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
         return {ok:true,value:null};
       });
     });
+    const review=async()=>{
+      const report=page.locator('dialog.at-review[open]');
+      assert.match(await report.innerText(),/both bumpers/);
+      assert.match(await report.innerText(),/Path 2 might run into something/);
+      await report.locator('[value=continue]').click();
+    };
     await page.click('#export-auto-files [data-at="save"]');
-    await page.waitForFunction(()=>document.querySelector('[data-at-saved]')?.textContent.includes('Saved'));
+    await review();await page.waitForFunction(()=>document.querySelector('[data-at-saved]')?.textContent.includes('Saved'));
     await page.click('#export-auto-tab-send');
     await page.locator('#export-auto [data-at="send"]').click();
-    await page.locator('#export-auto dialog[open] [data-at-go]').click();
+    await review();await page.locator('#export-auto dialog[open] [data-at-go]').click();
     await page.waitForFunction(()=>/Built on the robot/.test(document.querySelector('[data-at-status]')?.textContent),null,{timeout:6000})
       .catch(async e=>{throw Error(await page.locator('#export-auto').innerText(),{cause:e});});
     const observed=await app.evaluate(()=>{
@@ -99,7 +105,7 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
     // A live configuration mismatch must fail before any new source file is uploaded.
     await app.evaluate((_e,changed)=>{global.measuredSend.changed=changed;},xml.replace('name="armServo" port="0"','name="armServo" port="1"'));
     await page.locator('#export-auto [data-at="send"]').click();
-    await page.locator('#export-auto dialog[open] [data-at-go]').click();
+    await review();await page.locator('#export-auto dialog[open] [data-at-go]').click();
     await page.waitForFunction(()=>/active configuration or route changed/.test(document.querySelector('[data-at-status]')?.textContent),null,{timeout:6000});
     assert.equal(await app.evaluate(()=>{global.measuredSend.changed=null;return global.measuredSend.invocations.length;}),1);
     await page.click('#export-tab-teleop');

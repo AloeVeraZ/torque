@@ -219,7 +219,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('#export-tab');await page.waitForFunction(()=>state.page==='export');
     const before=await page.getAttribute('[data-fc-stage]','data-pose');await wait(800);assert.equal(await page.getAttribute('[data-fc-stage]','data-pose'),before,'nothing runs once Calibrate is left');
     // Export → Autonomous: the tick box is saved with the route.
-    await page.click('#export-tab-auto');await page.click('#export-auto-tab-send');await page.check('[data-at-fieldcam]');
+    await page.click('#export-tab-auto');await page.click('#export-auto-tab-files');await page.click('#sim-export-ready > summary');await page.check('[data-at-fieldcam]');
     await page.waitForFunction(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return p.layouts.find(l=>l.id===p.active)?.fieldCamera===true;});
     await shoot('autonomous-tick');
     assert.deepEqual(errors,[]);console.log('Calibrate → Field camera: all passed');

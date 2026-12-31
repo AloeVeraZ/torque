@@ -316,7 +316,9 @@
       if(finite(turn)&&Math.abs(norm(turn-endHeading))>1e-6&&!turnClear(p,endHeading,turn,all,fp,f,Math.max(MIN_CLEARANCE,project.clearance||1)))add(i,'turn',`Pin ${i+1}: the requested turn sweeps into a wall or obstacle. Move the pin into open space or remove its turn.`);
       if(paths&&!samePlace(p,i?pins[i-1]:project.start||p,!project.nonholonomic)&&!issues.some(q=>q.pin===i)&&!(i===0&&issues.some(q=>q.code==='start'))&&!(i>0&&issues.some(q=>q.pin===i-1))){
         const from=i?pins[i-1]:project.start;
-        try{planSection({...project,start:{...from,heading},pins:[p]},fp,fieldZones,f,project.start.heading);}
+        // Auto-rotation may have found a different exit heading to clear a barrier.
+        try{const section=planSection({...project,start:{...from,heading},pins:[p]},fp,fieldZones,f,project.start.heading);
+          heading=sectionEnd(section,{heading}).heading;return;}
         catch(e){add(i,'path',e.message.replace(/pin 1\b/gi,`pin ${i+1}`));}
       }
       heading=finite(turn)?turn:endHeading;
@@ -340,6 +342,7 @@
   // 2026-11-17): each stretch it can route is routed as usual, and each path it cannot is driven as drawn, straight or
   // along its curve, avoiding nothing, so Run shows the robot meeting whatever is in the way. route.unclear lists those
   // paths ({pin, code, message}) for Path planning to draw yellow. issues: analyze(project, …, true) when already known.
+  function sectionEnd(route,from){const s=route.segments.at(-1),stop=route.stops?.at(-1);if(!s)return from;const p=s.points.at(-1),h=finite(stop?.turn)?stop.turn:finite(s.endHeading)?s.endHeading:finite(s.heading)?s.heading:route.heading;return {x:p.x,y:p.y,heading:finite(h)?h:from.heading};}
   function planLoose(project,rawFootprint,fieldZones=[],rawField,issues){
     const fp=footprintOf(rawFootprint),field=fieldOf(rawField),raw=Array.isArray(project?.pins)?project.pins:[];
     if(!Array.isArray(issues))issues=analyze(project,fp,fieldZones,field,true);
@@ -352,19 +355,18 @@
     for(const q of issues)if(Number.isInteger(q.pin)){mark(q.pin,q);if(q.code==='clearance')mark(q.pin+1,{code:'after',message:`Path to pin ${q.pin+2} starts where the robot does not fit (pin ${q.pin+1}).`});}
     const routed=(from,list)=>planSection({...project,start:from,pins:list},fp,fieldZones,field,project.start.heading);
     const drawn=(from,pin)=>planSection({...project,zones:[],clearance:MIN_CLEARANCE,start:from,pins:[pin]},fp,[],open,project.start.heading);
-    const endOf=(route,from)=>{const s=route.segments.at(-1),stop=route.stops?.at(-1);if(!s)return from;const p=s.points.at(-1),h=finite(stop?.turn)?stop.turn:finite(s.endHeading)?s.endHeading:finite(s.heading)?s.heading:route.heading;return {x:p.x,y:p.y,heading:finite(h)?h:from.heading};};
     const parts=[],unclear=[];let at={x:project.start.x,y:project.start.y,heading:project.start.heading};
     // One pin at a time: routed if it can be, else driven as drawn. A pin on the spot the robot is already at only stops there.
     const one=i=>{const pin=raw[i];if(samePlace(pins[i],at,!project.nonholonomic)){const turn=pinHeading(pins[i],at.heading,project.start.heading);parts.push({stop:{...stopOf(pins[i]),turn}});if(turn!==null)at={...at,heading:turn};return;}
-      let route=null,issue=why.get(i);if(!issue)try{route=routed(at,[pin]);}catch(e){issue={code:'path',message:e.message.replace(/pin 1\b/gi,`pin ${i+1}`)};}
+      let route=null,issue=why.get(i);if(!issue||issue.code==='path')try{route=routed(at,[pin]);}catch(e){issue={code:'path',message:e.message.replace(/pin 1\b/gi,`pin ${i+1}`)};}
       if(!route){route=drawn(at,pin);unclear.push({pin:i,code:issue.code,message:issue.message});}
-      parts.push({route});at=endOf(route,at);};
+      parts.push({route});at=sectionEnd(route,at);};
     // Clear stretches are routed together, so their curves flow through the pins between them.
     for(let i=0;i<pins.length;){
       if(why.has(i)){one(i);i++;continue;}
       let j=i;while(j+1<pins.length&&!why.has(j+1))j++;
       let route=null;if(j>i)try{route=routed(at,raw.slice(i,j+1));}catch{}
-      if(route){parts.push({route});at=endOf(route,at);}else for(let k=i;k<=j;k++)one(k);
+      if(route){parts.push({route});at=sectionEnd(route,at);}else for(let k=i;k<=j;k++)one(k);
       i=j+1;}
     const segments=[],samples=[],stops=[];let length=0,turnDegrees=0;
     for(const part of parts){

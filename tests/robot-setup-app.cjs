@@ -58,10 +58,11 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     // ---- A: no connection to pick. Setup finds the robot saved for this Wi-Fi, and Export's line names it.
     await page.waitForFunction(()=>/^Connected to .+ over Wi-Fi\.$/.test(document.querySelector('#export-link').textContent),null,{timeout:40000});
     // Setup uses the robot’s matching drive names. Only the two missing mechanism devices need attention.
-    await page.waitForFunction(()=>/^2 device names in Setup/.test(document.querySelector('[data-at-names]')?.textContent||''),null,{timeout:40000});
-    const warning=await text('[data-at-names]');assert.match(warning,/indexer/);assert.match(warning,/turret/);assert.doesNotMatch(warning,/front_left/);
+    await page.click('[data-at=send]');
+    await page.waitForFunction(()=>/^2 device names in Setup/.test(document.querySelector('dialog.at-review li p[data-at-names]')?.textContent||''),null,{timeout:40000});
+    const warning=await text('dialog.at-review li p[data-at-names]');assert.match(warning,/indexer/);assert.match(warning,/turret/);assert.doesNotMatch(warning,/front_left/);
     await page.screenshot({path:path.join(out,'a-names.png')});
-    await page.click('[data-at="send"]');await page.waitForSelector('dialog.at-name[open]');await page.click('[data-at-go]');await finished();
+    await page.click('dialog.at-review [value=continue]');await page.waitForSelector('dialog.at-name[open]');await page.click('[data-at-go]');await finished();
     const done=await text('[data-at-status]');assert.match(done,/^Built on the robot in /);
     assert.match(done,/run “BIOBUZZ red auto check \(Torque\)” \(TeleOp\) first to test each device, then “BIOBUZZ red auto \(Torque\)” \(Autonomous\)\. In Drive, “BIOBUZZ red auto \(Torque\)” is picked when you open this robot\./);
     await page.screenshot({path:path.join(out,'a-done.png')});
