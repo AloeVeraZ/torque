@@ -372,7 +372,8 @@
             say(m.name+' · Expected '+deg+'° · Watch this pod steer and return to straight.');
             const target=K().steerTarget(zero,deg,span,rec().pods?.[m.key]?.sense||1);
             // Use more friction compensation only if fresh readings show
-            // a stall. Keep even a half-turn error within pairing's 25%.
+            // too little progress to finish the sweep. Keep even a half-turn
+            // error within pairing’s 25% and limit time against a jam.
             const command=kS=>send(K().steerLoop({servo:m.steer.name,name:n},target,g,span,
               {kP:2*(.25-kS)/span,kD:0,kS},7));
             const began=timeNow();
@@ -385,7 +386,12 @@
               if(timeNow()-last>600){fault='Encoder updates stopped. Check the connection and servo power, then retry.';break;}
               if(timeNow()-since<480||last<since+300)continue;
               const a=angles[m.key];
-              if(Math.abs(a-from)<2&&Math.abs(a-deg)>9&&level+1<powers.length)command(powers[++level]);
+              const error=Math.abs(a-deg),progress=Math.abs(from-deg)-error;
+              const needed=Math.max(6,(error-6)*1000/Math.max(400,3600-(timeNow()-began)));
+              if(error>9&&progress<needed*(timeNow()-since)/1000){
+                if(level+1<powers.length)command(powers[++level]);
+                else if(progress<1&&Math.abs(a-from)<1){fault='Steering stalled at '+degrees(a)+' toward '+deg+'°. Check for binding and verify the encoder moves with this pod.';break;}
+              }
               since=timeNow();from=a;
             }
             if(stopped())return {state:'stopped'};

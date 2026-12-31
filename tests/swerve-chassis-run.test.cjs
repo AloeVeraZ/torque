@@ -252,8 +252,18 @@ test('Stop, the robot’s connection and leaving for another robot each end a si
 // A run on a robot: the simulated pods behind Torque Debug's lines, on the page's own clock. h is what the page has: the open project, the
 // simulated robot's calibration, whether no robot is connected (sim), whether Torque Debug answers (on), which robot it is (target) and a cut motor.
 const TU=require('../ui/sim-tune.js'),copy=x=>JSON.parse(JSON.stringify(x)),yes=a=>a.kind==='mark'?[]:true;
-const hostRun=(project,{pods={},tune=async keys=>Object.fromEntries(keys.map(k=>[k,{ok:true,text:''}])),sim=false}={})=>{const page=slowPage(),f=R.feedback(project),sent=[],asked=[],shows=[],h={project,sample:{},sim,on:true,target:'A',cut:'',tuneStops:0};
-  const robot=R.simLink(P.simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),wake:.7,...pods}),f,{auto:false});page.setInterval(()=>robot.step(.02),20);
+const hostRun=(project,{pods={},load,tune=async keys=>Object.fromEntries(keys.map(k=>[k,{ok:true,text:''}])),sim=false}={})=>{const page=slowPage(),f=R.feedback(project),sent=[],asked=[],shows=[],h={project,sample:{},sim,on:true,target:'A',cut:'',tuneStops:0};
+  const plant=P.simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),wake:.7,...pods});
+  if(load){
+    const original=plant.send;
+    plant.send=line=>{
+      const [cmd,name,power]=line.split('\t');
+      if(cmd!=='C')return original(line);
+      const key=f.modules.find(m=>m.steer.name===name).key;
+      return original([cmd,name,load(key,+power,plant.angles()[key])].join('\t'));
+    };
+  }
+  const robot=R.simLink(plant,f,{auto:false});page.setInterval(()=>robot.step(.02),20);
   const el=()=>({dataset:{},innerHTML:'',addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]}),box=el(),dialog={...el(),open:false,showModal(){this.open=true;},close(){this.open=false;}},preview={...el(),set innerHTML(x){shows.push(x);},get innerHTML(){return shows.at(-1)||'';}};
   const debug={...robot,send:l=>{sent.push(l);return robot.send(l);},running:()=>h.on,cutSince:(t,names)=>names.includes(h.cut)?`“${h.cut}” drew too much current.`:''};
   const globals={DeckSimConfig:C,DeckHardware:H,DeckWiring,DeckChassisCal,DeckSwervePairing:P,DeckSwerveChecks:require('../ui/swerve-checks.js'),DeckSwerveMeasure:require('../ui/swerve-measure.js'),DeckChassisTeleop:require('../ui/sim-chassis-teleop.js')};page.load('swerve-chassis-run.js',globals,{activeElement:null});
@@ -520,4 +530,39 @@ test('Confirm pod positions never accepts a frozen, missing or unpowered encoder
     assert.equal(r.sent.filter(l=>l.startsWith('Q\t')).length,mode==='replay'?1:0);
     assert.equal(r.sent.at(-1),'X');
   }
+});
+
+// Each servo on the same chassis has its own friction. One catches over part
+// of its travel, and the stiffest one needs more power in one direction.
+test('Confirm pod positions handles mixed friction and uneven resistance per pod',async()=>{
+  for(const seed of [1,2,3,4,5]){
+    const start={front:0,backLeft:0,backRight:0};
+    const load=(key,p,a)=>{
+      const friction=key==='front'?.02:key==='backLeft'?(p>0?.15:.13):Math.abs(a)<12?.16:.075;
+      return Math.sign(p)*Math.max(0,Math.abs(p)-friction)/(1-friction);
+    };
+    const r=hostRun(lunala(),{pods:{seed,start,top:490,lag:.06,deadband:0,noise:.004},load});
+    await r.go('straight');await r.go('pair');r.sent.length=0;
+    const st=await r.go('order');
+    assert.equal(st.order.state,'done','seed '+seed+' '+st.order.text);
+    const levels=name=>r.sent.filter(x=>x.startsWith('Q\t'+name+'\t')).map(x=>Math.abs(+x.split('\t')[9]));
+    assert.equal(Math.max(...levels('frontPodS')),.11);
+    assert.ok(Math.max(...levels('leftPodS'))>.11);
+    assert.ok(Math.max(...levels('rightPodS'))>.11);
+    assert.ok(Object.values(r.robot.angles()).every(a=>Math.abs(a)<10));
+    assert.ok(!r.sent.some(l=>l.startsWith('M\t')));
+  }
+});
+
+test('a pod that jams after pairing gets no pass and no drive commands',async()=>{
+  let jam=false;
+  const r=hostRun(lunala(),{load:(key,p)=>jam&&key==='backLeft'?0:p});
+  r.start('all');await r.to('order');
+  jam=true;r.run.respond(true);
+  const st=await r.to();
+  assert.equal(st.order.state,'failed');
+  assert.match(st.order.text,/Back left.*leftPodS.*leftPodE/);
+  assert.equal(st.wheels.state,'blocked');
+  assert.ok(!r.sent.some(l=>l.startsWith('M\t')));
+  assert.equal(r.sent.at(-1),'X');
 });
