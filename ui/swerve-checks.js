@@ -67,6 +67,7 @@
     // Every floor move gets a new reference, including a zeroed tracker.
     async function leg({kind,power,direction,goal=0,trim=0}){
       const floor=kind!=='stand',turn=kind==='turn',left=kind==='left';
+      if(turn&&![20,30,45,90].includes(goal))throw Error('Unsupported swerve turn angle.');
       const targets=map(modules,m=>turn?table[m.key].angle:left?90:0);
       let last=now(),frames=0,frameTime,problem='',heading=0,pose=null;
       const sensor=floor?c.sensor():null;
@@ -108,7 +109,7 @@
           await sleep(40);
         }
         const before=current(),a=angles(before),start=now(),h0=heading,base=pose,n0=frames;
-        const duration=floor?(turn?1800:c.travelMs(power)):c.standMs(power);
+        const duration=floor?(turn?(goal===90?3500:1800):c.travelMs(power)):c.standMs(power);
         let delta=0,estimate=null,measured=0,side=0;
         let lastAngles=a,lastCounts=map(modules,()=>0);
         function sample(v){
@@ -134,7 +135,7 @@
           side=base?(left?pose.x-base.x:pose.y-base.y):estimate[cross];
           if(![delta,measured,side].every(finite))throw Error('Missing position or heading readings.');
           if(turn){
-            if(direction*delta< -4||direction*delta>58||Math.hypot(measured,side)>3)throw Error('The turn moved the wrong way or strayed from its centre.');
+            if(direction*delta< -4||direction*delta>goal+13||Math.hypot(measured,side)>3)throw Error('The turn moved the wrong way or strayed from its centre.');
           }else{
             if(Math.abs(delta)>10||Math.abs(side)>1.75||measured<-.5||measured>goal+2)throw Error('The robot left the expected path. Check steering and drive directions.');
             const travel=direction*estimate[primary];
@@ -212,19 +213,19 @@
       return {state:'done',span,text:`Heading varied by ${span.toFixed(2)}° at rest.${c.source?' Travel uses '+c.source+'.':''}`};
     }finally{off();}
   }
-  async function pairs(c,kind){
-    const turn=kind==='turn',goal=turn?45:c.goal;
-    const readings=[],levels=kind==='left'?[.25]:[.25,.30,.35];
+  async function pairs(c,kind,degrees=45,levels=[.25,.30,.35]){
+    const turn=kind==='turn',goal=turn?degrees:c.goal;
+    const readings=[];
     let kept=0,speed=0,failedPower=null;
     // A high-braking module can stop immediately. Keep the initial turn
     // cutoff inside the acceptance band even with no coast, then learn it.
     const trim=Array(2).fill(turn?2:goal*.1);
     for(const power of levels){
-      if(power>c.maxPower)break;
+      if(![.25,.30,.35].includes(power)||!(power<=c.maxPower))break;
       const legs=[];
       for(const direction of [1,-1]){
         const i=legs.length;
-        c.say(`${turn?'Turning':kind==='left'?'Sideways':'Straight'} at ${pct(power)} · ${i?'return':'out'}`);
+        c.say(`${turn?'Turning '+goal+'°':kind==='left'?'Sideways':'Straight'} at ${pct(power)} · ${i?'return':'out'}`);
         const leg=await c.leg({kind,power,direction,goal,trim:trim[i]});
         const distance=turn?direction*leg.heading:leg.measured;
         const error=distance-goal;
@@ -236,8 +237,8 @@
       const tolerance=turn?3:Math.max(.5,.1*goal);
       const pass=legs.every(l=>Math.abs(l.error)<=tolerance&&(turn||Math.abs(l.side)<=.5&&Math.abs(l.heading)<=3))&&
         Math.abs(legs[0].error-legs[1].error)<=tolerance&&Math.abs(legs[0].heading+legs[1].heading)<=3&&
-        (turn||Math.abs(legs[0].side+legs[1].side)<=.5)&&rate>speed;
-      readings.push({power,legs,pass,rate});
+        (turn||Math.abs(legs[0].side+legs[1].side)<=.5)&&finite(rate)&&rate>speed;
+      readings.push({power,legs,pass,rate,goal});
       if(!pass){failedPower=power;break;}
       kept=power;speed=rate;
     }
@@ -248,5 +249,27 @@
     const note=turn?'IMU turns':pair.legs[0].external?'Tracked travel':'Estimated travel';
     return {state:'done',warning:!!failedPower,text:`${last} ${note} ${values} for a ${goal}${turn?'°':' in'} target.`,kept,failedPower,readings};
   }
-  return {balance,create,layout,pairs,still};
+  // Vary only one thing at a time. Short moves validate braking at the
+  // baseline. Compare speeds over the same 45° arc, then check a longer pivot.
+  async function turns(c){
+    const angles=[];
+    const check=async (deg,power)=>{
+      const out=await pairs(c,'turn',deg,[power]);
+      const pair=out.readings[0];
+      angles.push({deg,power,pass:pair.pass,headings:pair.legs.map(l=>+l.heading.toFixed(2))});
+      return pair.pass;
+    };
+    for(const deg of [20,30]){
+      if(!await check(deg,.25))return {state:'done',warning:true,angles,readings:[],kept:0,failedPower:.25,
+        text:'Missed the '+deg+'° check at 25%. No speed verified. Larger turns skipped.'};
+    }
+    const out=await pairs(c,'turn');
+    if(!out.warning){
+      const passed=await check(90,out.kept);
+      if(!passed)out.warning=true;
+      out.text+=passed?' Passed 90° both ways.':' Missed 90°. Kept the verified 45° result.';
+    }else out.text+=' Skipped 90° after the miss.';
+    return {...out,angles};
+  }
+  return {balance,create,layout,pairs,turns,still};
 });

@@ -90,7 +90,7 @@ for(const key of layouts){
       assert.equal((await S.still(run)).state,'done');assert.equal(commands.length,0);
       const r=await S.pairs(run,kind);inactive();
       assert.equal(r.state,'done',r.text);assert.ok(r.kept>=.25,r.text);
-      if(kind==='left')assert.equal(r.readings.length,1);
+      if(kind==='left')assert.deepEqual(r.readings.map(x=>x.power),[.25,.30,.35]);
       for(const pair of r.readings){
         assert.equal(pair.legs.length,2);
         for(const leg of pair.legs){
@@ -208,4 +208,26 @@ test('the estimate follows the measured steering angle while rolling and checks 
     await assert.rejects(S.create(coast.c).leg({kind:'forward',direction:1,power:.25,goal:4,trim:.25}),/steering angle/);
     coast.inactive();
   }
+});
+
+test('only a stable 45° sweep unlocks the longer pivot, with no power above stand results',async()=>{
+  for(const maxPower of [.25,.35])for(const miss of ['',20,30,45,90]){
+    const calls=[];
+    const out=await S.turns({maxPower,say(){},async leg({goal,power,direction}){
+      calls.push([goal,power,direction]);
+      const error=goal===miss&&(goal!==45||power===maxPower)?4:0;
+      return {heading:direction*(goal+error),seconds:goal/(150*power)};
+    }});
+    assert.ok(calls.every(([,power])=>power<=maxPower));
+    assert.equal(calls.some(([g])=>g===90),!miss||miss===90);
+    assert.equal(out.kept,miss===20||miss===30?0:miss===45?(maxPower===.25?0:.30):maxPower);
+    assert.equal(out.warning,!!miss);
+    for(let i=0;i<calls.length;i+=2)assert.deepEqual(calls[i+1],[...calls[i].slice(0,2),-1]);
+  }
+});
+
+test('a short turn cannot use the long pivot cutoff, even with a bad IMU',async()=>{
+  const {c,inactive}=bench('kiwiSwerve',{floor:true,heading:h=>h>0?36:0});
+  await assert.rejects(S.create(c).leg({kind:'turn',direction:1,power:.25,goal:20}),/wrong way|centre/);
+  inactive();
 });

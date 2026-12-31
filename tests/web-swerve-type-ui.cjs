@@ -64,7 +64,16 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
         assert.ok(await page.isDisabled('#cal-swerve [data-swr=start]'),'a real robot must be connected');
         await page.evaluate(()=>window.enableTestPods());first=false;
       }
-      if(modules===4){
+      const steer=page.locator('#cal-swerve [data-swr=steering]');
+      assert.equal(await steer.count(),type==='coaxial'?1:0);
+      if(type==='coaxial'&&modules===3){
+        await steer.click();
+        await page.locator('#cal-swerve [data-swr-ask=straight]').waitFor();
+        await page.click('#cal-swerve [data-swr=stop]');
+        await page.locator('#cal-swerve [data-swr=steering]').waitFor();
+        assert.equal((await rows()).wheels,'todo');
+      }
+      if(modules===4&&!process.env.STEERING_SMOKE){
         await run();
         const after=await rows(),details=await page.locator('#cal-swerve [data-state=failed]').allTextContents();
         for(const id of ['straight','pair','tune','wheels','together','speed','results'])assert.equal(after[id],'done',JSON.stringify({key,after,details}));

@@ -260,6 +260,8 @@
       for(const id of ['speed','forward','left','turn']){
         const row=c.chassis.swerveRun?.rows?.[id],key=id==='speed'?'rows':'readings';
         const readings=raw?.chassis?.swerveRun?.rows?.[id]?.[key];
+        const angles=raw?.chassis?.swerveRun?.rows?.turn?.angles;
+        if(id==='turn'&&row&&typeof row==='object'&&Array.isArray(angles))row.angles=clean(angles.slice(0,3));
         if(row&&typeof row==='object'&&Array.isArray(readings))row[key]=clean(readings.slice(0,id==='speed'?6:3));
       }
       // Chassis measurements nest four named motors and their evidence below each wiring of this robot.

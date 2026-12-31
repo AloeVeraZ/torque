@@ -52,8 +52,11 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
       await page.locator('#cal-swerve [data-swr-layout]').filter({hasText:n+'-pod coaxial'}).waitFor();
       assert.equal(await page.locator('[data-swr-cad][href]').count(),n>=3?1:0);
       assert.ok(await page.isDisabled('#cal-swerve [data-swr=all]'));
+      assert.ok(await page.isDisabled('#cal-swerve [data-swr=steering]'));
+      assert.deepEqual(await page.locator('#cal-swerve [data-swr-phases] h4').allTextContents(),
+        ['Semi-automatic setup','Automatic steering tests','Semi-automatic drive checks','Automatic stand tests','Automatic floor tests']);
       assert.deepEqual(await page.locator('#cal-swerve [data-phase]').evaluateAll(rows=>rows.map(r=>r.dataset.phase)),
-        ['straight','pair','order','wheels','tune','together','speed','still','forward','left','turn','results']);
+        ['straight','pair','order','tune','verify','wheels','together','speed','still','forward','left','turn','results']);
       assert.equal(await page.locator('[data-swerve-preview] .swr-mod').count(),n);
       if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'checks-'+n+'.png')});
       await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');

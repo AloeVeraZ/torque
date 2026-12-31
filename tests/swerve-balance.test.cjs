@@ -129,3 +129,43 @@ test('custom pod locations use the Setup turn centre and invalidate cached turn 
     }
   }finally{e.dispose();}
 });
+
+test('Simulate uses saved steering time and verified speed at each tested power without applying balance twice',physicsOptions,async()=>{
+  const {SimEngine}=require('../src/sim-engine.cjs'),e=new SimEngine({now:()=>0});
+  try{
+    const p=project(3,'continuous'),ch=p.calibration.chassis,b=ch.swerveBalance;
+    ch.pods.front.pid={v:6,settle:.5};
+    ch.pods.backLeft.pid={v:6,settle:.2,sim:true};
+    ch.pods.backRight.pid={v:6,settle:.1,quick:true};
+    const row={power:.30,rate:3,at:b.at,source:'drive encoders and the IMU (estimate)'};
+    ch.swerveMotion={hardware:b.hardware,balanceAt:b.at,forward:row,left:{...row,rate:2},turn:{...row,rate:14,source:'imu'}};
+    const response=A.simulationDrive(p);
+    assert.deepEqual(response.swerveSteering,[180,null,null]);
+    const info=await e.load({field:'empty',start,robot:p.robot,driveResponse:response});
+    assert.deepEqual(info.driveResponse,response);
+    const D=e.physicsHost,spec=e.world.robots[0].spec;
+    D.step(e.world,{left:1});
+    assert.ok(Math.abs(e.world.robots[0].moduleAngles[0]-Math.PI*D.SIM_DT)<.0001);
+    for(const [axis,want] of [['forward',3],['left',2],['turn',14]]){
+      const w=D.createWorld({game:'open',spec}),r=w.robots[0];
+      for(let i=0;i<180;i++)D.step(w,{[axis]:.30});
+      const rate=axis==='turn'?Math.abs(r.angVel)*180/Math.PI:Math.hypot(r.vel.x,r.vel.y);
+      assert.ok(Math.abs(rate-want)<.01,axis+' '+rate);
+      D.dispose(w);
+    }
+    ch.swerveMotion.balanceAt='old';
+    assert.equal(A.simulationDrive(p).swerveRates,undefined);
+    ch.swerveBalance.sim=true;
+    assert.equal(A.simulationDrive(p),null);
+  }finally{e.dispose();}
+});
+
+test('steering-only verification can inform Simulate before the drive checks, only on the matching setup',()=>{
+  const p=project(3,'continuous'),ch=p.calibration.chassis;
+  delete ch.swerveBalance;
+  ch.pods.front.pid={v:6,settle:.3};
+  ch.swerveRun={sim:false,rows:{verify:{state:'done',hardware:T.swerveHardware(p)}}};
+  assert.deepEqual(A.simulationDrive(p),{swerveShare:1,swerveSteering:[300,null,null]});
+  p.setupId='elsewhere';
+  assert.equal(A.simulationDrive(p),null);
+});

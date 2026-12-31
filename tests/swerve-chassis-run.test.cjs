@@ -16,7 +16,7 @@ test('Lunala: three coaxial modules, each with its servo and encoder',()=>{const
 
 test('rows: every swerve key gets its rows in order; a step that cannot apply says why',()=>{
   // Continuous servos with encoders: the wheels are pointed straight once, first, and Torque measures the rest.
-  assert.deepEqual(R.rowsFor(R.feedback(lunala())).map(r=>r.id),['straight','pair','order','wheels','tune','together','speed','results']);
+  assert.deepEqual(R.rowsFor(R.feedback(lunala())).map(r=>r.id),['straight','pair','order','tune','verify','wheels','together','speed','results']);
   assert.ok(R.rowsFor(R.feedback(lunala())).every(r=>!r.skip));
   const d=R.rowsFor(R.feedback(diff(false)));assert.deepEqual(d.map(r=>r.id),['straight','directions','tune','wheels','together','speed','results']);
   assert.ok(!d.find(r=>r.id==='tune').skip&&!d.find(r=>r.id==='together').skip,'a differential swerve tunes its steering and drives its wheels together');
@@ -309,7 +309,7 @@ test('a differential module too slow for its quarter turn still teaches which wa
   for(const k of keys){assert.equal(r.chassis().pods[k].sense,-1,k);assert.ok(Math.abs(back[k]-at[k])<15,`${k} is back at straight: ${(back[k]-at[k]).toFixed(1)}°`);}});
 
 test('a tune made while the servo turned the other way is dropped when its encoder is found again',async()=>{const p=lunala();p.calibration={chassis:{pods:{front:{pid:{g:-1}},backLeft:{pid:{g:1}}}}};
-  const r=hostRun(p,{tune:async keys=>Object.fromEntries(keys.map(k=>[k,{ok:false,text:'It did not settle.'}]))}),st=await r.go();assert.equal(st.wheels.state,'done',st.wheels.text);assert.equal(r.chassis().pods.front.pid,undefined);assert.deepEqual(r.chassis().pods.backLeft.pid,{g:1});
+  const r=hostRun(p,{tune:async keys=>Object.fromEntries(keys.map(k=>[k,{ok:false,text:'It did not settle.'}]))}),st=await r.go();assert.equal(st.wheels.state,'blocked',st.wheels.text);assert.equal(r.chassis().pods.front.pid,undefined);assert.deepEqual(r.chassis().pods.backLeft.pid,{g:1});
   r.chassis().pods.front.pid={g:-1};r.chassis().swerveRun.rows.tune={state:'done'};const again=await r.go('pair');assert.equal(again.pair.state,'done');assert.equal(again.tune,undefined,'not tuned any more');});
 
 test('Run again on a step of a differential swerve without encoders asks for straight first, and passes',{timeout:60000},async()=>{const r=hostRun(diffSwerve(false),{sim:true});allDone(await r.go());
@@ -402,7 +402,7 @@ test(key+' floor session reads simulated Debug frames and retains its stand bala
   allDone(await r.to('floor'));
   assert.equal(r.run.state().asking?.id,'floor');
   assert.equal(r.asked[0],'stand');
-  if(!key.startsWith('diff'))assert.deepEqual(r.asked,['stand','straight',...C.modulesOf(key).map(()=>'order'),'look']);
+  if(!key.startsWith('diff'))assert.deepEqual(r.asked,['stand','straight',...C.modulesOf(key).map(()=>'order'),'drives',...C.modulesOf(key).map(()=>'drivePod'),'look']);
   const fb=R.feedback(p),M=require('../ui/swerve-measure.js'),scale=1/DeckChassisCal.chassisOf(p,C).driveTicksPerIn;
   const saved=copy(r.chassis().swerveBalance),name=DeckChassisCal.chassisOf(p,C).imu;
   const manifest={i2c:[{n:name,k:'imu',h:173,b:0}]},debug=r.h.debug;
@@ -423,7 +423,7 @@ test(key+' floor session reads simulated Debug frames and retains its stand bala
   assert.deepEqual(r.chassis().swerveBalance,saved);
   const motion=r.chassis().swerveMotion;
   for(const id of ['forward','left','turn']){
-    assert.equal(motion?.[id]?.power,id==='left'?.25:.35,st[id].text);
+    assert.equal(motion?.[id]?.power,.35,st[id].text);
     assert.equal(motion[id].power,st[id].kept);
   }
   const turn=copy(st.turn);
@@ -447,4 +447,43 @@ test('Kiwi individual encoder pairing sends steering and stop only, even with sl
   assert.deepEqual(new Set(r.sent.filter(l=>l.startsWith('C\t')).map(l=>l.split('\t')[1])),new Set(['frontPodS','leftPodS','rightPodS']));
   assert.ok(r.sent.every(l=>l==='X'||l.startsWith('C\t')));
   assert.equal(r.sent.at(-1),'X');
+});
+
+test('every Kiwi steering check precedes the first drive prompt, and declining it cannot pulse any wheel',async()=>{
+  const r=hostRun(lunala());
+  r.start('all');const st=await r.to('drives');
+  assert.equal(r.run.state().asking.id,'drives');
+  for(const id of ['straight','pair','order','tune','verify'])assert.equal(st[id].state,'done',id);
+  assert.ok(r.sent.some(x=>x.startsWith('Q\t')));
+  assert.equal(r.sent.at(-1),'X');
+  r.run.respond(false);await r.ends();
+  assert.equal(r.sent.some(x=>x.startsWith('M\t')),false);
+  assert.equal(r.chassis().swerveRun.rows.wheels.state,'stopped');
+});
+
+test('no fresh feedback during steering accuracy prevents all drive checks',async()=>{
+  const r=hostRun(lunala(),{tune:async keys=>{
+    r.h.debug.listen=()=>()=>{};
+    return Object.fromEntries(keys.map(k=>[k,{ok:true}]));
+  }});
+  const st=await r.go('all');
+  assert.equal(st.verify.state,'failed');
+  assert.equal(st.wheels.state,'blocked');
+  assert.ok(!r.asked.includes('drives'));
+  assert.ok(!r.sent.some(x=>x.startsWith('M\t')));
+});
+
+test('Run steering only uses a fixed servo-only list and cannot start on differential pods',async()=>{
+  for(const key of ['coaxSwerve2','kiwiSwerve','coaxSwerve']){
+    const p={controller:'ftc',robot:C.robot({drivetrain:key},'ftc'),calibration:{}};
+    p.robot.wiring=DeckWiring.setSwerveFeedback(p,{on:true});
+    const r=hostRun(p),st=await r.go('steering');
+    assert.equal(st.verify.state,'done',st.verify.text);
+    assert.equal(st.wheels,undefined);
+    assert.ok(r.sent.every(line=>/^(C\t|Q\t|X$)/.test(line)));
+    assert.equal(r.sent.at(-1),'X');
+  }
+  const d=hostRun(diffSwerve(true));
+  await d.go('steering');
+  assert.deepEqual(d.sent,[]);
 });

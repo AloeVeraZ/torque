@@ -82,7 +82,8 @@ function steer(r,want,top){
     const x=at[i].x-cx,y=at[i].y-cy;spread+=x*x+y*y;
     let angle=r.moduleAngles[i]??0,speed=Math.hypot(...g)/over;if(speed<1e-3)return angle;
     let off=wrap(Math.atan2(g[1],g[0])-angle);if(Math.abs(off)>Math.PI/2){off=wrap(off+Math.PI);speed=-speed;}
-    const turn=clamp(off,-STEER*SIM_DT,STEER*SIM_DT);angle=wrap(angle+turn);speed*=Math.cos(off-turn);
+    const step=(r.spec.driveScale?.steer?.[i]??STEER)*SIM_DT;
+    const turn=clamp(off,-step,step);angle=wrap(angle+turn);speed*=Math.cos(off-turn);
     const vx=speed*Math.cos(angle),vy=speed*Math.sin(angle);
     sx+=vx;sy+=vy;cross+=x*vy-y*vx;return angle;});
   const omega=spread>1e-8?cross/spread:0;
@@ -100,6 +101,13 @@ function axes(spec,p){
   return [...ways.map(([brake,a])=>({top:p.maxSpeed,stall,accel:Math.min(p.accel,1/(2*brake.q)),brake,coast:{l:0,q:1/(2*a)},still:.05})),
     {top:p.maxTurn,stall:stall*spin,accel:p.turnAccel,brake,coast,still:.005}];
 }
+// Anchor each axis at the last verified rate. Interpolate back to the
+// nominal full-power endpoint instead of extrapolating a short floor run.
+function response(u,point){
+  if(!point)return u;
+  const {power,value}=point,x=Math.abs(u);
+  return Math.sign(u)*(x<=power?value*x/power:value+(1-value)*(x-power)/(1-power));
+}
 // input: forward, left, turn (-1 to 1) and float. Returns the speed the drivetrain gives the robot this tick, field frame.
 // spec.driveScale: what is left of the forward and sideways speed on a robot whose own speeds were measured.
 export function drive(r,{forward=0,left=0,turn=0,float=false}){
@@ -108,6 +116,12 @@ export function drive(r,{forward=0,left=0,turn=0,float=false}){
   if(Math.abs(forward)+Math.abs(left)+Math.abs(turn)<LEAST_POWER&&now.every((v,i)=>Math.abs(v)<limits[i].still))forward=left=turn=0;
   if(tank){const a=clamp(forward-turn,-1,1),b=clamp(forward+turn,-1,1);forward=(a+b)/2;turn=(b-a)/2;}
   else if(spec.drivetrain!=='swerve'){const over=Math.max(1,Math.abs(forward)+Math.abs(left)+Math.abs(turn));forward/=over;left/=over;turn/=over;}
+  const points=spec.driveScale?.points;
+  if(points){
+    forward=response(forward,points.forward);
+    left=response(left,points.left);
+    turn=response(turn,points.turn);
+  }
   let want=[forward*p.maxSpeed*(spec.driveScale?.forward??1),left*p.maxSpeed*p.strafeMult*(spec.driveScale?.left??1),turn*p.maxTurn];
   // The wheels run at the matched speed after steering and normalizing
   // mixed commands. The steering actuators still turn at their own speed.

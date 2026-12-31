@@ -146,6 +146,19 @@ class SimEngine{
     const drive=this.config.robot.drivetrain,share=raw.driveResponse?.swerveShare;
     const response=this.config.controller!=='ftc'?null:drive==='mecanum'?raw.driveResponse:
       config.drives[drive]?.engine==='swerve'&&finite(share)&&share>=.4&&share<=1?{swerveShare:share}:null;
+    if(response?.swerveShare&&drive!=='mecanum'){
+      const {swerveRates,swerveSteering}=raw.driveResponse;
+      if(swerveRates){
+        const rates={};
+        for(const axis of ['forward','left','turn']){
+          const m=swerveRates[axis];
+          if([.25,.30,.35].includes(m?.power)&&finite(m.rate)&&m.rate>0)rates[axis]={power:m.power,rate:m.rate};
+        }
+        if(Object.keys(rates).length)response.swerveRates=rates;
+      }
+      if(Array.isArray(swerveSteering)&&swerveSteering.length===config.moduleLayout(this.config.robot).length)
+        response.swerveSteering=swerveSteering.map(d=>finite(d)&&d>=30&&d<=1800?d:null);
+    }
     this.driveResponse=response||null;
     if(finite(response?.gyroDrift)&&response.gyroDrift>=0&&response.gyroDrift<=120)this.config.sensors.gyroDrift=response.gyroDrift;
     this.origin=field==='empty'?{x:this.config.bounds.x1/2,y:this.config.bounds.y1/2}:{x:OFFSET,y:OFFSET};
@@ -200,6 +213,16 @@ class SimEngine{
     this.strafeScale=factor(this.driveResponse?.strafe,dp.maxSpeed*dp.strafeMult);
     this.swerveShare=drivetrain==='swerve'?this.driveResponse?.swerveShare??1:1;
     spec.driveScale={forward:this.forwardScale,left:this.strafeScale,swerve:this.swerveShare};
+    if(drivetrain==='swerve'){
+      const {swerveRates,swerveSteering}=this.driveResponse||{};
+      if(swerveSteering)spec.driveScale.steer=swerveSteering.map(d=>d?d/DEG:null);
+      // Floor speeds include the balance reduction. Normalize against the
+      // already matched speed so a weak wheel isn't penalized twice.
+      for(const [axis,limit] of [['forward',dp.maxSpeed],['left',dp.maxSpeed*dp.strafeMult],['turn',dp.maxTurn*DEG]]){
+        const m=swerveRates?.[axis];
+        if(m&&limit>0)(spec.driveScale.points??={})[axis]={power:m.power,value:clamp(m.rate/(limit*this.swerveShare),.01,1)};
+      }
+    }
     // Mechanisms: intake sides, separate pollen and nectar capacity, and fixed shooters that keep the heading mechanismTick gives them.
     if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)spec.intakeMount=mount;spec.deckCaps={...m.capacity};spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');spec.deckShooterPieces=m.shooters.map(s=>Mech.shoots(s)?s.pieces:null);spec.deckLaunch=m.shooters.map((s,i)=>Mech.mountOffset(i&&s.sharesTurret?m.shooters[0].mount:s.mount,c.robot));
       // Each intake's box is its hitbox: it sticks out past the frame, and a piece must touch it to be taken.
@@ -227,7 +250,7 @@ class SimEngine{
   // Measure the simulated drivetrain: free speed,
   // then braking distance from two speeds (forward, strafe, turn) on a separate empty world.
   tuning(spec){
-    const D=this.physicsHost,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,spec.moduleLayout,this.forwardScale,this.strafeScale,this.swerveShare]);
+    const D=this.physicsHost,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,spec.moduleLayout,spec.driveScale]);
     if(this._tuning?.key===key)return this.userTuning(this._tuning.value);
     // An open world has no walls: measure free motion, not a collision.
     const make=()=>D.createWorld({game:'open',spec});

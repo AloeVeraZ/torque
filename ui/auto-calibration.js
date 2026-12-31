@@ -460,10 +460,33 @@
     const ch=project.calibration?.chassis,rec=ch?.byGeneral,motion=ch?.motion;
     // The matched speed of the swerve modules is relative to this
     // chassis's ordinary free speed. It is not a measured distance scale.
-    if(ch?.swerveBalance&&config().drives[project.robot?.drivetrain]?.engine==='swerve'){
+    if((ch?.swerveBalance||ch?.swerveRun?.rows?.verify)&&project.controller==='ftc'&&config().drives[project.robot?.drivetrain]?.engine==='swerve'){
       const T=globalThis.DeckChassisTeleop||(typeof require==='function'?require('./sim-chassis-teleop.js'):null);
       const balance=T?.swerveBalance?.(project);
-      if(balance)return {swerveShare:Math.min(...Object.values(balance))};
+      const verify=ch.swerveRun?.rows?.verify;
+      const matched=verify?.state==='done'&&verify.hardware&&ch.swerveRun.sim===false&&verify.hardware===T?.swerveHardware(project);
+      if(balance||matched){
+        const response={swerveShare:balance?Math.min(...Object.values(balance)):1},motion=ch.swerveMotion,stand=ch.swerveBalance;
+        // A stand check only establishes the balance. A complete floor pair
+        // supplies one measured point on the response curve for that axis.
+        if(balance&&motion?.hardware===stand.hardware&&motion.balanceAt===stand.at){
+          const axes={};
+          for(const axis of ['forward','left','turn']){
+            const m=motion[axis];
+            if(!m?.at||![.25,.30,.35].includes(m.power)||!finite(m.rate)||m.rate<=0)continue;
+            if(axis==='turn'?m.source!=='imu':!['the configured tracking sensor','drive encoders and the IMU (estimate)'].includes(m.source))continue;
+            axes[axis]={power:m.power,rate:m.rate};
+          }
+          if(Object.keys(axes).length)response.swerveRates=axes;
+        }
+        // Use effective quarter-turn speed, including the pod's braking time.
+        const steering=config().moduleLayout(project.robot).map(({key})=>{
+          const pid=ch.pods?.[key]?.pid;
+          return pid?.v===6&&!pid.sim&&!pid.quick&&finite(pid.settle)&&pid.settle>=.05&&pid.settle<=3?90/pid.settle:null;
+        });
+        if(steering.some(Boolean))response.swerveSteering=steering;
+        return balance||response.swerveSteering?response:null;
+      }
     }
     if(project.controller!=='ftc'||project.robot?.drivetrain!=='mecanum'||!rec?.at||
        rec.source!=='control-hub'||rec.hardware!==dependency(project,'drive'))return null;
