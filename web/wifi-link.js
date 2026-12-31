@@ -33,7 +33,7 @@ const HELD={unbuilt:'because OnBot Java has saved code that is not built. Press 
   'op-mode':'because an op mode is running. Stop the op mode, then open Setup and plug the cable in again.',
   'team-fails':'because the code in OnBot Java does not build. Fix it and press Build in Program & Manage → OnBot Java, then open Setup and plug the cable in again.'};
 const heldSaid=new Set();
-export async function putWifiLink(c,{onWrite,onBuild,still,backup,onHeld}={}){
+export async function putWifiLink(c,{onWrite,onBuild,still,backup,onHeld,confirmClockBuild}={}){
   // The cable only: Wi-Fi has no shell to see the team's unbuilt code or to restart the Robot Controller app (TorqueWifi.outdated).
   if(!c.shell)return;
   // While OnBot Java still doesn't build, putFile stops at its status and writes nothing.
@@ -42,7 +42,7 @@ export async function putWifiLink(c,{onWrite,onBuild,still,backup,onHeld}={}){
   let running=0,said;try{said=await c.http('GET','/torque/ping',undefined,{timeout:3000});}catch{linkTried.delete(c.serial);return;}
   try{running=Number(JSON.parse(said.text).torque)||0;}catch{}
   if(running>=LINK_VERSION)return;
-  const {did,again,why,clock}=await putFile(c,{file:'TorqueLink.java',source:linkSource,versionOf:linkVersion,running,onWrite,onBuild,still,backup});
+  const {did,again,why,clock}=await putFile(c,{file:'TorqueLink.java',source:linkSource,versionOf:linkVersion,running,onWrite,onBuild,still,backup,confirmClockBuild});
   if(again)linkTried.delete(c.serial);else linkTried.set(c.serial,did||why);
   // An older link that answers still works, so only its update is held back. 'broken' is said by the caller, so the next try is silent.
   const key=c.serial+' '+why;if(!clock&&HELD[why]&&onHeld&&!heldSaid.has(key)){heldSaid.add(key);
@@ -109,7 +109,8 @@ function fileTools(c,file,still=()=>true){
       `[ -n "$(find ${SRC} -name '*.java' ${names} -mtime +2000 2>/dev/null | head -n 1)" ] && echo old; `+
       `find ${SRC} -name '*.java' ${names} -newer "$j" 2>/dev/null | head -n 1`)).trim();
     if(out==='old'){const s=await status();return s.completed&&!s.running&&s.successful&&s.startTimestamp>Date.now()-2000*864e5&&s.startTimestamp<=Date.now()+300000?false:'clock';}
-    return out.startsWith('clock')?'clock':!!out;};
+    // A real newer path takes precedence over any uncertainty about the clock.
+    return out.split('\n').some(line=>line.startsWith('/'))?true:out.startsWith('clock')?'clock':!!out;};
   // Torque Debug and the Servo Test (web/own.js) aren't the team's code either: a copy left saved and not built would hold everything back.
   const unbuilt=()=>newer([...OWN_FILES,'TorqueDebug.java','TorqueServoTest.java'].map(f=>'! -name '+f).join(' '));
   // Torque's file is in the last build that worked: only the restart is left.
@@ -125,7 +126,7 @@ const undone=did=>({did,why:{undone:'build',broken:'team-fails',rebuild:'rebuild
 // Answers {did, why, again}: did is what putWifiLink answers; why it stopped when did isn't true ('op-mode', 'busy' with a build or by
 // still, 'unbuilt', 'team-fails', 'theirs', 'build' undone, 'rebuild', 'backup', or whyNot's); again when a later try may go through;
 // clock when 'unbuilt' only means that the hub's clock can't tell.
-export async function putFile(c,{file,source,versionOf,running,onWrite,onBuild,onRestart,still=()=>true,backup}){
+export async function putFile(c,{file,source,versionOf,running,onWrite,onBuild,onRestart,still=()=>true,backup,confirmClockBuild,clockApproved=false}){
   const t=fileTools(c,file,still);let wrote=false,built,prior=null;
   try{
     const before=await t.status(),on=await t.read().catch(()=>null);
@@ -148,7 +149,13 @@ export async function putFile(c,{file,source,versionOf,running,onWrite,onBuild,o
     }
     // Busy now, or the team's saved code isn't built yet: a later read tries again.
     if(!before.completed||before.running)return {why:'busy',again:true};
-    const left=await t.unbuilt();if(left)return {why:'unbuilt',again:true,clock:left==='clock'};
+    const left=await t.unbuilt();
+    // A manual USB join may authorize a build when timestamps alone are inconclusive.
+    // Repeat the file, build and idle checks after the user has had time to decide.
+    if(left==='clock'&&!clockApproved&&confirmClockBuild?.()===true){
+      return putFile(c,{file,source,versionOf,running,onWrite,onBuild,onRestart,still,backup,clockApproved:true});
+    }
+    if(left&&!(left==='clock'&&clockApproved))return {why:'unbuilt',again:true,clock:left==='clock'};
     if(!await idle(c))return {why:'op-mode',again:true};
     // A link answers but its file couldn't be read back: never write over what can't be put back. A later read tries again.
     if(running>=1&&!onHub)return {why:'no-answer',again:true};

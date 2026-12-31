@@ -235,17 +235,21 @@ async function run(disconnect){
     await closeWifi();await page.click('#drive-tab');await reopen();await until('cable','Passed.');await hidden('#hub-wifi-notice');h.unbuilt=false;h.hold=null;
 
     // Files saved at the Unix epoch, without a reliable build time after reboot.
+    let promptCount=0;
+    page.once('dialog',async d=>{promptCount++;assert.match(d.message(),/all saved OnBot Java/);await d.dismiss();});
     h.unbuilt='old';const buildsBefore=h.builds();await join();await says('file dates are unreliable');
-    assert.equal(h.builds(),buildsBefore);assert.equal(h.file,null);assert.equal(h.posts.length,0);h.unbuilt=false;
+    assert.equal(promptCount,1);assert.equal(h.builds(),buildsBefore);assert.equal(h.file,null);assert.equal(h.posts.length,0);h.unbuilt=false;
 
     // A wrong password: the helper goes on first, each step shows, and the reason is the first thing under the title.
     await page.evaluate(()=>{window.stepsSeen=[];new MutationObserver(()=>{for(const li of document.querySelectorAll('#hub-wifi-steps li'))if(!window.stepsSeen.includes(li.textContent))window.stepsSeen.push(li.textContent);})
       .observe(document.querySelector('#hub-wifi-steps'),{childList:true});});
     // Held at Joining for as long as its four pictures take.
     const slow=failed('password');slow.splice(2,0,...Array(20).fill({}));
+    h.unbuilt='old';
+    page.once('dialog',async d=>{promptCount++;await d.accept();});
     h.moves.push(slow);await join();
     assert.equal(await page.inputValue('#hub-wifi-password'),'','the field is cleared as it is read');
-    await sees('#hub-wifi-steps');await page.waitForFunction(()=>window.stepsSeen.some(s=>s.startsWith('Joining')));await shot('steps');
+    await sees('#hub-wifi-steps');await page.waitForFunction(()=>window.stepsSeen.some(s=>s.startsWith('Joining')));await shot('steps');assert.equal(promptCount,2);h.unbuilt=false;
     await says(`${NAME} refused this password. Check it and try again. Another Wi-Fi with the same name and a different password gives the same result. The robot is back on its own Wi-Fi.`);
     assert.deepEqual(await page.evaluate(()=>window.stepsSeen),['Getting the robot ready.','Putting Torque’s Wi-Fi helper on the robot. This takes about a minute.','Building it with the robot’s OnBot Java.',
       'Restarting the Robot Controller app.','Leaving the robot’s own Wi-Fi.',`Joining ${NAME}.`,'Going back to the robot’s own Wi-Fi.']);

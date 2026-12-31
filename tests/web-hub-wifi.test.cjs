@@ -453,3 +453,20 @@ wifiTest('a link that stops half way is said, whatever the helper then does',asy
   const broken=hub({serial:'BROKEN',link:false,file:SOURCE,buildOk:[false],moves:[ON]}),b=await joinWifi(broken,NAME,PASS);
   assert.deepEqual([b.ok,b.link],[true,'broken']);
 });
+
+wifiTest('clock recovery is scoped to one join, including both tools, and checks again after approval',async({joinWifi})=>{
+  for(const mode of ['approve','cancel','edited','running']){
+    const h=hub({serial:'dates-'+mode,link:false,file:mode==='cancel'?SOURCE:null,moves:[ON],opMode:mode==='running'});
+    const shell=h.shell;let prompts=0;
+    h.shell=cmd=>cmd.includes('! -name')?Promise.resolve(prompts&&mode==='edited'?'clock\n/sdcard/FIRST/java/src/Team.java':'old'):shell(cmd);
+    const r=await joinWifi(h,NAME,PASS,{askBuild:()=>{prompts++;return mode!=='cancel';}});
+    assert.equal(prompts,1,mode);
+    if(mode==='approve'){assert.ok(r.ok);assert.ok(h.linked());assert.equal(h.file(),SOURCE);}
+    else{
+      assert.equal(h.posts.length,0,mode);
+      assert.equal(h.linkFile(),null);
+      assert.ok(!h.log.includes('GET /java/build/start'));
+      assert.equal(r.problem,{cancel:'clock',edited:'unbuilt',running:'op-mode'}[mode]);
+    }
+  }
+});

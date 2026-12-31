@@ -76,7 +76,7 @@ const PROBLEM={
     :'The Robot Controller app restarted on the way, and nothing is saved. Try again.',
   rebooting:()=>'Torque is restarting the Control Hub to bring its own Wi-Fi back. Wait until its light is green, then press Go back to the robot’s own Wi-Fi once more to finish.',
   'not-saved':()=>'No Wi-Fi is saved on this robot. Type its name and password below.',
-  clock:()=>`Torque couldn’t verify the last OnBot Java build because the Hub’s file dates are unreliable. The Wi-Fi helper wasn’t installed. Connect the Driver Station to sync the clock. Review the saved code, then build it in OnBot Java and retry before restarting the Hub.`,
+  clock:()=>`Torque couldn’t verify the last OnBot Java build because the Hub’s file dates are unreliable. Wi-Fi setup paused. Retry and approve the build, or review and build your code in OnBot Java first.`,
   unbuilt:()=>`This robot has code in OnBot Java that isn’t built yet, so Torque didn’t add its Wi-Fi helper. ${BUILD}, then try again.`,
   'team-fails':()=>`OnBot Java on this robot doesn’t build. ${BUILD} so your op modes are on the robot, then try again.`,
   theirs:()=>'This robot’s OnBot Java has a file of yours called TorqueWifi.java, so Torque didn’t add its Wi-Fi helper. Rename that file and the class inside it in OnBot Java, then try again.',
@@ -472,8 +472,11 @@ export function setupHubWifi(env){
     e.preventDefault();if(busy||!tested||find('form').hidden)return;
     const n=name.value,bad=checkForm(n,password.value);
     if(bad){say('bad',PROBLEM[bad]());(bad.startsWith('name')?name:password).focus();return;}
+    const target=serial;
+    const askBuild=()=>shown&&target===selected&&target===serial&&document.visibilityState==='visible'&&
+      window.confirm('Build and continue Wi-Fi setup?\n\nThe Hub’s file dates are unreliable. Torque will build all saved OnBot Java code, including team edits, install the Wi-Fi tools and restart the Robot Controller app. If the build fails, some OpModes may be unavailable until you fix the code.\n\nChoose Cancel to review the code first.');
     let secret=password.value;password.value='';asked=n;
-    void change(n,(c,onStep)=>{const p=secret;secret='';return joinWifi(c,n,p,{onStep,backup:(file,text)=>env.keep(c.serial,file,text)});},()=>{name.value='';arrived();})
+    void change(n,(c,onStep)=>{const p=secret;secret='';return joinWifi(c,n,p,{onStep,askBuild,backup:(file,text)=>env.keep(c.serial,file,text)});},()=>{name.value='';arrived();})
       // After a failure the password is typed again: the keyboard is put back there.
       .then(()=>{if(!find('form').hidden&&!find('notice').hidden)password.focus({preventScroll:true});});
   };

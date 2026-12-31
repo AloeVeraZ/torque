@@ -129,9 +129,9 @@ const landed=({problem,status,other,last},name)=>problem?{...no(problem,status),
 
 // WRITES AND BUILDS ON ROBOT and restarts the Robot Controller app: Torque's Wi-Fi helper, as new as this page. Nothing once it
 // answers, else why not. running: the version that answers now, 0 for none.
-async function putHelper(c,at,status,running,{onStep,backup}){
+async function putHelper(c,at,status,running,{onStep,backup,confirmClockBuild}){
   onStep?.('helper');
-  const put=await putFile(c,{file:FILE,source:wifiSource,versionOf:wifiVersion,running,backup,
+  const put=await putFile(c,{file:FILE,source:wifiSource,versionOf:wifiVersion,running,backup,confirmClockBuild,
     onBuild:()=>onStep?.('build'),onRestart:()=>onStep?.('restart')});
   at.added=put.did===true||!!put.built;at.broken=put.did==='broken';
   // That build had the whole of the team's code, and it worked.
@@ -149,7 +149,10 @@ async function fileGone(c){
 }
 
 // WRITES AND BUILDS ON ROBOT, restarts the Robot Controller app and changes the robot's Wi-Fi.
-export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
+export const joinWifi=(c,name,password,{onStep,backup,askBuild}={})=>settle(async at=>{
+  // One decision for the link and helper on this cable, never carried to another press.
+  let decision;
+  const confirmClockBuild=()=>decision??=(askBuild?.()===true);
   const bad=checkForm(name,password);if(bad)return no(bad);
   let {helper,status}=await readWifi(c);
   // No word is not "no helper": with one on the hub it is asked a few more times, and one that stays quiet is left as it is, since a
@@ -161,7 +164,8 @@ export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
   if(status?.state!=='moving'){
     // A file already there but never built is built without being written.
     const work=()=>{if(at.phase)return;at.linked=true;at.phase='link';onStep?.('link');};
-    const link=await putWifiLink(c,{backup,onWrite:work,onBuild:work});
+    const link=await putWifiLink(c,{backup,confirmClockBuild,onWrite:work,onBuild:work});
+    if(decision===false)return no("clock",status);
     if(link==='rebuild'||link==='broken')at.link=link;
     if(link===true||at.link)at.linked=true;
     // It never says the cable went, so that is asked.
@@ -172,7 +176,7 @@ export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
       await sleep(1000);}
   }
   const gone=!status||await fileGone(c);
-  if(gone||helper==='outdated'){const bad=await putHelper(c,at,status,gone?0:status.version,{onStep,backup});if(bad)return bad;}
+  if(gone||helper==='outdated'){const bad=await putHelper(c,at,status,gone?0:status.version,{onStep,backup,confirmClockBuild});if(bad)return bad;}
   return landed(await move(c,`do=join&name=${encodeURIComponent(name)}&password=${encodeURIComponent(password)}`,onStep,at),name);
 });
 
