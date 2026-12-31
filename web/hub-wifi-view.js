@@ -76,6 +76,7 @@ const PROBLEM={
     :'The Robot Controller app restarted on the way, and nothing is saved. Try again.',
   rebooting:()=>'Torque is restarting the Control Hub to bring its own Wi-Fi back. Wait until its light is green, then press Go back to the robot’s own Wi-Fi once more to finish.',
   'not-saved':()=>'No Wi-Fi is saved on this robot. Type its name and password below.',
+  clock:()=>`Torque couldn’t verify the last OnBot Java build because the Hub’s file dates are unreliable. The Wi-Fi helper wasn’t installed. Connect the Driver Station to sync the clock. Review the saved code, then build it in OnBot Java and retry before restarting the Hub.`,
   unbuilt:()=>`This robot has code in OnBot Java that isn’t built yet, so Torque didn’t add its Wi-Fi helper. ${BUILD}, then try again.`,
   'team-fails':()=>`OnBot Java on this robot doesn’t build. ${BUILD} so your op modes are on the robot, then try again.`,
   theirs:()=>'This robot’s OnBot Java has a file of yours called TorqueWifi.java, so Torque didn’t add its Wi-Fi helper. Rename that file and the class inside it in OnBot Java, then try again.',

@@ -16,8 +16,13 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
     await page.locator('#sim-setup strong').filter({hasText:'Starter Mecanum demo'}).waitFor();
     await page.click('#sim-setup');await page.click('[data-setup-id="preset:starterswerve"]');
     await page.click('#sim-setup-step-robot');
+    const choose=async n=>{
+      await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');
+      await page.selectOption('#sim-drive-count',String(n));await page.click('#sim-setup-step-robot');
+    };
     const check=async n=>{
-      await page.waitForFunction(n=>document.querySelector('#sim-starter-pods').value===String(n)&&document.querySelector('#sim-starter-preview canvas'),n);
+      assert.equal(await page.locator('#sim-starter-pods').count(),0);
+      await page.waitForFunction(n=>document.querySelector('#sim-starter-count').textContent===n+' pods'&&document.querySelector('#sim-starter-preview canvas'),n);
       const p=await project();
       assert.equal(p.robot.drivetrain,C.keyOf('swerve',{modules:n,steering:'servo'}));
       assert.equal(C.moduleLayout(p.robot).length,n);
@@ -40,7 +45,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
       }
     };
     for(const n of [4,3,2]){
-      if(n!==4)await page.selectOption('#sim-starter-pods',String(n));
+      if(n!==4)await choose(n);
       await check(n);
       if(process.env.DECK_SHOTS)await page.screenshot({path:path.join(process.env.DECK_SHOTS,'starter-'+n+'.png')});
       await page.click('#calibrate-tab');
@@ -60,7 +65,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
     await page.click('[data-view="3d"]:visible');
     await page.waitForSelector('#sim-3d[data-robot="model"] canvas');
     await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await check(4);
-    await page.selectOption('#sim-starter-pods','2');await check(2);
+    await choose(2);await check(2);
     await page.reload();await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await check(2);
     await page.click('#sim-setup-new');assert.equal(await page.inputValue('#web-chassis'),'mecanum');
     await page.selectOption('#web-chassis','swerve');assert.equal(await page.inputValue('#web-pods'),'4');

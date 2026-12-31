@@ -40,7 +40,11 @@ export async function switchOff(c,kind,{idle:stopped=async()=>{},still=()=>true}
   if(build?.running)throw Error('A build is running on the robot.');
   await stopped();if(!still())throw Error('Torque needs it again.');
   // Nobody pressed for this build, so it never builds code the team has saved and not built (the cable only: Wi-Fi can't tell).
-  if(c.shell&&await unbuilt(c))throw Error('OnBot Java has saved code that is not built.');
+  if(c.shell){
+    const pending=await unbuilt(c);
+    if(pending==='clock')throw Error('Torque couldn’t verify the last OnBot Java build because the Hub’s file dates are unreliable.');
+    if(pending)throw Error('OnBot Java has saved code that is not built.');
+  }
   const day=/^Torque_(\d{4}-\d\d-\d\d)_/.exec(opModeNameIn(theirs)||'')?.[1],r=await send(c,{[file]:ownSource(kind,{at:day||new Date(),off:true})},{still});
   if(!r.built)throw Error(`The robot did not build: ${r.problem}`);
   return {changed:true,built:true};}

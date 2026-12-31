@@ -136,7 +136,7 @@ async function putHelper(c,at,status,running,{onStep,backup}){
   at.added=put.did===true||!!put.built;at.broken=put.did==='broken';
   // That build had the whole of the team's code, and it worked.
   if(at.added)delete at.link;
-  if(put.did!==true)return no(put.why,status);
+  if(put.did!==true)return no(put.clock?'clock':put.why,status);
   const up=await watch(c,90,90,s=>s.version>=HUB_WIFI_VERSION);
   if(!up.done)return {...no('no-answer'),last:up.status};
 }
@@ -185,7 +185,7 @@ export const againWifi=(c,{onStep,backup}={})=>settle(async at=>{
     const bad=await putHelper(c,at,status,await fileGone(c)?0:status.version,{onStep,backup});
     // From its own Wi-Fi the older helper still answers and can join, so the team's code or a full browser is no reason not to. Unless
     // the try left something to tell: op modes that may be off, or no helper at the next start.
-    if(bad&&(status.state!=='own'||at.added||at.broken||!['unbuilt','team-fails','theirs','build','backup'].includes(bad.problem)||await fileGone(c)))return bad;
+    if(bad&&(status.state!=='own'||at.added||at.broken||!['clock','unbuilt','team-fails','theirs','build','backup'].includes(bad.problem)||await fileGone(c)))return bad;
   }
   return landed(await move(c,'do=again',onStep,at),status.name);
 });

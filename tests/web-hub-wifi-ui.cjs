@@ -57,7 +57,7 @@ function hub(){
       if(cmd.startsWith('grep -E '))return h.note?'name=Lab\n':'';
       if(cmd.startsWith("grep '^name='"))return h.full?'name=Lab\n':'';
       if(h.unbuilt&&cmd.startsWith('ls -1td'))return JAR;
-      if(h.unbuilt&&cmd.includes('! -name'))return '/sdcard/FIRST/java/src/TeamAuto.java\n';
+      if(h.unbuilt&&cmd.includes('! -name'))return h.unbuilt==='old'?'old\n':'/sdcard/FIRST/java/src/TeamAuto.java\n';
       if(cmd==='ip -4 addr')return h.away?'3: wlan0\n':'3: wlan0\n    inet 192.168.43.1/24 brd 192.168.43.255\n';
       return '';}};
   return h;
@@ -233,6 +233,10 @@ async function run(disconnect){
     const reopen=async()=>{await wifi();};
     await reopen();await until('cable','Passed.');await sees('#hub-wifi-form');await says('has code in OnBot Java that isn’t built yet');
     await closeWifi();await page.click('#drive-tab');await reopen();await until('cable','Passed.');await hidden('#hub-wifi-notice');h.unbuilt=false;h.hold=null;
+
+    // Files saved at the Unix epoch, without a reliable build time after reboot.
+    h.unbuilt='old';const buildsBefore=h.builds();await join();await says('file dates are unreliable');
+    assert.equal(h.builds(),buildsBefore);assert.equal(h.file,null);assert.equal(h.posts.length,0);h.unbuilt=false;
 
     // A wrong password: the helper goes on first, each step shows, and the reason is the first thing under the title.
     await page.evaluate(()=>{window.stepsSeen=[];new MutationObserver(()=>{for(const li of document.querySelectorAll('#hub-wifi-steps li'))if(!window.stepsSeen.includes(li.textContent))window.stepsSeen.push(li.textContent);})

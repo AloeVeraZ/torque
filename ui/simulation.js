@@ -454,11 +454,10 @@ public class MyAuto implements DeckAutonomous {
         <p id="sim-mesh-size" hidden></p>
         <div id="sim-measurements" class="start-xy sim-hitbox"><div><label for="sim-length">Length · in</label><input id="sim-length" type="number" min="4" max="48" step="any" data-slider-min="4" data-slider-max="48" data-slider-step="0.25"></div><div><label for="sim-width">Width · in</label><input id="sim-width" type="number" min="4" max="48" step="any" data-slider-min="4" data-slider-max="48" data-slider-step="0.25"></div><div><label for="sim-height">Height · in</label><input id="sim-height" type="number" min="1" max="48" step="any" data-slider-min="1" data-slider-max="36" data-slider-step="0.25"></div><div><label for="sim-mass">Mass · lb</label><input id="sim-mass" type="number" min="1" max="150" step="any" data-slider-min="0.5" data-slider-max="100" data-slider-step="0.1"></div></div><p id="sim-footprint" class="hint"></p>
         <div id="sim-parts" class="sim-parts" hidden><h3>Your robot’s parts</h3><p class="hint">Click a part on the model or pick one from the list, then say what it is. Click a part again to pick one inside it.</p><div id="sim-part-pick" class="sim-part-pick" hidden><p><b id="sim-part-name"></b> <span id="sim-part-path" class="hint"></span></p><div id="sim-part-roles" class="chips" role="group" aria-label="What this part is"></div><div class="sim-part-nav"><button type="button" class="text-button" id="sim-part-up">↑ Whole assembly</button><button type="button" class="text-button" id="sim-part-clear">Done</button></div></div><ul id="sim-part-list" class="sim-part-list"></ul></div></aside>
-        <div class="sim-robot-cad"><div class="sim-cad-head"><div class="button-row"><button id="sim-model-open" class="secondary" type="button">Import CAD…</button><button id="sim-model-remove" class="secondary" type="button" hidden>Remove model</button></div></div>
+        <div class="sim-robot-cad"><div class="sim-cad-head"><div class="button-row"><button id="sim-model-open" class="secondary" type="button">Import CAD…</button><button id="sim-model-remove" class="secondary" type="button" hidden>Remove model</button><span id="sim-starter-count" class="hint" hidden></span></div></div>
         <div id="sim-model-drop" class="sim-drop"><p>Drop a CAD file here.</p><p id="sim-model-import-status" class="sim-import-status" role="status"></p></div>
         <div hidden><label for="sim-appearance">Robot model</label><select id="sim-appearance">${options({strafer:'goBILDA Strafer · mecanum',plain:'Simple footprint',custom:'Your imported model'},project.robot.appearance)}</select><p id="sim-model-credit" class="hint"></p></div>
         <div id="sim-starter-swerve" hidden>
-          <div class="button-row"><label for="sim-starter-pods">Swerve pods</label><select id="sim-starter-pods"><option>4</option><option>3</option><option>2</option></select></div>
           <div id="sim-starter-preview" class="sim-model-preview"></div>
           <p class="hint" id="sim-starter-description"></p>
         </div>
@@ -4182,12 +4181,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     return starterFrame;
   }
   function starterPanel(){
-    const show=previewStarter();$('#sim-starter-swerve').hidden=!show;
+    const show=previewStarter();$('#sim-starter-swerve').hidden=!show;$('#sim-starter-count').hidden=!show;
     if(!show){starterPreview?.dispose();starterPreview=null;return;}
     const pods=C.moduleCount(project.robot.drivetrain);
     const demon=demonStarter(project);
     const kiwi=(demon?model?.builtin==='demon':kiwiStarter(project)&&model?.builtin==='kiwi')&&model.holder;
-    $('#sim-starter-pods').value=String(pods);
+    $('#sim-starter-count').textContent=pods+' pods';
     $('#sim-starter-description').textContent=demon?(kiwi?'Thank you to Demon Dogs for providing this CAD.':placeModel.failed?.id==='demon'?'Demon Dogs CAD unavailable':'Loading Demon Dogs…'):kiwi?'Kiwi Swerve V2 · 52 mm wheels':kiwiStarter(project)?(placeModel.failed?.id==='kiwi'?'Kiwi CAD unavailable · Showing layout':'Loading Kiwi Swerve V2…'):'Layout preview · '+({4:'Four corners',3:'One front and two rear pods',2:'Left and right pods'})[pods];
     if(!M()){starterLoading??=three().then(starterPanel).catch(e=>status('#sim-starter-description',e.message));return;}
     if(!starterPreview){
@@ -4212,7 +4211,6 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     $('#sim-starter-preview .kiwi-labels').hidden=!kiwi;
     starterPreview.update(kiwi||starterShape(),chassisFootprint(),kiwi?kiwiView:swerveView);
   }
-  $('#sim-starter-pods').onchange=e=>setDrive(familyKey('swerve',{modules:+e.target.value}));
   function modelUi(){
     starterPanel();
     const meta=oldStarter()?null:project.model,builtin=model?.builtin;

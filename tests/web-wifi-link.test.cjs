@@ -294,3 +294,17 @@ linkTest('idle: named stopped or the stop op mode’s line is idle; a named op m
   assert.equal(await ask(at({})),false);assert.equal(await ask(at({robotState:'STOPPED'})),true);
   await assert.rejects(ask(at({robotState:'UNKNOWN'})),/did not say whether an op mode is running/);
 });
+
+linkTest('first build, epoch dates after reboot, and reliable build evidence',async()=>{
+  const {unbuilt}=await load();
+  for(const [jar,out,startTimestamp,want] of [
+    ['', '', -1,null],['','TeamAuto.java',-1,true],
+    ['jar','old',-1,'clock'],['jar','old',Date.now(),false],
+    ['jar','old',Date.now()+86400000,'clock'],['jar','old\nTeamAuto.java',Date.now(),true],
+    ['jar','clock\nold',Date.now(),'clock']
+  ]){
+    const c={shell:async cmd=>cmd.startsWith('ls ')?jar:out,
+      http:async()=>({status:200,text:JSON.stringify({startTimestamp,completed:true,running:false,successful:true})})};
+    assert.equal(await unbuilt(c),want);
+  }
+});

@@ -297,7 +297,7 @@ ownTest('switchOff: Torque’s copy goes back @Disabled under its own day after 
   await assert.rejects(own.switchOff(unbuilt,'servo'),/saved code that is not built/);assert.ok(!unbuilt.log.includes('POST /java/file/save'));
   // A file saved before the hub's clock was set keeps its 1970 date: it is built once a build with the clock set has worked.
   const old=build=>hub({files:{...wanted.files},build:{completed:true,running:false,...build},shell:async c=>c.startsWith('ls ')?'/data/OnBot.jar':c.includes('find ')?'old\n':''});
-  for(const build of [{successful:false,startTimestamp:-1},{successful:true,startTimestamp:60e3}]){const h=old(build);assert.equal(await own.unbuilt(h),'clock');await assert.rejects(own.switchOff(h,'servo'),/not built/);}
+  for(const build of [{successful:false,startTimestamp:-1},{successful:true,startTimestamp:60e3}]){const h=old(build);assert.equal(await own.unbuilt(h),'clock');await assert.rejects(own.switchOff(h,'servo'),/file dates are unreliable/);}
   const built=old({successful:true,startTimestamp:Date.now()});assert.equal(await own.unbuilt(built),false);assert.equal((await own.switchOff(built,'servo')).changed,true);
 });
 const READY=plan=>['torque.state : ready','torque.plan : '+plan,'torque.step : 0/0','torque.hub : 1500 on','torque.volts : 12.5'];

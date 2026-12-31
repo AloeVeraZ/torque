@@ -98,11 +98,17 @@ function fileTools(c,file,still=()=>true){
   // was saved before that build and is in it.
   // null without a jar, 'clock' when the clock can't be trusted, else whether there is such a file.
   const newer=async names=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
-    if(!jar)return null;
+    if(!jar){
+      // A fresh Hub can already have team sources before its first successful build.
+      // Missing build output never proves a helper is installed.
+      if(!names.startsWith('! -name'))return null;
+      const saved=await c.shell(`find ${SRC} -name '*.java' ${names} 2>/dev/null | head -n 1`);
+      return saved.trim()?true:null;
+    }
     const out=(await c.shell(`j='${jar}'; [ "$(date +%Y)" -lt 2020 ] && echo clock; [ "$(date +%s)" -lt "$(stat -c %Y "$j")" ] && echo clock; `+
       `[ -n "$(find ${SRC} -name '*.java' ${names} -mtime +2000 2>/dev/null | head -n 1)" ] && echo old; `+
       `find ${SRC} -name '*.java' ${names} -newer "$j" 2>/dev/null | head -n 1`)).trim();
-    if(out==='old'){const s=await status();return s.successful&&s.startTimestamp>Date.now()-2000*864e5?false:'clock';}
+    if(out==='old'){const s=await status();return s.completed&&!s.running&&s.successful&&s.startTimestamp>Date.now()-2000*864e5&&s.startTimestamp<=Date.now()+300000?false:'clock';}
     return out.startsWith('clock')?'clock':!!out;};
   // Torque Debug and the Servo Test (web/own.js) aren't the team's code either: a copy left saved and not built would hold everything back.
   const unbuilt=()=>newer([...OWN_FILES,'TorqueDebug.java','TorqueServoTest.java'].map(f=>'! -name '+f).join(' '));
