@@ -83,7 +83,36 @@
     // Every fitting pair, best first; each row and each device is used once.
     const hintOf=row=>{const k=g('DeckHardware').parseKey(row.key),part=k?.list?p.mechanisms?.[k.list]?.[k.index]:null;
       return [...(row.parts||[]),['pollen','nectar'].includes(part?.pieces)?part.pieces:''].flatMap(n=>words(String(n).replace(/\s*<\d+>$/,''))).filter(w=>w.length>2&&!DIRS.has(w)&&!/\d/.test(w));};
-    const pairs=[];for(const row of rows){const hint=hintOf(row);for(const dev of devices){const s=score(row,dev,hint);if(s>0)pairs.push({row,dev,s});}}
+    // Kiwi teams often call the rear pods simply left and right. Keep these
+    // aliases specific to three pods: a four-pod chassis has two on each side.
+    const kiwi=p.robot.drivetrain==='kiwiSwerve';
+    const alias=row=>{
+      if(!kiwi)return '';
+      const owner=row.role==='sensor'?row.for:row.key;
+      const side={Front:'front',BackLeft:'left',BackRight:'right'};
+      for(const [key,word] of Object.entries(side)){
+        if(owner==='robot.steer'+key){
+          if(row.role==='steer')return word+'pods';
+          if(row.family==='analog'&&W.OUTPUT_ENCODERS.includes(row.model))return word+'pode';
+        }
+        if(row.role==='drive'&&owner==='robot.'+key[0].toLowerCase()+key.slice(1))return word+'pod';
+      }
+      return '';
+    };
+    const pairs=[];
+    for(const row of rows){
+      const hint=hintOf(row),short=alias(row);
+      for(const dev of devices){
+        const match=short&&short===dev.name.toLowerCase()&&
+          (kindsFor(row).includes(dev.kind)||row.role==='sensor'&&dev.kind==='analog');
+        // Prefer a starter's Axon over the duplicate inferred by older versions.
+        const inferred=p.starterSwerve&&match&&row.model==='rev-through-bore-abs'&&row.id===dev.name&&
+          rows.some(r=>r.for===row.for&&r.model==='axon-feedback'&&
+            !devices.some(d=>d.kind==='analog'&&d.name===r.name&&d.name!==dev.name));
+        const s=inferred?0:Math.max(match?90:0,score(row,dev,hint));
+        if(s>0)pairs.push({row,dev,s});
+      }
+    }
     pairs.sort((a,b)=>b.s-a.s||a.row.key.localeCompare(b.row.key)||a.dev.name.localeCompare(b.dev.name));
     const doneRow=new Set(),doneDev=new Set();
     for(const {row:first,dev,s} of pairs){if(doneRow.has(first.key)||doneDev.has(dev))continue;doneDev.add(dev);
@@ -99,10 +128,29 @@
       doneRow.add(row.key);
       if(pref(row)>pref(twin)){out.dropped.push({id:twin.id,label:twin.label,name:a.name,kept:row.label});Object.assign(a,{key:row.key,label:row.label,was:row.name,sensor:row.id});}
       else out.dropped.push({id:row.id,label:row.label,name:a.name,kept:twin.label});}
+    // Earlier imports guessed Through Bore from the generic AnalogInput tag.
+    // Retire only the unmatched guess when the starter's Axon wire is mapped.
+    if(p.starterSwerve)for(const r of rows){
+      if(r.model!=='rev-through-bore-abs'||doneRow.has(r.key)||!r.for?.startsWith('robot.steer'))continue;
+      const axon=rows.find(x=>x.for===r.for&&x.model==='axon-feedback'&&doneRow.has(x.key));
+      const match=axon&&out.assign.find(a=>a.key===axon.key);
+      if(match&&r.id===match.name){doneRow.add(r.key);out.dropped.push({id:r.id,label:r.label,name:match.name,kept:axon.label});}
+    }
     for(const row of rows)if(!doneRow.has(row.key)&&row.role!=='imu')out.missing.push({key:row.key,label:row.label,name:row.name,role:row.role,family:row.family,...(row.wired?{hub:row.hub,port:row.family==='i2c'?row.bus:row.port}:{})});
     // Chassis only: the robot's mechanism devices are none of Setup's business, so only a leftover drive-like motor is listed.
     for(const dev of devices){if(doneDev.has(dev)||!['motor','servo','crservo',...SENSOR_KINDS].includes(dev.kind)||chassis&&!(dev.kind==='motor'&&dirsOf(words(dev.name))))continue;
       const fit=!chassis&&SENSOR_KINDS.has(dev.kind)?sensorFor(dev,rows):null,at=placeOf(dev,hubs);
+      if(fit&&at&&fit.row.role==='steer'&&dev.kind==='analog'){
+        const existing=rows.filter(r=>r.for===fit.row.key&&W.OUTPUT_ENCODERS.includes(r.model));
+        if(existing.length===1&&!doneRow.has(existing[0].key)){
+          const r=existing[0];doneRow.add(r.key);doneDev.add(dev);
+          out.missing=out.missing.filter(x=>x.key!==r.key);
+          out.assign.push({key:r.key,label:r.label,name:dev.name,was:r.name,family:r.family,tag:dev.tag,sensor:r.id,exact:false,...at});
+          continue;
+        }
+        if(existing.length){out.unused.push({name:dev.name,kind:dev.kind,where:'Check the steering feedback assignment'});continue;}
+        if(fit.model.kind==='analogAbs'&&!/bore|v2/i.test(dev.name))fit.model=g('DeckHardware').SENSOR_MODELS['analog-absolute'];
+      }
       if(fit&&at){doneDev.add(dev);out.sensors.push({name:dev.name,model:fit.model.id,for:fit.row.key,forLabel:fit.row.label,use:fit.use,...at});continue;}
       out.unused.push({name:dev.name,kind:dev.kind,where:`${dev.hub||''}${dev.bus!==undefined?` I2C bus ${dev.bus}`:dev.port!==undefined?` port ${dev.port}`:''}`.trim()});}
     return out;}

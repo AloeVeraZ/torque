@@ -95,3 +95,23 @@ test('hubs a scan found go into a kept wiring: a planned hub takes the found one
   assert.deepEqual(at(HS.scanHubs(plan,portals(2,5))),[2,5,'expansion'],'a second one is added');
   assert.deepEqual(at(HS.scanHubs(plan,portals())),[2,undefined,'expansion'],'one that did not answer stays planned');
 });
+
+test('Kiwi preserves Axon feedback when the rear pods use short names and ports differ',()=>{
+  const p=testSetup();p.starterSwerve=true;p.robot=C.robot({drivetrain:'kiwiSwerve'},'ftc');
+  p.mechanisms=M.sanitize({enabled:false});p.sensors={localization:'gyro'};
+  p.robot.wiring=W.setSwerveFeedback(p,{on:true,model:'axon-feedback'});
+  const cfg=hub(['left','right','front'].map((s,i)=>`<Motor name="${s}Pod" port="${i}"/><ContinuousRotationServo name="${s}PodS" port="${i}"/><AnalogInput name="${s}PodE" port="${i}"/>`).join(''));
+  const plan=HS.plan(p,cfg),q=HS.apply(p,plan);
+  assert.deepEqual(W.swerveFeedback(q).modules.map(m=>[m.steer.name,m.encoder.name,m.encoder.port,m.encoder.model]),
+    [['frontPodS','frontPodE',2,'axon-feedback'],['leftPodS','leftPodE',0,'axon-feedback'],['rightPodS','rightPodE',1,'axon-feedback']]);
+  assert.equal(plan.sensors.length,0);
+  q.robot.wiring.sensors.push({id:'leftPodE',model:'rev-through-bore-abs',for:'robot.steerBackLeft',use:'position',name:'obsolete'});
+  const legacy=structuredClone(q);
+  legacy.robot.wiring.sensors.find(s=>s.id==='leftPodE').name='leftPodE';
+  legacy.robot.wiring.sensors.find(s=>s.model==='axon-feedback'&&s.for==='robot.steerBackLeft').name='steer_back_leftPosition';
+  const recovered=HS.apply(legacy,HS.plan(legacy,cfg));
+  assert.equal(W.swerveFeedback(recovered).modules[1].encoder.name,'leftPodE');
+  assert.equal(recovered.robot.wiring.sensors.filter(s=>s.for==='robot.steerBackLeft').length,1);
+  const fixed=HS.apply(q,HS.plan(q,cfg));
+  assert.equal(fixed.robot.wiring.sensors.filter(s=>s.for==='robot.steerBackLeft').length,1);
+});

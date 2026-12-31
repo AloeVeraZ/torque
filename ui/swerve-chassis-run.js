@@ -199,7 +199,12 @@
   function straightZeros(encoders,frames){const zero={},dead=[],moving=[];for(const e of encoders){const span=e.voltage||3.3,xs=frames.map(f=>f?.['a:'+e.name]).filter(Number.isFinite);
       if(!xs.length||Math.max(...xs)<.003){dead.push(e.name);continue;}const d=xs.map(x=>wrap(x-xs[0],span));if((Math.max(...d)-Math.min(...d))/span*360>4){moving.push(e.name);continue;}
       const v=xs[0]+d.reduce((t,x)=>t+x,0)/d.length;zero[e.name]=+(((v%span)+span)%span).toFixed(4);}return {zero,dead,moving};}
-  const api={measured,straightZeros,diffStarts,diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
+  // Use the actual analog channel identified by the servo pulse, including
+  // when the configuration name differs from the starter's generated name.
+  function steeringInputs(mods,pairs){
+    return mods.map(m=>({...m.encoder,name:pairs?.[m.key]?.encoder||m.encoder.name}));
+  }
+  const api={measured,steeringInputs,straightZeros,diffStarts,diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ================= the pane =================
@@ -273,17 +278,26 @@
       const lost=mods.filter(m=>!r.pairing.pairs[m.key]?.encoder),bad=res.problems?.length||0;
       return {state:lost.length===mods.length?'failed':'done',text:lost.length?`No encoder moved with ${lost.map(m=>m.name.toLowerCase()).join(', ')}. The steps that steer ${lost.length>1?'those modules':'that module'} leave it out.`:bad?`Found every module’s encoder. ${bad} configuration problem${bad>1?'s':''} kept for the end.`:'Found every module’s encoder, as the configuration names them.'};}
     const namesOf=ms=>ms.map(m=>m.name.toLowerCase()).join(', '),wakeAll=mods=>{for(const m of mods)if(m.steer?.kind==='crservo')send(`C\t${m.steer.name}\t0`);};
-    async function stepStraightMeasured(f){const encs=f.modules.map(m=>m.encoder);// X lets the encoders' power go; a zero power brings it back and turns nothing
+    async function stepStraightMeasured(f){const encs=steeringInputs(f.modules,pairs());// X lets the encoders' power go; a zero power brings it back and turns nothing
       send('X');wakeAll(f.modules);const a=await ask({id:'straight',kind:'straight',servos:[],once:true});if(a===null)return {state:'stopped'};
-      wakeAll(f.modules);say('Reading where straight is…');await sleep(300);const frames=[];for(let i=0;i<12&&!stopped();i++){frames.push({...(link().values()||{})});await sleep(40);}if(stopped())return {state:'stopped'};
+      wakeAll(f.modules);say('Reading where straight is…');
+      const frames=[];
+      // Keep servo power available while waiting for the analog readings to settle.
+      for(let i=0;i<24&&!stopped();i++){
+        if(i%2===0)wakeAll(f.modules);
+        await sleep(80);
+        if(i>=12&&!stopped())frames.push({...(link().values()||{})});
+      }if(stopped())return {state:'stopped'};
       const got=straightZeros(encs,frames);if(got.moving.length)return {state:'failed',text:`${got.moving.join(', ')} was still moving. Let go of the wheels, then run this again.`};
-      if(!Object.keys(got.zero).length)return {state:'failed',text:'No encoder sends a reading. Check that the robot’s battery is on and the encoder cables are in, then run this again.'};
+      if(!Object.keys(got.zero).length)return {state:'failed',text:'No usable steering voltage. Check servo power, the fourth wire on each analog input and the input names in Setup → Configure.'};
       if(host.sim())simStraight=simLinkNow?.angles?.()||null;const r=rec(),old=r.steer?.zero||{},zero={...old,...got.zero};for(const n of got.dead)delete zero[n];r.steer={...r.steer,at:new Date().toISOString(),zero};
       for(const m of f.modules){const x=podRec(m.key);delete x.left;delete x.right;}r.moves={};if(!host.sim())host.setSteerZero?.(zero);save();
-      return {state:'done',text:got.dead.length?`Straight ahead is set, but ${got.dead.join(', ')} sends no reading. Check its cable.`:`Straight ahead is set for ${encs.length} modules.`};}
+      return {state:'done',text:got.dead.length?`Straight ahead is set, but ${got.dead.join(', ')} had no usable voltage. Check servo power and the analog input names in Setup → Configure.`:`Straight ahead is set for ${encs.length} modules.`};}
     // The modules a measured step can hold at an angle, and the ones it has to leave out.
     const readyOf=f=>{const z=rec().steer?.zero||{},on=usableModules(f,pairs()).filter(m=>Number.isFinite(z[encName(m)]));return {on,off:f.modules.filter(m=>!on.includes(m))};};
-    const leftOut=off=>`Torque cannot steer ${namesOf(off)}: its encoder was not found. Check its cable, then run the stand checks again.`;
+    const leftOut=off=>off.every(m=>pairs()?.[m.key]?.encoder)
+      ?`Torque found the encoders for ${namesOf(off)} but needs their straight-ahead readings. Run Point the wheels straight again.`
+      :`Torque cannot steer ${namesOf(off)} yet. Check the servo power and analog assignments, then run Find each module’s encoder.`;
     // Encoders identify the shaft that moved, not the corner where it is mounted.
     // Check drive and steer together, one pod at a time. All outputs are off
     // while the operator identifies the moving pod.
@@ -725,6 +739,7 @@
     function askHtml(f){if(!asking)return run?`<p role="status" data-swr-status>${esc(said||'Starting…')}</p>`:'';const a=asking,mods=f.modules;
       if(a.kind==='straight'){const servos=mods.filter(m=>a.servos.includes(m.key)),coax=mods.filter(m=>!a.servos.includes(m.key)&&m.encoder),bare=mods.filter(m=>m.second&&!m.encoder);
         return `<div data-swr-ask="straight"><p>${servos.length?'Torque moved each steering servo to its middle. Press Left and Right until every wheel points straight ahead, bevel gears all on the same side, then press Set straight.':'Turn every wheel by hand until it points straight ahead, bevel gears all on the same side, then press Set straight.'}${a.once?' After pairing the encoders, watch each pod in turn and confirm which way the wheels roll.':''}</p>
+          ${coax.some(m=>m.encoder.model==='axon-feedback')?'<p>Axon feedback comes from the fourth wire. The servo needs power. Turn each pod gently by hand and check that its voltage changes. A dash means no sample has arrived.</p>':''}
           ${coax.length?`<ul class="cal-sense-rows">${coax.map(m=>`<li><b>${esc(m.name)}</b> <code>${esc(encName(m))}</code>: <span class="reading" data-swr-volts="${esc(encName(m))}"></span> V</li>`).join('')}</ul>`:''}
           ${servos.length?`<ul class="swr-nudges">${servos.map(m=>`<li><b>${esc(m.name)}</b><div class="button-row"><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-5" aria-label="${esc(m.name)}: turn right 5°">Right 5°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-1" aria-label="${esc(m.name)}: turn right 1°">Right 1°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="1" aria-label="${esc(m.name)}: turn left 1°">Left 1°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="5" aria-label="${esc(m.name)}: turn left 5°">Left 5°</button></div></li>`).join('')}</ul>`:''}
           ${bare.length?'<p class="hint">Without an encoder on the module, Torque keeps the drive motors’ counts as straight until the robot is turned off.</p>':''}

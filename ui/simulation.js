@@ -3099,7 +3099,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const hubOther=(conn,read)=>{const keys=hubKeys(read),kind=conn.host==='usb'?'s:':'n:';return hubForeign(read)&&(hubMatch?.pick===project.setupId||!!keys[0]?.startsWith(kind)&&hubsHere().some(k=>k.startsWith(kind))&&!keys.some(hubSeen));};
   const hubHold=(connId,read)=>{hubKept={connId,read,to:null,asks:project.setupId};connectPaint();setupPlug(`“${project.setupName}” was last used with another Control Hub, so Torque has not read this one into it. To choose which robot this Control Hub is for, press Check again.`,true);};
   // Never switch under unsaved Configure edits (no dialog) or while something is using the robot.
-  const hubBusy=()=>!!(hubRobotBusy()||tunerActive()||calLease||checking?.running||hubTest||autoBusy||chassisCal?.busy?.()),hubSwitchHeld=()=>!!configEditor?.edited?.()||hubBusy();
+  const hubBusy=()=>!!(hubRobotBusy()||tunerActive()||calLease||checking?.running||hubTest||autoBusy||chassisCal?.busy?.()),hubSwitchHeld=()=>project.setupId===swerveSlot||!!configEditor?.edited?.()||hubBusy();
   // One robot per hub: the robot this read went into claims it, and every other robot lets it go.
   function hubOwn(read){const keys=hubKeys(read);if(builtin(project.setupId)||!keys.length||!hubFull(read)||!(setupShown||calibrating)||hubMatch?.id!==setupRobot?.id||!hubMatch.own)return;
     const mine=[...keys,...(project.hubs||[]).filter(k=>!keys.includes(k))].slice(0,10);let changed=mine.join()!==(project.hubs||[]).join();project.hubs=mine;

@@ -431,3 +431,20 @@ test(key+' floor session reads simulated Debug frames and retains its stand bala
   assert.deepEqual(one.turn,turn,'a sideways retry does not change the turn readings');
   assert.equal(r.sent.at(-1),'X');
 });
+
+test('straight reference uses matched Axon names and ignores unavailable starter names',()=>{
+  const mods=['front','backLeft','backRight'].map(key=>({key,encoder:{name:key+'Position',voltage:3.3}}));
+  const enc=R.steeringInputs(mods,{backLeft:{encoder:'leftPodE'},backRight:{encoder:'rightPodE'}});
+  const got=R.straightZeros(enc,Array(12).fill({'a:frontPosition':1.1,'a:leftPodE':2.3,'a:rightPodE':.8}));
+  assert.deepEqual(got.zero,{frontPosition:1.1,leftPodE:2.3,rightPodE:.8});
+  assert.deepEqual(got.dead,[]);
+});
+
+test('Kiwi individual encoder pairing sends steering and stop only, even with sleeping sensors',async()=>{
+  const r=hostRun(lunala(),{pods:{wake:.7}});
+  const states=await r.go('pair');
+  assert.equal(states.pair.state,'done');
+  assert.deepEqual(new Set(r.sent.filter(l=>l.startsWith('C\t')).map(l=>l.split('\t')[1])),new Set(['frontPodS','leftPodS','rightPodS']));
+  assert.ok(r.sent.every(l=>l==='X'||l.startsWith('C\t')));
+  assert.equal(r.sent.at(-1),'X');
+});
