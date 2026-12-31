@@ -2073,12 +2073,12 @@ test('a temporary gap before a later check waits for live heading availability',
 });
 
 test('two distinct watchdog interruptions verify the next lower confirmed power without another climb',async t=>{
-  const h=hubTuning(t,job=>job.n===1?{fin:1,state:'ended',at:.75,kept:.7,rows:['65% good: 0.2° off']}:
-    job.n===2?{fin:1,state:'ended',at:.7,kept:null}:{fin:1,result:landedAt(.65)},{startPower:.5});
+  const h=hubTuning(t,job=>job.n===1?{fin:1,state:'ended',at:.75,kept:.7}:
+    job.n===2?{fin:1,state:'ended',at:.7,kept:null,rows:['65% good: 0.2° off']}:{fin:1,result:landedAt(.65)},{startPower:.5});
   const result=await h.run.done;
   assert.equal(result.best.power,.65);
   assert.deepEqual(tunings(h.commands),['tune-auto 0.5','tune-auto 0.7','keep-auto 0.65']);
-  assert.match(result.issue,/paused twice/);
+  assert.match(result.issue,/paused at 70%/);
 });
 test('a stale IMU reason expires with the reading that caused it',async()=>{
   let reads=0,stale=true;
@@ -2100,4 +2100,13 @@ test('a delayed explicit stop never resumes motion',async t=>{
   const h=hubTuning(t,(_,s)=>s<3?null:{fin:1,state:'stopped',at:.8,kept:.75});
   assert.ok((await h.run.done).interrupted);
   assert.equal(h.commands.filter(x=>x.startsWith('U\t')).length,1);
+});
+
+test('a reported quick pass gets full verification after the first interruption',async t=>{
+  const h=hubTuning(t,job=>job.n===1?{fin:1,state:'ended',at:.85,kept:.8,rows:['80% good: 0.2° off']}:
+    {fin:1,result:landedAt(job.most)},{startPower:.5});
+  const result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.5','keep-auto 0.8']);
+  assert.equal(result.best.power,.8);
+  assert.ok(result.relative.turns.every(t=>t.settled));
 });

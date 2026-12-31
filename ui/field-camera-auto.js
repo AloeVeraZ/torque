@@ -106,7 +106,7 @@
     const level=x=>finite(x)&&x>=.5&&x<=1?x:null;let job={};
     let stopped=false;
     const startPower=level(candidate.startPower)??CHASSIS().TURN_DEFAULT.top;
-    const confirmed=new Set();
+    const confirmed=new Set(),passedRows=new Set();
     function remember(frame){
       if(frame.job==='angles-auto')return;
       const valid=p=>level(p)&&Math.abs(p*20-Math.round(p*20))<1e-6;
@@ -117,7 +117,9 @@
         const match=/^(\d+)%[^:]*? (good:|no:|too slow to measure)/.exec(row);
         if(!match)continue;
         const power=Number(match[1])/100;
-        if(valid(power))match[2]==='good:'?confirmed.add(power):confirmed.delete(power);
+        if(!valid(power))continue;
+        if(match[2]==='good:'){confirmed.add(power);passedRows.add(power);}
+        else{confirmed.delete(power);passedRows.delete(power);}
       }
     }
     const current=()=>!stopped&&!away()&&link.running(),interrupted=problem=>({interrupted:true,problem:`Stopped: ${problem}`});
@@ -269,20 +271,22 @@
           if(hubEnded||back===true){let {at,kept}=run.walk||{};
             // Back on a new connection, the hub's own file knows more than the last frame heard.
             const file=back===true&&progress&&onHub();
-            if(file&&file.tt.id===job.id){if(typeof file.tt.result==='string'){run=use(file.tt.result);continue;}({at,kept}=file.tt);}
+            if(file&&file.tt.id===job.id){if(typeof file.tt.result==='string'){run=use(file.tt.result);continue;}remember(file.tt);({at,kept}=file.tt);}
             if(job.down){run=await droppedLower(id+2*n,job.down);continue;}
             // Cut while the one power to keep was being checked: that check again, never the climb. A second drop there is a miss.
             if(job.keep&&job.from&&drop(job.from)>=2){run=await droppedLower(id+2*n,droppedAt(job.from,job.from,job.from));continue;}
             if(job.keep&&job.from){say(`Turn tuning. The connection to the robot dropped while Torque was checking ${pct(job.from)} again, so Torque is checking it once more.`);
               run=await tune(id+2*n,{most:job.from,keep:job.keep,from:job.from});continue;}
-            // Two watchdog stops at different levels can exhaust the recovery
-            // budget by repeatedly climbing. Verify a known lower pass on its own.
-            if(hubEnded&&links===2&&level(at)&&!drops[at]&&!step){
-              const lower=Math.max(0,...[...confirmed].filter(p=>p<at));
+            // If a completed quick round is on record, finish its full
+            // verification instead of climbing again after a network stall.
+            // Older reports without rows still get one chance to resume.
+            if(level(at)&&!drops[at]&&!step){
+              const eligible=links>=2?confirmed:passedRows;
+              const lower=Math.max(0,...[...eligible].filter(p=>p<at));
               if(lower){
                 drop(at);
-                dropped={at,kept:lower,why:'Control messages paused twice during turn tuning'};
-                say('Turn tuning. Checking '+pct(lower)+' again after two pauses.');
+                dropped={at,kept:lower,why:'Control messages paused at '+pct(at)};
+                say('Turn tuning. Verifying '+pct(lower)+' after the pause at '+pct(at)+'.');
                 run=await tune(id+2*n,{most:lower,keep:at,from:lower});continue;
               }
             }
