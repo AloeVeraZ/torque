@@ -117,8 +117,9 @@ test('relative turn uses a single guarded U command and rejects results after th
         setTimeout(()=>{
           if(disconnect)linked=false;
           const result=JSON.stringify({tolerance:2,turns:[{target:45,peak:46,final:45,settled:true,seconds:1},{target:-45,peak:-46,final:-45,settled:true,seconds:1}]});
-          for(const fn of listeners)fn({t:25,tt:{id,fin:1,result}}, {'i:imu:age':999});
-        },5);
+          for(const fn of listeners)fn({t:525,tt:{id,fin:1,result}}, {'i:imu:age':999});
+        },450);
+        for(const fn of listeners)fn({t:25,tt:{id,fin:0}},{});
         return true;
       }};
     const ctx={debug,ch,project,up:{axis:'Z',sign:1},mount:ch.mount,wheels:['lf','rf','lb','rb'].map(name=>({name,sign:1})),

@@ -264,9 +264,9 @@
     if(!tracker.zeroed&&!tracker.zero(values))return null;
     return tracker.update(values);
   }};}
-  async function frames(ctx,seconds,receive,finished=()=>false,heading=true,restart=null){
-    // Only stationary noise measurements can restart. Never stitch samples
-    // across a Wi-Fi gap or extend the timeout for a moving check.
+  async function frames(ctx,seconds,receive,finished=()=>false,heading=true,restart=null,replyS=.3){
+    // Only stationary noise measurements can restart. Hub-timed jobs
+    // return their own result and never integrate samples across a gap.
     const deadline=clock.now()+seconds+7;
     let start=clock.now();
     let last=clock.now(),stamp=-Infinity,n=0,problem=null;
@@ -277,7 +277,7 @@
       // A frame a little older than the last came late: skip it. Time far back is a new Torque Debug session.
       if(frame.t<=stamp){if(stamp-frame.t>=1000)problem='Torque Debug restarted on the robot. Run the check again.';return;}
       if(frame.hubUnresponsive===true){problem=hubFault(ctx.manifest);return;}
-      if(frame.t-stamp>300&&n||clock.now()-last>.3){
+      if(frame.t-stamp>replyS*1000&&n||clock.now()-last>replyS){
         if(!restart){problem='Live readings paused. Run the check again.';return;}
         restart();start=clock.now();n=0;
       }
@@ -295,7 +295,7 @@
         if(!ctx.current())throw Error('Tuning stopped because the connection or setup changed.');
         if(problem)throw Error(problem);
         if(restart&&clock.now()>=deadline)throw Error('Live readings stopped for a moment. Torque waited for the connection to recover but could not record three continuous seconds.');
-        if(clock.now()-last>.3){
+        if(clock.now()-last>replyS){
           if(!restart)throw Error('Live readings from the robot stopped for a moment. Check that Setup → Connect shows the robot connected, then run the check again.');
           start=clock.now();
         }
@@ -523,7 +523,8 @@
           if(f.tt?.id!==n)return;
           if(f.tt.fin)reply=f.tt;
           else if(f.tt.state)ctx.say(f.tt.state);
-        },()=>!!reply,false);
+        // Same reply window as Hub turn tuning. No command is resent.
+        },()=>!!reply,false,null,imuCal().LIMITS.replyS);
         try{
           if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle)===false)throw Error('Torque Debug did not start the turn.');
           await capture;
@@ -533,7 +534,7 @@
       });
       const title=catalog.find(t=>t.id===id).title,problem=metrics.turns.length<2?`${title} made one turn that did not come to rest, so Torque did not turn the robot back.`:
         walk.issue>=0?`${walk.words(title)} Both target turns must settle.`:'';
-      return {...metrics,...(problem?{problem}:{}),profile:profile?'measured':'default',
+      return {...metrics,...(problem?{problem}:{}),profile:profile&&!profile.powerOnly?'measured':'default',
         settings:{angle,top:Math.min(.45,gains.top),tolerance:gains.done,least:gains.least,slowFrom:gains.slowFrom,brake:gains.brake}};
     }
     async function pulse(pattern,power,seconds=imuCal().pulseFor(power),hold){
