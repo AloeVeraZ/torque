@@ -46,7 +46,7 @@
       const unavailable=problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':!code?'Wait for Torque to generate the autonomous.':'');
       // Renaming needs only the route: a robot Torque writes no autonomous for yet (supported()) can still be named.
       const renameWhy=route.problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':'');
-      // block: why only Send waits (an IMU not tuned yet); the code is still written, saved and copied.
+      // block: why only Send waits; the code is still written, saved and copied.
       const block=o.sendBlock?.()||'',sendReason=unavailable||block||(sim?(o.motionModule?.()?'Connect the controller first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
       // Why Send to robot is off, in the full-size block above it: not a problem already said in red. With no robot,
       // Export's own block says that, and what else is missing (block) is a line in the card: one block at a time.
@@ -55,7 +55,8 @@
         code?.feedback==='encoders'?'Drive encoders and the IMU correct measured errors. Wheel slip can hide a push.':
         code?.feedback?`The robot uses ${({fused:'Pinpoint',optical:'OTOS'})[code.feedback]||'odometry pods and the IMU'} to correct its position and heading.`:'';
       const Note=(text,bad)=>h('p',{className:'cal-sense-note'+(bad?' bad':'')},text);
-      const guidance=ok&&code?[code.armActions?.length?h('p',{key:'arm',className:'cal-sense-note'},`Place ${code.armActions.join(', ')} at their home positions and check clearance before INIT. During INIT, press and release both bumpers on gamepad 1. Wait for confirmation before START.`):null,
+      const calibrationNote=o.calibrationNote?.();
+      const guidance=ok&&code?[calibrationNote?h('p',{key:'defaults',className:'hint'},calibrationNote):null,code.armActions?.length?h('p',{key:'arm',className:'cal-sense-note'},`Place ${code.armActions.join(', ')} at their home positions and check clearance before INIT. During INIT, press and release both bumpers on gamepad 1. Wait for confirmation before START.`):null,
         code.omittedActions?h('p',{key:'left',className:'cal-sense-note'},code.omittedActions):null,feedback?h('p',{key:'sense',className:'hint'},feedback):null,
         code.pendingActions?.length?h('p',{key:'todo',className:'cal-sense-note'},`Add code in RobotActions for ${code.pendingActions.join(', ')}. These actions will be skipped until then.`):null]:null;
       const rules=o.competition?.()||'',competition=rules?h(Html,{className:'export-rules',html:rules}):null;

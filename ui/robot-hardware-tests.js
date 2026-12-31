@@ -264,7 +264,11 @@
     if(!tracker.zeroed&&!tracker.zero(values))return null;
     return tracker.update(values);
   }};}
-  async function frames(ctx,seconds,receive,finished=()=>false,heading=true){
+  async function frames(ctx,seconds,receive,finished=()=>false,heading=true,restart=null){
+    // Only stationary noise measurements can restart. Never stitch samples
+    // across a Wi-Fi gap or extend the timeout for a moving check.
+    const deadline=clock.now()+seconds+7;
+    let start=clock.now();
     let last=clock.now(),stamp=-Infinity,n=0,problem=null;
     const index=indexOfImu(ctx.manifest,ctx.ch.imu);
     const off=ctx.debug.listen((frame,v)=>{
@@ -273,7 +277,10 @@
       // A frame a little older than the last came late: skip it. Time far back is a new Torque Debug session.
       if(frame.t<=stamp){if(stamp-frame.t>=1000)problem='Torque Debug restarted on the robot. Run the check again.';return;}
       if(frame.hubUnresponsive===true){problem=hubFault(ctx.manifest);return;}
-      if(frame.t-stamp>300&&n||clock.now()-last>.3){problem='Live readings paused. Run the check again.';return;}
+      if(frame.t-stamp>300&&n||clock.now()-last>.3){
+        if(!restart){problem='Live readings paused. Run the check again.';return;}
+        restart();start=clock.now();n=0;
+      }
       stamp=frame.t;last=clock.now();n++;
       if(heading){
         const stale=Number(v?.[`i:${ctx.ch.imu}:age`])>300;
@@ -284,10 +291,14 @@
       try{receive(frame,v);}catch(e){problem=e.message;}
     });
     try{
-      const start=clock.now();
       do{
         if(!ctx.current())throw Error('Tuning stopped because the connection or setup changed.');
-        if(problem||clock.now()-last>.3)throw Error(problem||'Live readings from the robot stopped for a moment. Check that Setup → Connect shows the robot connected, then run the check again.');
+        if(problem)throw Error(problem);
+        if(restart&&clock.now()>=deadline)throw Error('Live readings stopped for a moment. Torque waited for the connection to recover but could not record three continuous seconds.');
+        if(clock.now()-last>.3){
+          if(!restart)throw Error('Live readings from the robot stopped for a moment. Check that Setup → Connect shows the robot connected, then run the check again.');
+          start=clock.now();
+        }
         if(finished())return true;
         await clock.wait(25);
       }while(clock.now()-start<seconds);
@@ -468,11 +479,11 @@
     checkHub();
     const sameRobot=ctx.sameRobot||ctx.current,link={running:sameRobot,values:()=>sameRobot()?debug.values():{},send:line=>{if(!sameRobot())return false;const sent=debug.send(line);ctx.sent?.(line);return sent;}};
     if(id==='imu-still'||id==='imu-orientation'){
-      const kept=[],manual=id==='imu-orientation';
+      const kept=[],manual=id==='imu-orientation';let stationary=yaw();
       const confirmed=await frames(ctx,manual?20:3,(frame,v)=>{
         if(manual){if(finite(v[yawKey(ch.imu,up.axis)]))kept.push({t:frame.t,v});return;}
-        const t=frame.t/1000,h=read(v,t);if(!finite(h))throw Error(imuIssue(project,device,frame,imuIndex,false));kept.push({t,yaw:h});
-      },()=>manual&&ctx.finished());
+        const t=frame.t/1000,h=stationary(v,t);if(!finite(h))throw Error(imuIssue(project,device,frame,imuIndex,false));kept.push({t,yaw:h});
+      },()=>manual&&ctx.finished(),true,manual?null:()=>{kept.length=0;stationary=yaw();});
       if(manual){
         if(!confirmed)throw Error('The hand turn timed out. Start again and select Finish the turn.');
         const r=links().leftTurn('hub',ch.imu,kept),expected=links().setupUp(mount);
@@ -490,7 +501,7 @@
       const measured=previous?.source==='control-hub'&&previous.hardware===auto().dependency(project,'drive')&&previous.evidence?.heading?.name===ch.imu&&previous.turnProfile;
       // Before Run All saves its settings, the finished Turn tuning on its row, if it was made with this same setup: a stiff robot
       // cannot end a turn on the default ones.
-      const row=ctx.turnRow,tuned=row?.best&&!row.unsaved&&row.hardware===auto().dependency(project,'drive')&&tune().turnProfile(row);
+      const row=ctx.turnRow,tuned=(row?.best||row?.keptPower)&&!row.unsaved&&row.hardware===auto().dependency(project,'drive')&&tune().turnProfile(row);
       const profile=measured||tuned;
       const gains=chassisCal().turnOf(profile?{turnTune:{standard:profile}}:{});
       // What every wheel gets on top, as that turn was tuned with and the exported code turns by.

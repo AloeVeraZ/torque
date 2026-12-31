@@ -927,7 +927,11 @@
       const ip=CT.imuProblem(still,{noisyDeg:LIMITS.noisyDeg});if(ip)return fail(ip,[{part:o.imuName||'imu',kind:'sensor',fault:ip,check:'Check that the hub is screwed down flat and that the IMU is in the robot’s configuration.'}]);
       if(reportStill){progress.evidence=evidence();await finish();}
       if(!poweredRun)return limited();
-      begin(checks.find(id=>id!=='imu-still'));if(reportStill&&measureMotors)enter('wheels');say('Checking that every drive motor is on.');
+      begin(checks.find(id=>id!=='imu-still'));if(reportStill&&measureMotors)enter('wheels');
+      // The Hub records current and encoder travel together during each timed pulse.
+      // Avoid a second, browser-timed motor pulse over Wi-Fi for that same check.
+      const combined=measureMotors&&o.boundedPulse&&o.pulseCurrentSupported===true;
+      say(combined?'Checking motor current and encoder travel together.':'Checking that every drive motor is on.');
       if(o.boundedPulse&&o.pulseCurrentSupported===false){
         o.clearReusableCheck?.('motor-encoder');
         return fail('The Torque Debug on the robot cannot measure current during each motor pulse. Torque puts the current one on by itself; run Motor and encoder response again once its readings come.');
@@ -938,7 +942,9 @@
         return fail(`Stopped: the hub cut power to ${cut}. Switch off drive power and turn the wheel by hand to feel for binding.`);
       }
       const stillChecking=()=>!stopPressed&&!o.away?.()&&link.running();
-      const on=await (o.motorsOn?o.motorsOn(names,stillChecking):motorsOn(names,Object.fromEntries(names.map((n,i)=>[n,label(i)])),o.host,stillChecking));
+      if(!stillChecking())return fail('Motor check stopped.');
+      if(combined&&names.some(n=>Math.abs(link.values?.()?.['m:'+n+':power'])>.01))return fail('A drive motor is already running. Stop it before checking the chassis.');
+      const on=combined?{ok:true,skipped:true}:await (o.motorsOn?o.motorsOn(names,stillChecking):motorsOn(names,Object.fromEntries(names.map((n,i)=>[n,label(i)])),o.host,stillChecking));
       if(!on.ok&&(!measureMotors||!(on.off?.length||on.unknown?.length))){
         if(on.off?.length)o.clearReusableCheck?.('motor-encoder');
         return fail(on.text,(on.off||[]).map(n=>motorFault(n,'It draws no current.','Check its power cable and that it is in the port Setup → Configure says.')));

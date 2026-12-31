@@ -377,6 +377,8 @@
   // res: DeckChassisTeleop.turnResultOf's shape ({mode, least, tolerance, repeats, rounds, best, problem}) -> the standard
   // profile as Calibrate → Mechanisms → IMU tuning keeps it (ui/sim-chassis-cal.js takeTurnResult), with by.
   function turnProfile(res,{at=new Date().toISOString(),by='General chassis tuning'}={}){const b=res?.best,tol=finite(res?.tolerance)?res.tolerance:2;
+    if(!b&&res?.headingLost&&!res.unsaved&&finite(res.keptPower)&&res.keptPower>=.5&&res.keptPower<res.failedPower&&res.failedPower<=1)
+      return {top:res.keptPower,powerOnly:true,at,by};
     return b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,...(finite(res.readMs)?{lag:+((res.readMs+5)/1000).toFixed(4),readMs:res.readMs}:{}),rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at,by}
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
@@ -410,7 +412,7 @@
     if(t?.headingLost&&!t.unsaved){
       const stopped=t.verifyLost?'45° check stopped':t.afterTurn?'heading lost after tuning':finite(t.failedPower)?`stopped at ${at(t.failedPower)}`:'heading unavailable';
       const defaultPower=(globalThis.DeckChassisCal||require('./sim-chassis-cal.js')).TURN_DEFAULT.top;
-      return stopped+(t.best?kept:`, using default ${at(defaultPower)}`);}
+      return stopped+(t.best?kept:t.keptPower?`, kept ${at(t.keptPower)}`:`, using default ${at(defaultPower)}`);}
     if(t?.unsaved&&!m)return 'not saved, because the moves before it missed';
     // Turns that went the wrong way, or a heading that never changed: not how far off a power was.
     if(t&&!t.best&&/wrong way|heading did not/.test(t.problem))return `failed: ${lower(sentence(t.problem)).replace(/\.$/,'')}`;
@@ -428,6 +430,7 @@
   // Every turn power a run tried, lowest first, each by its last try: that one decided whether it works. ideal: the one Torque kept.
   function turnPowers(t){
     const powers=new Map((t?.rounds||[]).filter(r=>finite(r?.power)).map(r=>[at(r.power),r]));
+    if(t?.keptPower&&!t.unsaved)powers.set(at(t.keptPower),{power:t.keptPower,ok:true,fallback:true});
     if(t?.headingLost&&finite(t.failedPower))powers.set(at(t.failedPower),{power:t.failedPower,interrupted:true});
     return [...powers.values()].sort((a,b)=>a.power-b.power).map(r=>{
       const kept=!!t.best&&!t.unsaved&&!r.interrupted&&at(r.power)===at(t.best.power);

@@ -6916,7 +6916,6 @@ r.sensorPlace=sp;
   // each run with its own Run button.
   const swervePerStep=()=>{if(!swerveHere())return false;try{const f=window.DeckWiring?.swerveFeedback?.(project);return !!f&&f.family==='swerve'&&!f.modules.some(m=>m.steer?.kind==='servo');}catch{return true;}};
   const manualImuPath=()=>'Calibrate → Robot → Chassis tuning';
-  const imuFirst=()=>`Tune the IMU first in ${manualImuPath()}. The autonomous turns by what it finds.`;
   const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',corners:'Which motor is on each wheel',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Odometry',results:'Results'};
   const gradeText={testing:'turning now',free:'turned',stiff:'turned',bad:'turned',dead:'movement unconfirmed'};
   let tuneRun={phase:null,wheels:{}};
@@ -7378,8 +7377,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r||r.unclear?.length?noRoute():'',report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
     supported:()=>{if(project.controller==='motionmodule')return '';
       try{window.DeckSimFtc.hardware(project.robot,project.sensors.localization,swerveNow());return '';}catch(e){return e.message;}},
-    // Only Send waits for IMU tuning (f74f6fe): the code can still be saved, copied, renamed and exported as OnBot Java.
-    sendBlock:()=>chassisCal?.needsImu?.()?imuFirst():'',
+    calibrationNote:()=>chassisCal?.needsImu?.()?'This route uses default turn settings. You can send it now or tune the chassis in Calibrate.':'',
     name:{get:()=>L().autoName||'',set:v=>{const l=L();if(v)l.autoName=v;else delete l.autoName;save();}},taken:name=>opModeTaken(name,L().id),
     // Make this a Field camera run: Calibrate → Field camera compares this route's run with its plan from Simulate.
     fieldCamera:{get:()=>!!L().fieldCamera,set:v=>{const l=L();if(v)l.fieldCamera=true;else delete l.fieldCamera;save();}},

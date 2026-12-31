@@ -240,3 +240,12 @@ test('a Pinpoint fault stops the generated autonomous before its pin action and 
     assert.equal(Math.hypot(e.command.forward,e.command.strafe,e.command.turn),0);
   }finally{e.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('an autonomous route builds with no calibration or an interrupted calibration',()=>{
+  for(const ch of [undefined,{}, {turnTune:{standard:{at:'now',none:true}},byGeneral:{source:'control-hub',hardware:'old'}}]){
+    const p=makeProject();p.calibration=ch?{chassis:ch}:{};
+    const result=F.onBotJava({...options(p),turn:require('../ui/sim-chassis-cal.js').turnOf(ch)});
+    assert.match(result.source,/config\.turnTop=0\.5;/);
+    assert.doesNotMatch(result.source,/config\.turnTop=NaN/);
+  }
+});

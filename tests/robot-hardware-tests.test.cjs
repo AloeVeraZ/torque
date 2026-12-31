@@ -220,7 +220,7 @@ test('an unresponsive Hub blocks even fresh headings and movement, and a legacy 
 });
 
 test('a telemetry gap is not an IMU failure, and a later frame cannot hide the first fault',async()=>{
-  for(const [time,reason] of [[330,/Live readings paused/],[55,/built-in Control Hub IMU.*300 ms/]]){
+  for(const [time,reason] of [[330,/built-in Control Hub IMU.*300 ms/],[55,/built-in Control Hub IMU.*300 ms/]]){
     const {run,v,emit,listeners}=liveImu(),pending=run('imu-still');
     emit({t:25});v['i:onboard:age']=499;emit({t:time});emit({t:time+30,on:[0,0]});
     const r=await pending;assert.equal(r.outcome,'failed');assert.match(r.problem,reason);
@@ -350,7 +350,7 @@ test('Relative turns that do not settle are made once more under a new id, and n
     const r=await H.diagnostic('relative-turn',{debug,ch:{imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'}},project:{controller:'ftc',robot:C.robot({},'ftc'),calibration:{chassis:{}}},up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'},
       wheels:['lf','rf','lb','rb'].map(name=>({name,sign:1})),current:()=>true,sameRobot:()=>true,stop(){},say(){}},{angle:45});
     assert.equal(ids.length,Math.min(settles,2));assert.equal(new Set(ids).size,ids.length);assert.equal(r.turns.every(x=>x.settled),settles<=2);
-    if(settles<=2)assert.equal(r.problem,undefined);else assert.match(r.problem,/^Relative turns to a target missed at 25% twice\. Both target turns must settle\.$/);}
+    if(settles<=2)assert.equal(r.problem,undefined);else assert.match(r.problem,/^Relative turns to a target missed at 45% twice\. Both target turns must settle\.$/);}
 });
 // A real mecanum (2026-12-22): Turn tuning had landed, and this check run alone turned by the default numbers and stood 2.6° and 4.3° short.
 test('Relative turns run alone go by the Turn tuning on its row, and by the default numbers with none, one of another setup or one not kept',async()=>{
@@ -362,7 +362,7 @@ test('Relative turns run alone go by the Turn tuning on its row, and by the defa
     const r=await H.diagnostic('relative-turn',{debug,turnRow,ch:{imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'}},project,up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'},
       wheels:['lf','rf','lb','rb'].map(name=>({name,sign:1})),current:()=>true,sameRobot:()=>true,stop(){},say(){}},{angle:45});
     // power, least power, where it slows: never over 45% here, whatever the tuning kept.
-    assert.deepEqual(sent[0].slice(4,7),own?['0.45','0.144','85']:['0.25','0.07','60']);assert.equal(r.profile,own?'measured':'default');}
+    assert.deepEqual(sent[0].slice(4,7),own?['0.45','0.144','85']:['0.45','0.07','60']);assert.equal(r.profile,own?'measured':'default');}
 });
 test('Relative turns that made one turn only are not made again: the robot was not at rest',async()=>{
   const listeners=new Set(),ids=[];
@@ -869,4 +869,16 @@ test('line controller corrects simulated travel errors and stops on unsafe motio
     else assert.ok(error(last)<error(first),label);
     if(options.curve)assert.ok(Math.abs(last.out.pose.h)<Math.abs(first.out.pose.h),label);
   }
+});
+
+test('stationary drift waits through silence and starts a clean sample after a Wi-Fi gap',async()=>{
+  const {run,v,emit,listeners,sent}=liveImu(),pending=run('imu-still');
+  emit({t:30});v['i:onboard:yaw']=100;
+  await new Promise(r=>setTimeout(r,480));
+  let t=800;
+  const timer=setInterval(()=>emit({t:t+=40}),40);
+  try{
+    const r=await pending;assert.equal(r.outcome,'completed',r.problem);
+    assert.equal(listeners.size,0);assert.equal(sent.filter(l=>l.startsWith('M\t')).length,0);
+  }finally{clearInterval(timer);}
 });

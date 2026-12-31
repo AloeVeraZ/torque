@@ -172,7 +172,7 @@ for(const [disconnected,name] of NAMES.entries())test(`a physical wheel-map reru
     return true;
   }};
   const s=setup({},{more:{checks:['wheel-map'],reused:saved,sim:false,boundedPulse:true,pulseCurrentSupported:true,
-    link,clock,listen:fn=>{listen=fn;return ()=>{listen=null;};},encoderRoles:Object.fromEntries(NAMES.map(n=>[n,'drive']))}});
+    motorsOn:()=>assert.fail('duplicate browser pulse'),link,clock,listen:fn=>{listen=fn;return ()=>{listen=null;};},encoderRoles:Object.fromEntries(NAMES.map(n=>[n,'drive']))}});
   const r=await s.run.go();
   assert.equal(r.ok,false);assert.equal(r.checkResults['motor-encoder'],'failed');assert.equal(r.checkResults['wheel-map'],'not-run');
   // The encoder counted at 100%, so each of the two tries there is driven back, in case the current reading was the wrong one.

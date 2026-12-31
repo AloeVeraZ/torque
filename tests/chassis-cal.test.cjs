@@ -271,7 +271,7 @@ test('the swap is offered only where swapping the left and right drive motors ca
   assert.equal(K.canSwap(of('kiwi')),false,'a kiwi’s front wheel has no other side');});
 
 test('turning on the spot: gentle until the robot is tuned, then the standard or the aggressive tuning, as the team picks',()=>{
-  assert.deepEqual(K.turnOf({}),{top:.25,least:.07,slowFrom:60,brake:.002,done:1.5,lag:.02,readMs:NaN,measured:false,which:''});assert.deepEqual(K.turnOf(null),K.turnOf({}));assert.equal(K.imuDone({}),false);
+  assert.deepEqual(K.turnOf({}),{top:.5,least:.07,slowFrom:60,brake:.002,done:1.5,lag:.02,readMs:NaN,measured:false,which:''});assert.deepEqual(K.turnOf(null),K.turnOf({}));assert.equal(K.imuDone({}),false);
   const std={top:.6,least:.08,slowFrom:70,brake:.0017,done:2,at:'2026-11-20'},hard={top:.9,least:.08,slowFrom:45,brake:.0016,done:2,at:'2026-11-20'};
   assert.deepEqual(K.turnOf({turnTune:{standard:std}}),{top:.6,least:.08,slowFrom:70,brake:.0017,done:2,lag:.02,readMs:NaN,measured:true,which:'standard'});assert.equal(K.turnOf({turnTune:{standard:{...std,lag:.031,readMs:26}}}).lag,.031,'a slow IMU read is allowed for');assert.equal(K.imuDone({turnTune:{standard:std}}),true);
   assert.equal(K.turnOf({turnTune:{standard:std,aggressive:hard}}).top,.6,'the standard one until the team picks the aggressive one');assert.equal(K.turnOf({turnTune:{standard:std,aggressive:hard,use:'aggressive'}}).which,'aggressive');
@@ -279,7 +279,7 @@ test('turning on the spot: gentle until the robot is tuned, then the standard or
   assert.equal(K.imuDone({turnTune:{standard:{none:true,done:2,at:'x'}}}),false,'a standard tuning where nothing landed is not done');assert.equal(K.imuDone({turnTune:{top:.4,at:'x'}}),true,'a tuning from before counts as the standard one');
   assert.equal(K.turnOf({turnTune:{standard:{...std,top:9,least:-1}}}).top,1,'held to sane limits');
   const T=require('../ui/sim-chassis-teleop.js'),mec={kind:'mecanum',motors:[{key:'frontLeft',name:'a'}],imu:{name:'imu'}};
-  const by=turn=>T.turnLineOf({job:'test',motors:[{name:'a',power:1}],turn}).line.split('\t').slice(4,9).join(' ');assert.equal(by(undefined),'0.25 0.07 60 0.002 0.02','the gentle defaults');assert.equal(by(K.turnOf({turnTune:{standard:std}})).split(' ').slice(0,3).join(' '),'0.6 0.08 70','the turn test turns by what tuning measured');
+  const by=turn=>T.turnLineOf({job:'test',motors:[{name:'a',power:1}],turn}).line.split('\t').slice(4,9).join(' ');assert.equal(by(undefined),'0.5 0.07 60 0.002 0.02','the default turn limit');assert.equal(by(K.turnOf({turnTune:{standard:std}})).split(' ').slice(0,3).join(' '),'0.6 0.08 70','the turn test turns by what tuning measured');
   const src=require('../ui/sim-follower-source.js');assert.match(src,/public double turnTop=\.25, turnLeast=\.07,/);assert.match(src,/if\(mode==Mode\.HOLDING\)\{double ahead=angle\(desiredHeading-\(p\.heading\+v\.heading\*config\.turnLag\)\)/,'the turn goes by where it will be once the late heading catches up');assert.match(src,/public double turnLag=\.02;/);
   const fsrc=require('node:fs').readFileSync(require('node:path').join(__dirname,'../ui/sim-ftc.js'),'utf8');assert.match(fsrc,/config\.turnTop=\$\{n\(tn\.top\)\}; config\.turnLeast=\$\{n\(tn\.least\)\}; config\.turnSlow=Math\.toRadians\(\$\{n\(tn\.slowFrom\)\}\)/);});
 
