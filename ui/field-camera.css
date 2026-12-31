@@ -308,6 +308,7 @@
   .swr-wheel { fill: var(--text); }
   .swr-wheel.unknown { fill: var(--muted); }
   .swr-roll { fill: var(--accent); }
+  [data-swr-cad] ~ .swr-mod text { fill: var(--text); stroke: var(--bg); stroke-width: 3px; paint-order: stroke; }
   .swr-mod text { fill: var(--muted); font-size: 13px; }
   #cal-swerve > h2 { margin-block-end: var(--space-2); }
   [data-swr-phases] > h4 { margin-block: var(--space-3) var(--space-1); font-size: var(--text-md); color: var(--muted); }

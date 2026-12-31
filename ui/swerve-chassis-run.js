@@ -741,7 +741,7 @@
       const mod=m=>{const at=lay.find(x=>x.key===m.key)||{x:0,y:0},cx=-at.y*s,cy=-at.x*s,deg=simA?simA[m.key]-(simStraight?.[m.key]||0):angleNow(m,v),known=Number.isFinite(deg),pick=marking&&asking.modules.includes(m.key),on=pick&&asking.picked?.has(m.key);
         const spin=run?.rolling&&rolled&&(run.now!=='order'||m.key===run.ordered)?Math.sign((rolled[m.key]||0)-(run.rolled0?.[m.key]||0)):0;
         return `<g class="swr-mod${on||run?.now==='order'&&run.ordered===m.key?' on':''}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})"${pick?` data-swr-pick="${m.key}" role="checkbox" tabindex="0" aria-checked="${on}" aria-label="${esc(m.name)}"`:''}><circle r="22" class="swr-mod-ring"/><g transform="rotate(${known?(-deg).toFixed(1):0})"><rect x="-7" y="-15" width="14" height="30" rx="3" class="swr-wheel${known?'':' unknown'}"/>${spin?`<path d="${spin>0?'M0 -26 l-5 7 h10z':'M0 26 l-5 -7 h10z'}" class="swr-roll"/>`:''}</g><text y="38" text-anchor="middle">${esc(m.name)}</text></g>`;};
-      return `<svg viewBox="-150 -150 300 300" role="img" aria-label="The modules from above, front at the top"><rect x="${(-W*s).toFixed(1)}" y="${(-L*s).toFixed(1)}" width="${(2*W*s).toFixed(1)}" height="${(2*L*s).toFixed(1)}" rx="10" class="swr-frame"/><path d="M-8 ${(-L*s-6).toFixed(1)} l8 -10 l8 10" class="swr-front"/>${f.modules.map(mod).join('')}</svg>`;}
+      return `<svg viewBox="-150 -150 300 300" role="img" aria-label="The modules from above, front at the top"><rect x="${(-W*s).toFixed(1)}" y="${(-L*s).toFixed(1)}" width="${(2*W*s).toFixed(1)}" height="${(2*L*s).toFixed(1)}" rx="10" class="swr-frame"/>${host.cad?.()?`<image data-swr-cad x="${-L*s}" y="${-W*s}" width="${2*L*s}" height="${2*W*s}" transform="rotate(-90)" opacity=".68"/>`:''}<path d="M-8 ${(-L*s-6).toFixed(1)} l8 -10 l8 10" class="swr-front"/>${f.modules.map(mod).join('')}</svg>`;}
     const link0=()=>host.sim()?simLinkNow:host.debug();
     let liveWas=null;
     function paint(){if(!box||!shown)return;
@@ -756,7 +756,8 @@
       if(box.dataset.html!==html){const focus=document.activeElement?.closest?.('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge],[data-swr-mark]'),key=focus?[...focus.attributes].filter(a=>a.name.startsWith('data-swr')).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join(''):'';box.dataset.html=html;box.innerHTML=html;if(key)box.querySelector(key)?.focus({preventScroll:true});}
       livePaint();}
     // Torque Debug or another check starting or stopping changes which buttons can be pressed: the whole pane is drawn again then.
-    function livePaint(){if(!shown)return;if(!run&&notLive()!==liveWas)return paint();const f=fb();if(!f)return;if(preview){const h=previewHtml(f);if(preview._h!==h){preview._h=h;preview.innerHTML=h;}}
+    function livePaint(){if(!shown)return;if(!run&&notLive()!==liveWas)return paint();const f=fb();if(!f)return;if(preview){const h=previewHtml(f);if(preview._h!==h){preview._h=h;preview.innerHTML=h;}
+        const image=preview.querySelector('[data-swr-cad]'),url=host.cad?.();if(image&&url&&image._url!==url){image._url=url;image.setAttribute('href',url);}}
       const v=link0()?.values?.()||{};for(const el of box.querySelectorAll('[data-swr-volts]')){const x=v['a:'+el.dataset.swrVolts],t=Number.isFinite(x)?x.toFixed(3):'—';if(el.textContent!==t)el.textContent=t;}}
     function toggleMark(key){if(!asking?.marking)return;const s=asking.picked||(asking.picked=new Set());if(s.has(key))s.delete(key);else s.add(key);paint();}
     box?.addEventListener('click',e=>{const t=e.target.closest('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge]');if(!t||t.disabled)return;

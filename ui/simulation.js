@@ -124,6 +124,24 @@ public class MyAuto implements DeckAutonomous {
     return {...robot,...C.hubMounting({hubLogo:own.hubLogo,hubUsb:own.hubUsb}),sensorPlace:sp,odometry:{...odo,pods,podCounts:C.odometryOf(robot).podCounts,pinpoint:{...odo.pinpoint,...own.odometry.pinpoint,xForward:null,yLeft:null}}};}
   // The drive encoders' ticks an inch measured in Calibrate (How far it rolls, when it worked) are the robot's.
   function rollToRobot(robot,calibration){const roll=calibration?.chassis?.roll,t=roll?.ticksPerIn;if(Number.isFinite(t)&&t>0&&t<100000&&roll.ok!==false)return robot.driveTicksPerIn===t?robot:{...robot,driveTicksPerIn:t};if(robot.driveTicksPerIn===undefined)return robot;const {driveTicksPerIn,...rest}=robot;return rest;}
+  // Kiwi V2's three steering centres in the CAD frame, in inches (+X front,
+  // +Y left). See tools/simulation/make-kiwi.mjs. Restore the previous geometry
+  // when leaving this layout so the rear two offsets never leak into four pods.
+  const kiwiSize={length:13.002,width:17.523,heightIn:8.117,wheelDiameterMm:52};
+  const kiwiWheels={front:{x:4.923,y:0,from:'cad'},backLeft:{x:-5.218,y:5.855,from:'cad'},backRight:{x:-5.218,y:-5.855,from:'cad'}};
+  const kiwiStarter=p=>p.starterSwerve&&!p.model&&p.robot.drivetrain==='kiwiSwerve';
+  function starterGeometry(r){
+    const {length,width,heightIn,wheelDiameterMm,wheelPos}=r;
+    return {length,width,heightIn,wheelDiameterMm,wheelPos};
+  }
+  function setStarterGeometry(p){
+    if(kiwiStarter(p)&&!p.beforeKiwi){
+      p.beforeKiwi=starterGeometry(p.robot);
+      Object.assign(p.robot,kiwiSize,{wheelPos:structuredClone(kiwiWheels)});
+    }else if(!kiwiStarter(p)&&p.beforeKiwi){
+      Object.assign(p.robot,p.beforeKiwi);delete p.beforeKiwi;
+    }
+  }
   function sanitize(raw){
     const p=defaults();if(!raw||typeof raw!=='object')return p;
     if(raw.version!==2&&raw.field){const old=cleanLayout({...raw,name:raw.field==='empty'?'Empty field 1':GAMES[raw.field],style:raw.smooth===false?'sharp':'spline'});p.layouts=p.layouts.map(l=>l.field===old.field?{...old,id:l.id}:l);}
@@ -166,7 +184,11 @@ public class MyAuto implements DeckAutonomous {
     for(const l of p.layouts)if(l.classAuto&&l.className){
       try{exporter.validName(l.className,'');}catch{l.className=pathClassName(l.className,l.id,p);}
     }
-    if(raw.starterSwerve===true)p.starterSwerve=true;
+    if(raw.starterSwerve===true){
+      p.starterSwerve=true;
+      if(raw.beforeKiwi&&!p.model)p.beforeKiwi=starterGeometry(C.robot(raw.beforeKiwi,'ftc'));
+      setStarterGeometry(p);
+    }
     p.setupId=typeof raw.setupId==='string'?raw.setupId:p.setupId;
     // Opening a file allocates a local setup slot. Keep the robot’s original ID for shared Hub measurements.
     p.tuningId=typeof raw.tuningId==='string'&&raw.tuningId?raw.tuningId.slice(0,128):p.setupId;
@@ -2617,7 +2639,7 @@ public class MyAuto implements DeckAutonomous {
     void assetsReady.then(placeModel);
   }
   const chassisFor=drive=>{const id=drive==='mecanum'?'strafer':'plain';return builtins.has(id)?id:'plain';};
-  function switchDrive(key){project.robot=C.robot({...project.robot,drivetrain:key,wiring:window.DeckWiring.driveWiring(project,key)},project.controller);}
+  function switchDrive(key){project.robot=C.robot({...project.robot,drivetrain:key,wiring:window.DeckWiring.driveWiring(project,key)},project.controller);setStarterGeometry(project);}
   $('#sim-drivetrain').onchange=e=>{if(project.robotPreset||project.setupId===swerveSlot&&C.familyOf(e.target.value).family!=='swerve'||!C.driveOffered(e.target.value)||e.target.value===project.robot.drivetrain){e.target.value=project.robot.drivetrain;return;}switchDrive(e.target.value);if(!project.model)project.robot.appearance=chassisFor(e.target.value);settle();robotPanel();mechanismsPanel();void placeModel();drivePicker();};
   // ---- the chassis picker ----
   // Drivetrain: Mecanum or Swerve. A swerve's Modules (2, 3, 4) and Type (coaxial: a drive motor and a steering servo each;
@@ -3967,7 +3989,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const d=defaults(),W=window.DeckWiring,key=C.keyOf('swerve',{modules:pods,steering:'servo'});
     d.robot=C.robot({...d.robot,appearance:'plain',intakeIn:0,wiring:W.setHub(d.robot.wiring,'expansion',false)},'ftc');
     d.robot=C.robot({...d.robot,drivetrain:key,wiring:W.driveWiring(d,key)},'ftc');
-    d.starterSwerve=true;
+    d.starterSwerve=true;setStarterGeometry(d);
     const demo=cleanLayout({name:'Swerve drive test',field:'empty',start:{x:48,y:48,heading:90},
       pins:[[48,84,90],[84,84,90],[84,48,0],[48,48,90]].map(([x,y,heading])=>({x,y,path:{rotate:'constant',heading}}))});
     d.layouts=[demo];d.active=demo.id;
@@ -4027,7 +4049,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const seq=placeModel.seq=(placeModel.seq||0)+1;
     // A kit that failed to load is tried again, not dropped until a reload.
     if(placeModel.failed&&Date.now()-placeModel.failed.at>10000){builtins.add(placeModel.failed.id);placeModel.failed=null;appearanceOptions();}
-    const imported=oldStarter()?null:project.model,builtin=!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
+    const imported=oldStarter()?null:project.model,builtin=kiwiStarter(project)?'kiwi':!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
     const motion=project.controller==='motionmodule'&&(builtin==='strafer'||imported&&(imported.name===window.DeckTestRobot?.NAME||!!PR()?.ofModel(imported)));
     if(!identity||!native){model=null;modelUi();draw();view3d?.setModel(null);return;}
     try{await three();if(seq!==placeModel.seq)return;
@@ -4132,6 +4154,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(model.builtin==='strafer'&&!project.model){const part=key==='imu'&&p.kind==='controlHub'||key==='control'?'hub':key==='pinpoint'?'pinpoint':null;if(!part)return false;let has=false;h.traverse(o=>{if(o.isMesh&&o.userData.deckPart?.key===part)has=true;});return has;}
     return !!project.model&&p.from==='cad'&&!!p.part;}
   // Use the same module centres as the driving simulation until actual CAD is loaded.
+  const kiwiView={direction:[-1,0,1.65],distance:.83};
   const swerveView={direction:[-1,-.45,1.35],distance:1.04};
   let starterPreview=null,starterFrame=null,starterKey='',starterLoading=null;
   const previewStarter=()=>project.starterSwerve&&!project.model&&C.familyOf(project.robot.drivetrain).family==='swerve';
@@ -4152,11 +4175,29 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const show=previewStarter();$('#sim-starter-swerve').hidden=!show;
     if(!show){starterPreview?.dispose();starterPreview=null;return;}
     const pods=C.moduleCount(project.robot.drivetrain);
+    const kiwi=kiwiStarter(project)&&model?.builtin==='kiwi'&&model.holder;
     $('#sim-starter-pods').value=String(pods);
-    $('#sim-starter-description').textContent='Layout preview · '+({4:'Four corners',3:'One front and two rear pods',2:'Left and right pods'})[pods];
+    $('#sim-starter-description').textContent=kiwi?'Kiwi Swerve V2 · 52 mm wheels':kiwiStarter(project)?(placeModel.failed?.id==='kiwi'?'Kiwi CAD unavailable · Showing layout':'Loading Kiwi Swerve V2…'):'Layout preview · '+({4:'Four corners',3:'One front and two rear pods',2:'Left and right pods'})[pods];
     if(!M()){starterLoading??=three().then(starterPanel).catch(e=>status('#sim-starter-description',e.message));return;}
-    starterPreview??=M().preview($('#sim-starter-preview'));
-    starterPreview.update(starterShape(),chassisFootprint(),swerveView);
+    if(!starterPreview){
+      const host=$('#sim-starter-preview');
+      starterPreview=M().preview(host);
+      const marks=document.createElement('div');marks.className='sim-wheel-view kiwi-labels';
+      host.querySelector('.model-view').append(marks);
+      for(const m of C.modulesOf('kiwiSwerve')){
+        const tag=document.createElement('span');tag.textContent=m.name;tag.dataset.module=m.key;marks.append(tag);
+      }
+      starterPreview.onFrame(()=>{
+        if(marks.hidden||!starterPreview)return;
+        const b=marks.getBoundingClientRect();
+        for(const tag of marks.children){
+          const at=kiwiWheels[tag.dataset.module],q=starterPreview.screenAt([at.x,at.y,3.3]);
+          tag.style.left=(q.x-b.left)+'px';tag.style.top=(q.y-b.top)+'px';
+        }
+      });
+    }
+    $('#sim-starter-preview .kiwi-labels').hidden=!kiwi;
+    starterPreview.update(kiwi||starterShape(),chassisFootprint(),kiwi?kiwiView:swerveView);
   }
   $('#sim-starter-pods').onchange=e=>setDrive(familyKey('swerve',{modules:+e.target.value}));
   function modelUi(){
@@ -4167,11 +4208,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       $('.sim-robot-cad').toggleAttribute('data-kit-missing',missing);
       $('#sim-model-drop p').textContent=missing?(kitLoading.has('strafer')?'Loading the Starter Mecanum model…':'The Starter Mecanum model isn’t available on this device yet, so the robot uses its measurements.'):'Drop a CAD file here.';
     }
-    $('#sim-model-box').hidden=!meta&&!builtin;$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin||!!previewStarter());
+    $('#sim-model-box').hidden=!meta&&(!builtin||builtin==='kiwi');$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin||!!previewStarter());
     $('#sim-model-credit').textContent=builtin?model.meta?.credit||'':meta?'Its moving parts, such as turrets, hoods, rollers and ramps, are found and checked in Setup → Mechanisms.':'Choose a bundled chassis or import your own.';
     // The Mechanisms page shows the same model with its parts marked.
     queueMicrotask(()=>{mechModel();runPaint();});
-    if(!meta&&!builtin){modelPreview?.dispose();modelPreview=null;partsPanel();return;}
+    if(!meta&&(!builtin||builtin==='kiwi')){modelPreview?.dispose();modelPreview=null;partsPanel();return;}
     $('#sim-model-help').hidden=false;
     // A saved model that cannot be read (its file gone) says so where the model would be, and the side buttons wait for one.
     {if(model?.holder)placeModel.lost='';const lost=!model?.holder&&placeModel.lost||'',box=$('#sim-model-lost');if(box){box.hidden=!lost;box.textContent=lost?`${lost.replace(/\s*Import it again\.?$/,'')} Import it again with Import CAD… above. Until then, the robot uses the size typed beside it.`:'';}
@@ -4286,7 +4327,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const body=await M().bodyFromImport(result),glb=await M().toGlb(body.geometry),stored=await api.simFile('model-save',{name:result.name||'robot.glb',bytes:glb});if(moved())return dropped(file);if(stale())return;
       // Each named assembly (chassis, intake, shooter...) is kept as a part with its box, classified by its name.
       const parts=(body.groups||[]).map(g=>({name:g.name,...(g.key?{key:g.key}:{}),...MECH.partRole(g.name,g.inner),box:g.box}));
-      const meta=M().meta({id:stored.id,name:result.name||stored.name,units:body.units,front:front||'+x',top:top||'+z',source:body.source,parts,bodyChassis:true});state.applied=run;project.model=meta;project.robot.appearance='custom';$('#sim-appearance').value='custom';model={id:stored.id,geometry:body.geometry};
+      const meta=M().meta({id:stored.id,name:result.name||stored.name,units:body.units,front:front||'+x',top:top||'+z',source:body.source,parts,bodyChassis:true});state.applied=run;project.model=meta;setStarterGeometry(project);project.robot.appearance='custom';$('#sim-appearance').value='custom';model={id:stored.id,geometry:body.geometry};
       // A robot file's joints (URDF, SDFormat, MuJoCo, USD) come with it, confirmed.
       if(body.kinematics&&!chassisOnly())project.kinematics=window.DeckKinematics.sanitize({...body.kinematics,model:stored.id});
       project.robotPreset=null;const cad=setUpFromCad({merge:true});project.model.autoSize=!cad?.robot;project.model.entered=[];placeModel.tracedId=`${stored.id}:${project.mechanisms.intakes.length+project.mechanisms.shooters.length}`;
@@ -4376,7 +4417,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Remove model asks first: one slip of the finger took a robot's CAD (and its fitted orientation) off the setup.
   // Escape or No keeps it; only Yes removes it.
   $('#sim-model-remove').onclick=()=>{const d=$('#sim-remove-confirm');if(!project.model||!d?.showModal){return;}$('#sim-remove-confirm-file').textContent=project.model.name||'';d.returnValue='no';d.showModal();$('#sim-remove-no').focus();};
-  $('#sim-remove-confirm')?.addEventListener('close',e=>{if(e.target.returnValue!=='yes'||!project.model)return;project.model=null;project.robot.appearance='plain';model=null;save();robotPanel();modelUi();draw();view3d?.setModel(null);});
+  $('#sim-remove-confirm')?.addEventListener('close',e=>{if(e.target.returnValue!=='yes'||!project.model)return;project.model=null;project.robot.appearance='plain';setStarterGeometry(project);model=null;save();robotPanel();modelUi();draw();view3d?.setModel(null);if(kiwiStarter(project))void placeModel();});
 
   // ------------------------------------------------------------------ layouts and files
   function layoutPanel(){
@@ -7340,6 +7381,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // No robot to run on: the run drives the simulated pods, and keeps what it finds in the simulated robot's own calibration.
   const swerveSim=()=>!calConnection();
   swerveRun=window.DeckSwerveRun&&calRoot?window.DeckSwerveRun.create({box:$('#cal-swerve'),preview:$('[data-swerve-preview]'),dialog:$('#cal-swerve-config'),host:{
+    cad:()=>kiwiStarter(project)&&model?.builtin==='kiwi'?model.picture?.url:null,
     project:()=>swerveSim()?sampleProject():project,realProject:()=>project,sim:swerveSim,target:()=>swerveSim()?project.setupId:calTargetKey(),
     debug:()=>({servoNote:()=>liveDebug?.servoNote()||'',send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},running:()=>!!liveDebug?.running(),latest:()=>liveDebug?.latest()||{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''}),
     readout:()=>swerveSim()?(sampleRobot()?.readout||[]):configReadout(),

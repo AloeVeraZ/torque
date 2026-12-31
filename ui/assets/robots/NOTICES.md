@@ -3,6 +3,10 @@
 These are locally prepared visual references from the specific CAD files requested by the
 user. No vendor hardware, control software or CAD authoring program is included.
 
+- **Kiwi Swerve V2 (three-pod Starter Swerve)** from [AloeVeraZ’s portfolio](https://aloeveraz.github.io/personal.kiwi).
+  The 2026-12-04 display assembly, joint axes and pocketed plate are converted by
+  `tools/simulation/make-kiwi.mjs`. The single pod points forward (+X), with the rear pods at +Y (left) and −Y (right).
+  The tracking wheels are visual and do not enable external odometry in Setup.
 - **goBILDA Strafer kit (the Starter Mecanum):** the team's own assembly of goBILDA's Strafer 3209-0001-0007
   (https://www.gobilda.com/strafer-chassis-kit-104mm-gripforce-mecanum-wheels/) with a REV Control Hub (REV-31-1595),
   a goBILDA Pinpoint (3110-0002-0002) and two goBILDA 4-Bar Odometry Pods (3110-0001-0002) placed on it, exported as

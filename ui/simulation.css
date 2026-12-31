@@ -530,6 +530,7 @@
 #sim-starter-swerve .button-row{display:flex;align-items:center;gap:12px;margin-block:10px}
 #sim-starter-swerve .button-row label{margin:0;align-self:center}
 .sim-robot-cad:has(#sim-starter-swerve:not([hidden])) #sim-model-drop:not(.busy):has(.sim-import-status:empty){display:none}
+.kiwi-labels span{position:absolute;transform:translate(-50%,-50%);padding:3px 7px;border:1px solid var(--line-strong);border-radius:var(--r-ctl);background:var(--surface);color:var(--text);white-space:nowrap;font-size:var(--text-sm);font-weight:600}
 #sim-starter-pods{width:96px;margin:0}
 .sim-drop.compact:has(.sim-import-status:empty){display:none}
 /* The garage: the robot's parts as tiles, the model, and the one part chosen. */

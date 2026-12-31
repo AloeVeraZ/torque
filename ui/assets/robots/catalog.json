@@ -1,4 +1,10 @@
 {
+  "kiwi": {
+    "id": "kiwi",
+    "name": "Kiwi Swerve V2",
+    "source": "https://aloeveraz.github.io/personal.kiwi",
+    "credit": "Kiwi Swerve V2 · AloeVeraZ"
+  },
   "strafer": {
     "id": "strafer",
     "name": "goBILDA Strafer kit · 96, 104 and 140 mm mecanum wheels",
