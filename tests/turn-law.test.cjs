@@ -1260,9 +1260,9 @@ test('pivot lab compares speed profiles without changing the calibration law',t=
   const dir=javaDir(t);if(!dir)return;
   try{
     const data=SIM.replace('public double heading()', 'public double yawSpeed(){return w;} public double heading()').replace('f[0], 1, 2);','f[0], 1, Double.parseDouble(f[2])*.005);')
-      .replace('      u.run();','      u.testAngle=Double.parseDouble(f[2]); u.automatic=true; u.top=u.most; u.approach=.25; u.minRolling=.18; u.least=.072; u.slowFrom=20; u.brake=.00162; u.lab=Integer.parseInt(f[4]); u.decel=Double.parseDouble(f[5]); u.coastTime=.036; s.vmax=355; u.run();');
+      .replace('      u.run();','      u.testAngle=Double.parseDouble(f[2]); u.automatic=true; u.top=u.most; u.approach=.25; u.minRolling=.18; u.least=.072; u.slowFrom=20; u.brake=.00162; u.lab=Integer.parseInt(f[4]); u.decel=Double.parseDouble(f[5]); u.coastTime=u.lab==3?.068:.036; u.rampTime=.16; s.vmax=355; u.run();');
     fs.writeFileSync(path.join(dir,'Sim.java'),data);compile(dir,['Sim.java']);
-    const cases=[1,2].flatMap(lab=>[30,60,90].flatMap(a=>[.6,.8,1].map(p=>'angles-auto:1:'+a+':'+p+':'+lab+':760')));
+    const cases=[1,2,3].flatMap(lab=>[30,60,90].flatMap(a=>[.6,.8,1].map(p=>'angles-auto:1:'+a+':'+p+':'+lab+':760')));
     const rows=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim',...cases],{encoding:'utf8'}).trim().split(/\r?\n/);
     assert.equal(rows.length,cases.length);
     rows.forEach((line,i)=>{
@@ -1271,6 +1271,7 @@ test('pivot lab compares speed profiles without changing the calibration law',t=
       assert.equal(r.turns.length,2);
       for(const turn of r.turns){
         assert.ok(turn.quiet&&turn.off>0&&turn.motion>0&&turn.seconds>=turn.motion-.01);
+        if(cases[i].includes(':3:760'))assert.ok(turn.fastShare>0&&turn.fastShare<=1);
         assert.ok(turn.peakPower<=Number(cases[i].split(':')[3]));
       }
     });

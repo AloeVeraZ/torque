@@ -889,12 +889,12 @@ test('pivot sweep uses measured time, starts at the passing line and verifies a 
   const start=H.firstLinePower({goal:6,pairs:[{limit:.25,out:pose(2),back:pose(0)},{limit:.30,out:pose(6),back:pose(0)}]});
   assert.equal(start,.3);
   const run=(miss,initial=start)=>H.headingFinish({slowFrom:80},async(angle,top,approach)=>({tolerance:angle*.005,
-    turns:[angle,-angle].map(target=>({target,final:target,peak:target,settled:true,quiet:true,crossings:0,seconds:1,motion:1-top/2,off:.3,speed:100,peakPower:top,release:4,cutRate:50,...miss(top,approach,target)}))}),()=>.5,initial);
+    turns:[angle,-angle].map(target=>({target,final:target,peak:target,settled:true,quiet:true,crossings:0,seconds:1,motion:1-top/2,off:.3,speed:100,peakPower:top,fastShare:.65,release:4,cutRate:50,...miss(top,approach,target)}))}),()=>.5,initial);
   const good=await run(()=>({}),.25);
-  assert.deepEqual([...new Set(good.rounds.map(r=>r.top))],[.25,.3,.4,.5,.6,.7,.8,.9,1]);
-  assert.equal(good.decel,760);assert.equal(good.coastTime,.042);assert.equal(good.top,1);
+  assert.deepEqual([...new Set(good.rounds.filter(r=>r.angle===75).map(r=>r.top))],[.25,.3,.4,.5,.6,.7,.8,.9,1]);
+  assert.ok(good.rounds.some(r=>r.rampTime<.205));assert.ok(good.rounds.some(r=>r.rampTime>.205));assert.equal(good.coastTime,.068);assert.equal(good.top,1);assert.equal(good.rounds.find(r=>r.validation&&r.angle===30).top,.38);
   const limited=await run((t,a,x)=>a>.6?{crossings:3}:t>.9?{final:x+.5}:{});
-  assert.equal(limited.rounds[0].top,.3);assert.equal(limited.rounds.filter(r=>r.validation).length,3);assert.equal(limited.top,.9);
+  assert.equal(limited.rounds[0].top,.3);assert.equal(limited.rounds.filter(r=>r.validation&&r.top===.9).length,1);assert.equal(limited.top,.9);
   assert.equal((await run(()=>({settled:false}))).partial,true);
   await assert.rejects(run(()=>({quiet:false})),/rest/);
 });
@@ -908,7 +908,7 @@ test('the compensated pivot floor supplies every measured start plus three point
 test('small misses are reported as partial and never called a 0.5% pass',async()=>{
   const result=await H.headingFinish({slowFrom:76,least:.072},async(angle,top,approach,i,profile)=>{
     assert.equal(profile.minRolling,.18);
-    return {tolerance:angle*.005,turns:[angle,-angle].map(target=>({target,final:target+.6,peak:target+.6,quiet:true,release:2,settled:false,seconds:1,motion:.5,off:.3,speed:150,peakPower:top,cutRate:100,crossings:1}))};
+    return {tolerance:angle*.005,turns:[angle,-angle].map(target=>({target,final:target+.6,peak:target+.6,quiet:true,release:2,settled:false,seconds:1,motion:.5,off:.3,speed:150,peakPower:top,fastShare:.65,cutRate:100,crossings:1}))};
   },()=>.5,.25,.18);
   assert.equal(Math.max(...result.rounds.map(r=>r.top)),1);
   assert.equal(result.partial,true);assert.ok(result.problem);assert.equal(result.ok,false);
@@ -917,11 +917,19 @@ test('small misses are reported as partial and never called a 0.5% pass',async()
 test('a pivot that loses encoder motion or timing cannot publish even a fallback',async()=>{
   for(const fault of [{stalled:true},{off:undefined},{cutRate:NaN},{crossings:4},{peakPower:1}]){
     const r=await H.headingFinish({slowFrom:76,done:2},async(angle,top,approach,i,k)=>{
-      assert.equal(k.lab,2);
+      assert.equal(k.lab,3);
       return {tolerance:angle*.005,turns:[angle,-angle].map(target=>({target,final:target,peak:target,
-        quiet:true,release:4,settled:true,seconds:1,motion:.7,off:.5,speed:100,peakPower:top,cutRate:90,crossings:0,...fault}))};
+        quiet:true,release:4,settled:true,seconds:1,motion:.7,off:.5,speed:100,peakPower:top,fastShare:.65,cutRate:90,crossings:0,...fault}))};
     },()=>.5,.25,.18);
     assert.equal(r.rounds.length,1);
     assert.ok(r.problem);assert.equal(r.top,undefined);
   }
+});
+test('a faster ramp can replace a weaker fallback without overwriting a precision pass',()=>{
+  const previous={hardware:'a',partial:true,worst:.98,top:.4},next={worst:.95,seconds:.70,top:.7};
+  assert.equal(H.keepPivot(previous,next,'a'),false);
+  assert.equal(H.keepPivot({...previous,partial:false},next,'a'),true);
+  assert.equal(H.keepPivot({...previous,seconds:.60},next,'a'),true);
+  assert.equal(H.keepPivot(previous,{...next,worst:1.1},'a'),true);
+  assert.equal(H.keepPivot(previous,next,'b'),false);
 });

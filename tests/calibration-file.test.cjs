@@ -40,11 +40,11 @@ test('a standalone verified finish uses the measured approach even without a sta
 
 test('IMU brake settings travel together and inconsistent offsets fail import',()=>{
   const p=robot(),rate={...turn,approach:.25,slowFrom:20,minRolling:.18,leftLead:.35,rightLead:-.25,
-    leftLong:.75,rightLong:1.25,decel:760,coastTime:.042};
+    leftLong:.75,rightLong:1.25,decel:760,coastTime:.068,shortTop:.38,rampTime:.205};
   const file={...F.create(p),settings:{turn:rate}};
   F.apply(p,JSON.stringify(file));
   assert.deepEqual(F.active(p).turn,rate);
-  for(const bad of [{leftLead:4},{leftLong:3},{coastTime:0},{decel:3000},{minRolling:.32}]){
+  for(const bad of [{leftLead:4},{leftLong:3},{coastTime:0},{decel:3000},{rampTime:.5},{shortTop:1},{minRolling:.32}]){
     assert.throws(()=>F.apply(p,JSON.stringify({...file,settings:{turn:{...rate,...bad}}})));
     assert.deepEqual(F.active(p).turn,rate);
   }

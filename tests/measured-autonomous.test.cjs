@@ -256,10 +256,11 @@ test('the verified IMU brake profile is carried into compiled OnBot Java and dro
     const p=makeProject(),info=await e.load({field:'empty',start,robot:p.robot,sensors:p.sensors});
     const base=require('../ui/sim-chassis-cal.js').turnOf({});
     p.calibration.chassis.headingFinish={hardware:A.dependency(p,'drive'),settings:{...base,top:.95,slowFrom:76},base:76,
-      slowFrom:20,top:.4,approach:.25,minRolling:.18,leftLead:.35,rightLead:-.25,leftLong:.75,rightLong:1.25,decel:760,coastTime:.042};
+      slowFrom:20,top:.4,approach:.25,minRolling:.18,leftLead:.35,rightLead:-.25,leftLong:.75,rightLong:1.25,decel:760,coastTime:.068,shortTop:.38,rampTime:.205};
     const out=F.onBotJava(options(p,info.tuning,info.footprint)),java=Object.values(out.files).join('\n');
     assert.match(java,/config.pivotDecel=760/);
-    assert.match(java,/config.coastTime=0.042/);
+    assert.match(java,/config.rampTime=0.205/);assert.match(java,/config.shortTop=0.38/);
+    assert.match(java,/config.coastTime=0.068/);
     assert.match(java,/config.leftLong=0.75/);
     assert.match(java,/config.turnTop=0.4/);
     assert.match(java,/follower.velocity\(\).heading\(\)/);

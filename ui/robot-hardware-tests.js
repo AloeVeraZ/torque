@@ -18,7 +18,7 @@
     {id:'turn-response',title:'Turn response',detail:floor+' Torque sends one short pulse in each direction and records the heading change.'},
     {id:'relative-turn',title:'Relative turns to a target',detail:floor+' Torque turns left and then right by the selected angle.'},
     {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque checks both stops on each round trip. On supported Hubs, a pass increases power from 25% to 30%, then 35%. External odometry measures travel separately from the drive encoders.'},
-    {id:'heading-finish',title:'Heading settling time',detail:floor+' Torque tests short and long pivots in both directions up to 100% power. Final error must stay within 0.5% of each turn.'},
+    {id:'heading-finish',title:'Heading settling time',detail:floor+' Torque tests short and long pivots in both directions up to 100% power. Torque compares braking curves and checks the winner in both directions. High speed means at least 80% of the peak turn rate. The accuracy target is 0.5% of each angle.'},
     {id:'imu-orientation',title:'Verify a turn by hand',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
     {id:'motor-encoder',title:'Motor response and encoder ports on a stand',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'}
   ];
@@ -59,7 +59,7 @@
     return (moves?live.drive:live.hub)||(moves&&id!=='relative-turn'&&id!=='heading-finish'?live.motion:'')||
       (id==='motor-encoder'&&!live.manifest?.chassisPulseCurrent?'Torque is putting the current Torque Debug on the robot, which measures current during each motor pulse. This check can run once its readings come.':'')||
       ((id==='relative-turn'||id==='heading-finish')&&!live.manifest?.relativeTurn?'Torque is putting the current Torque Debug on the robot. This check can run once its readings come.':'')||
-      (id==='heading-finish'&&!live.manifest?.pivotLab?'Update Torque Debug to measure pivot speeds.':'')||
+      (id==='heading-finish'&&!live.manifest?.pivotCurve?'Update Torque Debug to measure pivot speeds.':'')||
       (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?
         useDrive(project,live.manifest)?'Run Motor and encoder response and check wheel directions. This estimate needs four working drive encoders and live IMU readings.':
           'Torque needs live position readings from the odometry sensor in Setup → Configure for the straight-line check.':'');
@@ -478,6 +478,14 @@
     const need=names.map((name,i)=>(motors[name].startPower+.03-(c?.kS[i]||0))/(c?.balance[i]||1));
     return Math.max(.03,Math.ceil(Math.max(...need)*100-1e-8)/100);
   }
+  function keepPivot(previous,result,hardware){
+    if(!previous||previous.hardware!==hardware)return false;
+    if(!previous.partial)return true;
+    // A fallback can replace another fallback only with measured evidence.
+    // Preserve an accurate setup when a faster run increases the worst miss.
+    return !(result.worst<=previous.worst&&
+      (finite(previous.seconds)?result.seconds<previous.seconds:result.top>=previous.top));
+  }
   function firstLinePower(line){
     return line?.pairs?.find(p=>lineLevels.includes(p.limit)&&lineScore(p,line.goal)<=1)?.limit??linePower;
   }
@@ -488,42 +496,61 @@
     const minRolling=minimum??clamp(gains.least||.07,.04,.2);
     const angles=[30,45+Math.floor(random()*21),90];
     const usable=Math.min(2,gains.done||2);
-    let leftLead=0,rightLead=0,halt=false;
+    let leftLead=0,rightLead=0,halt=false,rampTime=.205;
     async function pair(angle,k,validation){
       const extra=clamp((angle-75)/15,0,1);
-      const profile={...k,lab:2,leftLead:k.leftLead+extra*k.leftLong,rightLead:k.rightLead+extra*k.rightLong};
-      const {turns}=turnMetrics(await run(angle,k.top,.25,rounds.length+1,profile));
+      // Short pivots have no cruising room. Blend the short cap into the
+      // tested cruise cap with a smooth transition over 30 to 75 degrees.
+      const x=clamp((angle-30)/45,0,1),blend=x*x*(3-2*x);
+      const top=k.shortTop+(k.top-k.shortTop)*blend;
+      const profile={...k,top,lab:3,leftLead:blend*k.leftLead+extra*k.leftLong,rightLead:blend*k.rightLead+extra*k.rightLong};
+      const {turns}=turnMetrics(await run(angle,top,.25,rounds.length+1,profile));
       if(turns.length!==2||turns.some(t=>Math.abs(Math.abs(t.target)-angle)>.1||t.seconds<=0||t.quiet!==true))
         throw Error('The robot did not come to rest at both targets. Stopped the speed check.');
-      const measured=turns.every(t=>[t.off,t.motion,t.speed,t.peakPower,t.release,t.cutRate].every(finite)&&
-        t.off>0&&t.motion>0&&t.speed>0&&t.peakPower>0&&t.peakPower<=k.top+.001);
+      const measured=turns.every(t=>[t.off,t.motion,t.speed,t.peakPower,t.release,t.cutRate,t.fastShare].every(finite)&&t.fastShare>=0&&t.fastShare<=1&&
+        t.off>0&&t.motion>0&&t.speed>0&&t.peakPower>0&&t.peakPower<=top+.001);
       const worst=Math.max(...turns.map(t=>Math.abs(t.error)));
       halt=!measured||turns.some(t=>t.stalled||t.crossings>2||t.overshoot>6)||worst>6;
       const stable=!halt&&turns.every(t=>t.crossings<=2&&t.overshoot<=Math.max(2,angle*.03));
       const ok=stable&&turns.every(t=>t.settled&&Math.abs(t.error)<=angle*.005+1e-8);
       const seconds=turns.reduce((n,t)=>n+Math.max(t.off||0,t.motion||0),0)/2;
-      const row={...profile,angle,turns,validation,ok,worst,seconds};
+      const fastShare=(turns[0].fastShare+turns[1].fastShare)/2;
+      const row={...profile,angle,turns,validation,ok,worst,seconds,fastShare};
       rounds.push(row);
       return {...row,usable:stable&&worst<=usable};
+    }
+    // Fit a cutoff offset independently for each direction. Rank by measured
+    // duration and high-speed travel, with a small penalty for inaccurate stops.
+    function candidate(k,row){
+      const adjust=(v,t)=>clamp(v+.45*t.error*Math.sign(t.target),-2,4);
+      const left=adjust(k.leftLead,row.turns[0]),right=adjust(k.rightLead,row.turns[1]);
+      if(row.usable)candidates.push({...k,leftLead:left,rightLead:right,score:row.seconds+.03*row.worst-.10*row.fastShare-.12*k.top});
+      return [left,right];
     }
     // Keep measuring through small misses. Never increase power on a stall,
     // unreliable feedback, large miss or excessive overshoot.
     for(let pct=Math.round(100*start);pct<=100&&rounds.length<10;pct=(Math.floor(pct/10)+1)*10){
       const top=pct/100;
-      const k={top,minRolling,approach:.25,leftLead,rightLead,leftLong:0,rightLong:0,decel:760,coastTime:.042};
+      const k={top,shortTop:Math.min(top,.38),minRolling,approach:.25,leftLead,rightLead,leftLong:0,rightLong:0,decel:760,coastTime:.068,rampTime};
       const row=await pair(75,k,false);
       if(halt||row.worst>3||row.turns.some(t=>t.overshoot>4))break;
-      const adjust=(v,t)=>clamp(v+.35*t.error*Math.sign(t.target),-2,4);
-      if(!row.ok){
-        leftLead=adjust(leftLead,row.turns[0]);
-        rightLead=adjust(rightLead,row.turns[1]);
-      }
-      if(row.usable)candidates.push({...k,leftLead,rightLead,seconds:row.seconds,worst:row.worst,ok:row.ok});
+      [leftLead,rightLead]=candidate(k,row);
+      if(row.worst>1.5)rampTime=Math.min(.26,rampTime+.03);
     }
-    // Rank accuracy-qualified candidates first. A fast, imprecise swing
-    // cannot displace a validated one. Retest a lower cap if the winner misses.
+    // Change only the braking window at the quickest viable cruise setting.
+    // Two different windows at identical power separate braking from speed.
+    const rank=(a,b)=>a.score-b.score||b.top-a.top;
+    const cruise=candidates.sort(rank)[0];
+    if(cruise&&!halt){
+      for(const delta of [-.055,.055]){
+        const k={...cruise,rampTime:clamp(cruise.rampTime+delta,.06,.32)};
+        const row=await pair(75,k,false);
+        if(halt)break;
+        candidate(k,row);
+      }
+    }
     let fallback=null;
-    for(const c of candidates.sort((a,b)=>Number(b.ok)-Number(a.ok)||a.seconds-b.seconds||a.worst-b.worst||a.top-b.top)){
+    for(const c of candidates.sort(rank).filter((k,i,all)=>all.findIndex(x=>x.top===k.top)===i)){
       if(halt||rounds.length+3>18)break;
       // Learn long-turn coast separately. A correction must be checked
       // again on a fresh pair, never counted as its own verification.
@@ -546,11 +573,10 @@
       const worst=Math.max(...checks.map(r=>r.worst)),seconds=checks.reduce((n,r)=>n+r.seconds,0)/3;
       const candidate={...c,worst,seconds,ok:checks.every(r=>r.ok)};
       if(candidate.ok)return {rounds,base,slowFrom:20,...candidate,problem:''};
-      if(!fallback||worst<fallback.worst)fallback=candidate;
-      if(!candidates.some(x=>x.ok))break;
+      if(!fallback||seconds+.045*worst<fallback.seconds+.045*fallback.worst)fallback=candidate;
     }
     if(fallback&&!halt)return {rounds,base,slowFrom:20,...fallback,partial:true,
-      problem:'Missed the 0.5% target. All six verification turns at '+Math.round(fallback.top*100)+'% were within '+fallback.worst.toFixed(2)+'°.'};
+      problem:'Missed the 0.5% target. All six verification turns at '+Math.round(fallback.top*100)+'% cruise and '+Math.round(fallback.shortTop*100)+'% short-turn power were within '+fallback.worst.toFixed(2)+'°.'};
     return {rounds,base,slowFrom:20,problem:halt?'Stopped after unreliable motion or feedback. Kept previous settings.':'No speed verified across all three angles. Kept previous settings.'};
   }
   async function diagnostic(id,ctx,{angle=45,goal=6}={}){
@@ -594,22 +620,22 @@
       if(up.axis!==expected.axis)throw Error('The measured rotation axis disagrees with the hub mounting in Setup → Mechanisms.');
       // A new pair starts only after both directions have come to rest.
       if(id==='heading-finish'){
-        if(!ctx.manifest?.pivotLab)throw Error('Update Torque Debug to measure pivot speeds.');
+        if(!ctx.manifest?.pivotCurve)throw Error('Update Torque Debug to measure pivot speeds.');
         const row=project.calibration?.tuningProgress?.['control-hub']?.rows?.['test:odometry-line'];
         const line=row?.run?.tests?.find(t=>t.id==='odometry-line')?.readings;
         const saved=project.calibration?.chassis?.lineStart;
         const start=saved?.hardware===auto().dependency(project,'drive')&&lineLevels.includes(saved.power)?saved.power:
           row?.state==='done'&&line?.pairs?firstLinePower(line):linePower;
         const minimum=pivotMinimum(names,ctx.motorRecord?.motors,comp);
-        if(minimum>start)throw Error('The wheels need '+Math.round(minimum*100)+'% to start reliably, above the starting pivot power. Check wheel drag before tuning.');
+        if(minimum>start||minimum>.25)throw Error('The wheels need '+Math.round(minimum*100)+'% to start reliably, above the supported starting power. Check wheel drag before tuning.');
         const result=await headingFinish(gains,async(degrees,top,approach,index,profile)=>{
           if(!ctx.current())throw Error('Stopped before the next turn.');
-          ctx.say('Pivot '+index+' · '+degrees+'° each way · '+Math.round(profile.minRolling*100)+'% start · '+Math.round(top*100)+'% cap · IMU braking');
+          ctx.say('Pivot '+index+' · '+degrees+'° each way · '+Math.round(profile.minRolling*100)+'% start · '+Math.round(top*100)+'% cap · '+Math.round(profile.rampTime*1000)+' ms ramp');
           return diagnostic('relative-turn',{...ctx,finishSlow:20,pivot:{top,approach,...profile}},{angle:degrees});
         },Math.random,start,minimum);
         const hardware=auto().dependency(project,'drive');
         if(result.partial){
-          const keep=globalThis.DeckCalibrationFile?.active(project)?.turn||project.calibration?.chassis?.headingFinish?.hardware===hardware;
+          const keep=globalThis.DeckCalibrationFile?.active(project)?.turn||keepPivot(project.calibration?.chassis?.headingFinish,result,hardware);
           result.keepPrevious=!!keep;
           result.problem+=keep?' Kept the previous pivot settings.':' Using these measurements as a fallback.';
         }
@@ -631,7 +657,7 @@
         // Same reply window as Hub turn tuning. No command is resent.
         },()=>!!reply,false,null,imuCal().LIMITS.replyS);
         try{
-          if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle+(ctx.pivot?':'+[ctx.pivot.approach,ctx.pivot.leftLead,ctx.pivot.rightLead,ctx.pivot.minRolling,ctx.pivot.lab,ctx.pivot.decel,ctx.pivot.coastTime].join(':'):''))===false)throw Error('Torque Debug did not start the turn.');
+          if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle+(ctx.pivot?':'+[ctx.pivot.approach,ctx.pivot.leftLead,ctx.pivot.rightLead,ctx.pivot.minRolling,ctx.pivot.lab,ctx.pivot.decel,ctx.pivot.coastTime,...(ctx.pivot.rampTime?[ctx.pivot.rampTime]:[])].join(':'):''))===false)throw Error('Torque Debug did not start the turn.');
           await capture;
         }catch(e){ctx.stop();await capture.catch(()=>{});throw e;}
         if(!reply?.result)throw Object.assign(Error(headingFailure((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,''))),{aborted:true});
@@ -842,10 +868,10 @@
     return `${m.name}${port} at ${Math.round(m.power*100)}% for ${f(m.seconds,2)} s. ${reading} ${counts?counts+'. ':''}${m.failedReturn?'Return pulse. ':''}${finding}`;
   }
   function resultLines(id,r){
-    if(id==='heading-finish'&&r.rounds.some(a=>a.lab===2))return [
-      ...r.rounds.map(a=>(a.validation?'Verify ':'Test ')+a.angle+'° · '+Math.round(a.top*100)+'% cap · '+f(a.seconds,2)+' s · left / right error '+
+    if(id==='heading-finish'&&r.rounds.some(a=>a.lab>=2))return [
+      ...r.rounds.map(a=>(a.validation?'Verify ':'Test ')+a.angle+'° · '+Math.round(a.top*100)+'% cap · '+(a.rampTime?Math.round(a.rampTime*1000)+' ms ramp · '+Math.round(a.fastShare*100)+'% of turn at high speed · ':'')+f(a.seconds,2)+' s · left / right error '+
         a.turns.map(t=>f(t.error*Math.sign(t.target),2)+'°').join(' / ')+' · '+(a.ok?'within 0.5%':'outside 0.5%')),
-      r.problem||'Verified '+Math.round(r.top*100)+'% with IMU braking. Worst error '+f(r.worst,2)+'°.'];
+      r.problem||'Verified '+Math.round(r.top*100)+'% cruise and '+Math.round((r.shortTop??r.top)*100)+'% short-turn power with IMU braking. Worst error '+f(r.worst,2)+'°.'];
     if(id==='heading-finish')return [...r.rounds.map((a,i)=>
       (a.top?Math.round(a.top*100)+'% / '+Math.round(a.approach*100)+'% '+(a.ok?'passed':'missed'):i?'Trial':'Baseline')+' · '+a.angle+'° · '+f(a.seconds,2)+' s average · '+f(Math.max(...a.turns.map(t=>Math.abs(t.error))),1)+'° worst error'+(finite(a.turns[0].peakPower)?' · peak command '+a.turns.map(t=>f(t.peakPower*100,1)+'%').join(' / '):'')+(a.minRolling?' · minimum '+f(a.minRolling*100,1)+'%'+(a.turns.some(t=>t.stalled)?' · stalled':''):'')+(a.top?' · Left/right travel errors '+a.turns.map(t=>f(t.error*Math.sign(t.target),2)+'°').join(' / '):'')),
       r.problem||(r.approach?'Kept '+Math.round(r.top*100)+'% travel and '+Math.round(r.approach*100)+'% approach.':'Start slowing at '+r.slowFrom+'° instead of '+r.base+'°.')];
@@ -1108,5 +1134,5 @@
     });
     return {plan,refresh(){if(active&&!active.valid())stop('The robot or the page changed while recording. Start again.');paint();},stop,busy:()=>!!active,automatic};
   }
-  return {catalog,pivotMinimum,firstLinePower,headingFinish,automaticIds,guidedIds,create,availability,hubImuName,robotImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
+  return {catalog,keepPivot,pivotMinimum,firstLinePower,headingFinish,automaticIds,guidedIds,create,availability,hubImuName,robotImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
 });

@@ -708,12 +708,14 @@ public class TorqueDebug extends LinearOpMode {
                 if (pivot) {
                     String[] profile = f[end].split(":");
                     t.approach = Double.parseDouble(profile[1]);
-                    // Optional isolated controller comparison, requested only by the local pivot lab.
-                    if (profile.length == 8) {
+                    // Older profiles use the original controller. Mode 3 measures the braking curve.
+                    if (profile.length == 8 || profile.length == 9) {
                         t.lab = Integer.parseInt(profile[5]);
                         t.decel = Double.parseDouble(profile[6]);
                         t.coastTime = Double.parseDouble(profile[7]);
-                        if (!(t.lab >= 1 && t.lab <= 2 && t.decel >= 300 && t.decel <= 1400 &&
+                        if (profile.length == 9) t.rampTime = Double.parseDouble(profile[8]);
+                        boolean validMode = profile.length == 9 ? t.lab == 3 && t.rampTime >= .06 && t.rampTime <= .32 : t.lab >= 1 && t.lab <= 2;
+                        if (!(validMode && t.decel >= 300 && t.decel <= 1400 &&
                                 t.coastTime >= .025 && t.coastTime <= .18)) {
                             t.state = "problem: Invalid comparison parameters."; t.finished = true; return;
                         }
@@ -1421,7 +1423,7 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     String manifest() {
-        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseLineMax\":" + TorqueChassisLine.MAX_POWER + ",\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true,\"pivotRamp\":true,\"pivotCoast\":true,\"pivotLab\":true");
+        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseLine\":true,\"chassisPulseLineMax\":" + TorqueChassisLine.MAX_POWER + ",\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true,\"pivotRamp\":true,\"pivotCoast\":true,\"pivotLab\":true,\"pivotCurve\":true");
         b.append(",\"controlHubSerial\":").append(str(com.qualcomm.robotcore.util.Device.getSerialNumberOrUnknown()));
         List<String> motorPorts = new ArrayList<>();
         for (DcMotorEx motor : motors) {
@@ -1813,6 +1815,54 @@ final class TorqueDebugTurn implements Runnable {
 
     int lab;
     double decel, coastTime, labStart, lastMotion, lastPosition, motorOff, peakSpeed, cutoffSpeed;
+    double rampTime, pivotAngle, previousHeading, previousSpeed, measuredPeak;
+    // Integrate travel, including the unpowered coast, against IMU speed.
+    // Report how much of the turn was at >=80% of its measured peak rate.
+    final double[] travel = new double[721];
+    void samplePivot(double h) {
+        double rateNow = Math.abs(robot.yawSpeed()*scale);
+        if (!Double.isFinite(rateNow)) rateNow = Math.abs(rate);
+        double delta = Math.abs(h-previousHeading);
+        int bucket = (int)Math.min(720, Math.round((previousSpeed+rateNow)*.5));
+        if (delta>0) {
+            travel[bucket] += delta;
+            measuredPeak = Math.max(measuredPeak,bucket);
+        }
+        previousHeading=h; previousSpeed=rateNow;
+    }
+    double fastShare() {
+        double total=0, fast=0;
+        for(int i=0;i<travel.length;i++){
+            total+=travel[i];
+            if(i>=.8*measuredPeak)fast+=travel[i];
+        }
+        return total>0 && measuredPeak>0 ? fast/total : 0;
+    }
+    // Full travel first, then a cosine roll-off across the fitted braking window.
+    // Hold the largest observed speed when sizing the window so slowing down
+    // never makes the controller accelerate again.
+    double curvePivot(double err, double rateNow, double dt) {
+        if (way==0) { way=Math.signum(err); pivotAngle=Math.abs(err); }
+        double left=err*way, speed=Math.max(0,rateNow*way);
+        double lead=way>0?leftLead:rightLead;
+        double coast=speed*(coastTime+speed/10000);
+        double releaseAt=Math.max(.05,Math.min(50,coast+.5*speed*Math.min(.04,dt))+lead);
+        if(there||left<=releaseAt){
+            if(!there){release=left;cutoffSpeed=speed;}
+            there=true;return sent=0;
+        }
+        double peak=peakSpeed;
+        double window=Math.max(5,peak*rampTime);
+        double room=left-peak*(coastTime+peak/10000+lag);
+        double fraction=Math.max(0,Math.min(1,room/window));
+        double cap=Math.min(top,Math.sqrt(pivotAngle/100));
+        double floor=Math.min(cap,Math.min(minRolling,Math.max(.75*minRolling,least)));
+        double limit=floor+(cap-floor)*(.5-.5*Math.cos(Math.PI*fraction));
+        double next=Math.min(limit,Math.abs(sent)+dt/.20);
+        if(Math.abs(sent)<pivotPeak)next=Math.min(next,Math.abs(sent));
+        pivotPeak=Math.max(pivotPeak,next);
+        return sent=way*next;
+    }
     // A speed envelope in degrees/second. Anticipate the heading read and motor latency.
     // Static friction is paid at launch. Once rolling, taper to the lower running friction.
     double velocityPivot(double err, double rateNow, double dt) {
@@ -1851,6 +1901,7 @@ final class TorqueDebugTurn implements Runnable {
             double gyro = robot.yawSpeed() * sign * scale;
             double measured = Double.isFinite(gyro) ? gyro : r;
             peakSpeed = Math.max(peakSpeed, Math.abs(measured));
+            if (lab == 3) return curvePivot(err, measured, dt);
             if (lab == 2) return velocityPivot(err, measured, dt);
         }
         if (approach > 0) {
@@ -1905,6 +1956,7 @@ final class TorqueDebugTurn implements Runnable {
         readMs = reads++ == 0 ? ms : 0.95 * readMs + 0.05 * ms;
         if (reads == 1) lastRaw = raw;
         heading += wrap(raw - lastRaw) * sign * scale; lastRaw = raw; headingNow = heading;
+        if (lab == 3) samplePivot(heading);
         if (lab != 0 && Math.abs(heading-lastPosition) >= .1) {
             lastPosition = heading; lastMotion = robot.seconds() - labStart;
         }
@@ -2019,6 +2071,7 @@ final class TorqueDebugTurn implements Runnable {
         begin(); lag = lagHere();
         double t0 = robot.seconds(), start = read(), target = relative ? start + requested : requested;
         labStart = t0; lastMotion = peakSpeed = cutoffSpeed = 0; lastPosition = start;
+        if(lab==3){java.util.Arrays.fill(travel,0);previousHeading=start;previousSpeed=measuredPeak=0;}
         double dir = Math.signum(target - start), far = 0, arrive = -1, thereAt = -1, t = 0;
         crossings = 0; double side = dir;
         stalled = false;
@@ -2115,7 +2168,7 @@ final class TorqueDebugTurn implements Runnable {
             }
             if (turns.length() > 0) turns.append(',');
             if (lab != 0) turns.append(String.format(java.util.Locale.US,
-                    "{\"off\":%.3f,\"motion\":%.3f,\"speed\":%.1f,\"cutRate\":%.1f,",motorOff,lastMotion,peakSpeed,cutoffSpeed));
+                    "{\"off\":%.3f,\"motion\":%.3f,\"speed\":%.1f,\"cutRate\":%.1f,\"fastShare\":%.3f,",motorOff,lastMotion,peakSpeed,cutoffSpeed,fastShare()));
             turns.append(String.format(java.util.Locale.US,
                     (lab != 0 ? "" : "{") + "\"target\":%.2f,\"peak\":%.2f,\"final\":%.2f,\"settled\":%s,\"seconds\":%.2f,\"quiet\":%s,\"crossings\":%d,\"release\":%.3f,\"peakPower\":%.3f,\"stalled\":%s}", r[3], r[4], r[5], r[6] == 1, r[7], r[8] == 1, crossings, release, pivotPeak, stalled));
             if (r[8] == 0) break;

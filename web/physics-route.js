@@ -100,7 +100,7 @@ class Follower{
   hold(target){
     this.target=target;this.following=false;
     this.holdThere=false;this.push=this.way=0;
-    this.pivotAngle=this.peak=this.command=this.elapsed=0;
+    this.pivotSpeed=this.pivotAngle=this.peak=this.command=this.elapsed=0;
     this.progressAt=-1;this.released=false;
   }
   get remaining(){return this.total-this.progress;}
@@ -145,7 +145,20 @@ class Follower{
       this.way ||= Math.sign(error);
       const degrees=error*this.way/rad,speed=Math.max(0,rate*this.way/rad);
       const extra=clamp((this.pivotAngle-75)/15,0,1);
-      const lead=this.way>0?k.leftLead+extra*k.leftLong:k.rightLead+extra*k.rightLong;
+      let lead=this.way>0?k.leftLead+extra*k.leftLong:k.rightLead+extra*k.rightLong;
+      let limit;
+      if(k.rampTime){
+        const x=clamp((this.pivotAngle-30)/45,0,1),blend=x*x*(3-2*x);
+        lead=blend*(this.way>0?k.leftLead:k.rightLead)+extra*(this.way>0?k.leftLong:k.rightLong);
+        this.pivotSpeed=Math.max(this.pivotSpeed,Math.abs(rate/rad));
+        const peak=this.pivotSpeed,stop=speed*(k.coastTime+speed/10000+.5*Math.min(.04,dt));
+        if(degrees<=Math.max(.05,Math.min(50,stop)+lead))this.released=true;
+        const room=degrees-peak*(k.coastTime+peak/10000+lag);
+        const fraction=clamp(room/Math.max(5,peak*k.rampTime),0,1);
+        const cap=Math.min(k.shortTop+(top-k.shortTop)*blend,Math.sqrt(this.pivotAngle/100));
+        const floor=Math.min(cap,k.minRolling,Math.max(.75*k.minRolling,least));
+        limit=floor+(cap-floor)*(.5-.5*Math.cos(Math.PI*fraction));
+      }else{
       const stop=speed*(k.coastTime+.5*Math.min(.04,dt)+speed/3800);
       if(degrees<=Math.max(.05,Math.min(40,stop)+lead))this.released=true;
       const room=Math.max(0,degrees-speed*(lag+.115+speed/3800));
@@ -153,7 +166,9 @@ class Follower{
       const demand=.045+desired/310+.0016*(desired-speed);
       const floor=Math.min(k.minRolling,Math.max(.75*k.minRolling,least));
       const cap=floor+(top-floor)*Math.min(1,room/26);
-      this.command=this.released?0:Math.min(clamp(demand,floor,cap),this.command+(this.command<this.peak?0:dt/.25));
+      limit=clamp(demand,floor,cap);
+      }
+      this.command=this.released?0:Math.min(limit,this.command+(this.command<this.peak?0:dt/(k.rampTime?.20:.25)));
       this.peak=Math.max(this.peak,this.command);
       return this.way*this.command;
     }

@@ -84,7 +84,7 @@ public final class DeckFollower {
         // turning speed brakes it (power for each radian a second), and how close (radians) counts as there. Calibrate measures these on the robot.
         public double turnApproach=0,minRolling=0,leftLead=0,rightLead=0; public double turnTop=.25, turnLeast=.07, turnSlow=Math.toRadians(60), turnBrake=.115, turnDone=Math.toRadians(1);
         // How old the heading is by the time the power reaches the wheels, in seconds: a Control Hub IMU read goes over I2C and is slow.
-        public double pivotDecel,coastTime,leftLong,rightLong;
+        public double shortTop,rampTime,pivotDecel,coastTime,leftLong,rightLong;
         public double turnLag=.02;
         public boolean tank;
     }
@@ -113,7 +113,7 @@ public final class DeckFollower {
     }
     public enum Mode { IDLE, FOLLOWING, HOLDING }
     // Holding a heading: whether it is there (inside turnDone and still), and the least power built up from rest, and which way.
-    private double pivotAngle;
+    private double pivotAngle,pivotSpeed;
     private boolean holdThere;private double holdPush,holdWay,holdTolerance,holdPeak,holdPower,progressHeading,progressTime; private boolean pivotReleased;
     /** Continuous modifiers may change at a tangent boundary without a needless full stop. */
     public static boolean continuous(Path a,Path b) {
@@ -171,7 +171,7 @@ public final class DeckFollower {
         for(int i=n-2;i>=0;i--)limits[i]=Math.min(limits[i],Math.sqrt(limits[i+1]*limits[i+1]+.7*config.acceleration*(samples.get(i+1).s-samples.get(i).s)));
         target=path.endPose();total=arc;progress=reference=settled=0;speed=velocity().linSpeed();nearest=0;lastTime=-1;mode=Mode.FOLLOWING;
     }
-    public void hold(Pose p) { target=p;mode=Mode.HOLDING;speed=0;settled=0;holdThere=false;holdPush=0;holdWay=0;pivotAngle=holdTolerance=holdPeak=holdPower=0;pivotReleased=false;progressTime=-1; }
+    public void hold(Pose p) { target=p;mode=Mode.HOLDING;speed=0;settled=0;holdThere=false;holdPush=0;holdWay=0;pivotSpeed=pivotAngle=holdTolerance=holdPeak=holdPower=0;pivotReleased=false;progressTime=-1; }
     public void stop() { mode=Mode.IDLE;speed=0;drive.stop(); }
     private Pose sample(double s) {
         int lo=0,hi=samples.size()-1;while(lo<hi){int m=(lo+hi)/2;if(samples.get(m).s<s)lo=m+1;else hi=m;}
@@ -237,6 +237,18 @@ public final class DeckFollower {
                     double degrees=Math.toDegrees(remaining),speedNow=Math.toDegrees(rate);
                     double extra=clamp((pivotAngle-75)/15,0,1);
                     double lead=holdWay>0?config.leftLead+extra*config.leftLong:config.rightLead+extra*config.rightLong;
+                    if(config.rampTime>0){
+                        double x=clamp((pivotAngle-30)/45,0,1),blend=x*x*(3-2*x);
+                        lead=blend*(holdWay>0?config.leftLead:config.rightLead)+extra*(holdWay>0?config.leftLong:config.rightLong);
+                        pivotSpeed=Math.max(pivotSpeed,Math.abs(Math.toDegrees(v.heading)));
+                        double stop=speedNow*(config.coastTime+speedNow/10000+.5*Math.min(.04,dt));
+                        if(degrees<=Math.max(.05,Math.min(50,stop)+lead))pivotReleased=true;
+                        double room=degrees-pivotSpeed*(config.coastTime+pivotSpeed/10000+config.turnLag);
+                        double fraction=clamp(room/Math.max(5,pivotSpeed*config.rampTime),0,1);
+                        double cap=Math.min(config.shortTop+(config.turnTop-config.shortTop)*blend,Math.sqrt(pivotAngle/100));
+                        double floor=Math.min(cap,Math.min(config.minRolling,Math.max(.75*config.minRolling,config.turnLeast)));
+                        limit=floor+(cap-floor)*(.5-.5*Math.cos(Math.PI*fraction));
+                    }else{
                     double stop=speedNow*(config.coastTime+.5*Math.min(.04,dt)+speedNow/3800);
                     if(degrees<=Math.max(.05,Math.min(40,stop)+lead))pivotReleased=true;
                     double room=Math.max(0,degrees-speedNow*(config.turnLag+.115+speedNow/3800));
@@ -245,6 +257,7 @@ public final class DeckFollower {
                     double floor=Math.min(config.minRolling,Math.max(.75*config.minRolling,config.turnLeast));
                     double cap=floor+(config.turnTop-floor)*Math.min(1,room/26);
                     limit=Math.max(floor,Math.min(cap,demand));
+                    }
                 }else{
                 double coast=Math.min(Math.toRadians(2),Math.max(holdTolerance*.45,rate*(config.turnLag+.072)));
                 double lead=Math.toRadians(holdWay>0?config.leftLead:config.rightLead);
@@ -255,7 +268,7 @@ public final class DeckFollower {
                 double demand=floor+(cap-floor)*(.5-.5*Math.cos(Math.PI*Math.min(1,x)));
                 limit=Math.max(floor,demand-rate*config.turnBrake*Math.max(0,1-x/2));
                 }
-                holdPower=pivotReleased?0:Math.min(limit,holdPower+(holdPower<holdPeak?0:dt/.25));
+                holdPower=pivotReleased?0:Math.min(limit,holdPower+(holdPower<holdPeak?0:dt/(config.rampTime>0?.20:.25)));
                 holdPeak=Math.max(holdPeak,holdPower);
                 turn=holdWay*holdPower;
             }else{

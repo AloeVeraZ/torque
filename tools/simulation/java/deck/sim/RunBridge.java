@@ -157,6 +157,8 @@ public final class RunBridge {
             config.leftLead = tn.has("leftLead") ? num(tn,"leftLead") : 0;
             config.rightLead = tn.has("rightLead") ? num(tn,"rightLead") : 0;
             if (tn.has("decel")) {
+                config.shortTop = tn.has("shortTop") ? num(tn,"shortTop") : 0;
+                config.rampTime = tn.has("rampTime") ? num(tn,"rampTime") : 0;
                 config.pivotDecel = num(tn,"decel"); config.coastTime = num(tn,"coastTime");
                 config.leftLong = num(tn,"leftLong"); config.rightLong = num(tn,"rightLong");
             }

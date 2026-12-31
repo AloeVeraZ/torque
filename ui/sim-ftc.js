@@ -217,6 +217,7 @@
     const ramp=Number.isFinite(finish?.top)&&Number.isFinite(finish.approach)&&finish.approach>=.25&&finish.approach<=Math.min(.8,finish.top)&&finish.top<=1&&finish.slowFrom===20;
     if(ramp&&[['minRolling',.025,.25],['leftLead',-2,4],['rightLead',-2,4]].some(([k,lo,hi])=>finish[k]!==undefined&&(!Number.isFinite(finish[k])||finish[k]<lo||finish[k]>hi)))return base;
     const rate=finish?.decel!==undefined;
+    if(finish?.rampTime!==undefined&&(!rate||!Number.isFinite(finish.shortTop)||finish.shortTop<.25||finish.shortTop>finish.top||!Number.isFinite(finish.rampTime)||finish.rampTime<.06||finish.rampTime>.32))return base;
     if(rate&&(!ramp||!finish.minRolling||!Number.isFinite(finish.decel)||finish.decel<300||finish.decel>1400||
       !Number.isFinite(finish.coastTime)||finish.coastTime<.025||finish.coastTime>.18||
       ['left','right'].some(d=>{const extra=finish[d+'Long'],sum=extra+finish[d+'Lead'];
@@ -232,7 +233,7 @@
     // A standalone check only tested the Hub's 45% limit.
     if(base?.measured&&['slowFrom','top','least','brake','done','lag'].some(k=>profile[k]!==base[k]))return base;
     return {...profile,backwards:base?.backwards===true,top:base?.measured?base.top:Math.min(.45,profile.top),
-      ...(rate?{decel:finish.decel,coastTime:finish.coastTime,leftLong:finish.leftLong,rightLong:finish.rightLong}:{}),
+      ...(rate?{shortTop:finish.shortTop,rampTime:finish.rampTime,decel:finish.decel,coastTime:finish.coastTime,leftLong:finish.leftLong,rightLong:finish.rightLong}:{}),
       ...(ramp?{top:finish.top,approach:finish.approach,minRolling:finish.minRolling,leftLead:finish.leftLead,rightLead:finish.rightLead}:{}),slowFrom:finish.slowFrom,which:'heading-finish'};
   }
   function baseTurn(project,turn){
@@ -292,7 +293,7 @@ public final class Constants {
         config.acceleration=${n(Math.max(20,Math.min(t.maxForward*3,(t.maxAcceleration??t.maxForward*2)*.65)))}; config.tank=${h.drive.kind==='tank'};
         config.maxPathSpeed=${n(t.maxPathSpeed??.8)};${(tn=>tn?`
         // Turning on the spot, as Calibrate set it${tn.measured?' from what it measured on the robot':''}.
-        ${tn.decel?'config.pivotDecel='+n(tn.decel)+'; config.coastTime='+n(tn.coastTime)+'; config.leftLong='+n(tn.leftLong)+'; config.rightLong='+n(tn.rightLong)+'; ':''}${tn.approach?'config.turnApproach='+n(tn.approach)+'; config.minRolling='+n(tn.minRolling??0)+'; config.leftLead='+n(tn.leftLead??0)+'; config.rightLead='+n(tn.rightLead??0)+'; ':''}config.turnTop=${n(tn.top)}; config.turnLeast=${n(tn.least)}; config.turnSlow=Math.toRadians(${n(tn.slowFrom)}); config.turnBrake=${n(+(tn.brake*180/Math.PI).toFixed(4))}; config.turnDone=Math.toRadians(${n(+(Math.max(1,tn.done)*.7).toFixed(2))}); config.turnLag=${n(+(tn.lag??.02).toFixed(4))};`:'')(options.turn)}
+        ${tn.rampTime?'config.shortTop='+n(tn.shortTop)+'; config.rampTime='+n(tn.rampTime)+'; ':''}${tn.decel?'config.pivotDecel='+n(tn.decel)+'; config.coastTime='+n(tn.coastTime)+'; config.leftLong='+n(tn.leftLong)+'; config.rightLong='+n(tn.rightLong)+'; ':''}${tn.approach?'config.turnApproach='+n(tn.approach)+'; config.minRolling='+n(tn.minRolling??0)+'; config.leftLead='+n(tn.leftLead??0)+'; config.rightLead='+n(tn.rightLead??0)+'; ':''}config.turnTop=${n(tn.top)}; config.turnLeast=${n(tn.least)}; config.turnSlow=Math.toRadians(${n(tn.slowFrom)}); config.turnBrake=${n(+(tn.brake*180/Math.PI).toFixed(4))}; config.turnDone=Math.toRadians(${n(+(Math.max(1,tn.done)*.7).toFixed(2))}); config.turnLag=${n(+(tn.lag??.02).toFixed(4))};`:'')(options.turn)}
         ElapsedTime clock = new ElapsedTime();
         return new DeckFollower(hardware, hardware, config, () -> clock.nanoseconds());
     }
