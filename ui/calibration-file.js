@@ -5,7 +5,7 @@
 })(globalThis,()=>{
   'use strict';
   const format='Torque calibration',version=1;
-  const ranges={minRolling:[.025,.25],leftLead:[-2,4],rightLead:[-2,4],approach:[.25,.8],top:[.15,1],least:[.03,.25],slowFrom:[20,150],brake:[0,.01],done:[.5,10],lag:[.005,.2],readMs:[0,1000]};
+  const ranges={decel:[300,1400],coastTime:[.025,.18],leftLong:[-2,2],rightLong:[-2,2],minRolling:[.025,.25],leftLead:[-2,4],rightLead:[-2,4],approach:[.25,.8],top:[.15,1],least:[.03,.25],slowFrom:[20,150],brake:[0,.01],done:[.5,10],lag:[.005,.2],readMs:[0,1000]};
   const valid=(x,min,max)=>Number.isFinite(x)&&x>=min&&x<=max;
   const turnFields=t=>Object.fromEntries(Object.entries(ranges).filter(([k,r])=>valid(t?.[k],...r)).map(([k])=>[k,t[k]]));
   // Keep the numeric report separate from the small set of settings we can apply.
@@ -28,6 +28,8 @@
     if(s?.turn){
       const t=turnFields(s.turn);
       if(['top','least','slowFrom','brake','done'].some(k=>t[k]===undefined)||t.minRolling>t.approach||t.approach>t.top||t.least>t.top)throw Error('Invalid turn settings.');
+      if(s.turn.decel!==undefined&&(!t.decel||!t.coastTime||!t.minRolling||!t.approach||
+          ['left','right'].some(d=>!valid(t[d+'Lead']+t[d+'Long'],-2,4))))throw Error('Invalid IMU braking settings.');
       out.turn=t;
     }
     if(s?.wheels&&file.drivetrain==='mecanum'){

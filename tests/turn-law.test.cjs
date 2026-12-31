@@ -1255,3 +1255,24 @@ test('one smooth pivot never re-energizes after release, even on a noisy undersh
   assert.ok(powers.slice(peak+1).every((p,i)=>p>=0&&p<=powers[peak+i]));
   assert.equal(T.turnStep(s,90,87,2.1,k),0);
 });
+
+test('pivot lab compares speed profiles without changing the calibration law',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    const data=SIM.replace('public double heading()', 'public double yawSpeed(){return w;} public double heading()').replace('f[0], 1, 2);','f[0], 1, Double.parseDouble(f[2])*.005);')
+      .replace('      u.run();','      u.testAngle=Double.parseDouble(f[2]); u.automatic=true; u.top=u.most; u.approach=.25; u.minRolling=.18; u.least=.072; u.slowFrom=20; u.brake=.00162; u.lab=Integer.parseInt(f[4]); u.decel=Double.parseDouble(f[5]); u.coastTime=.036; s.vmax=355; u.run();');
+    fs.writeFileSync(path.join(dir,'Sim.java'),data);compile(dir,['Sim.java']);
+    const cases=[1,2].flatMap(lab=>[30,60,90].flatMap(a=>[.6,.8,1].map(p=>'angles-auto:1:'+a+':'+p+':'+lab+':760')));
+    const rows=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim',...cases],{encoding:'utf8'}).trim().split(/\r?\n/);
+    assert.equal(rows.length,cases.length);
+    rows.forEach((line,i)=>{
+      const r=JSON.parse(line);
+      if(process.env.PIVOT_TRACE)console.log(cases[i],r.turns.map(x=>[x.motion,(x.final-x.target).toFixed(2),x.peakPower,x.cutRate].join("/")).join(" "));
+      assert.equal(r.turns.length,2);
+      for(const turn of r.turns){
+        assert.ok(turn.quiet&&turn.off>0&&turn.motion>0&&turn.seconds>=turn.motion-.01);
+        assert.ok(turn.peakPower<=Number(cases[i].split(':')[3]));
+      }
+    });
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

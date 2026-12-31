@@ -86,7 +86,7 @@ public final class RouteAutonomous implements DeckAutonomous {
             if (robot.time() - turnStarted > 30) throw new IllegalStateException("Chassis turn did not settle within 30 seconds. Check clearance, motor power, gearing and sensor calibration.");
             // The localizer's per-tick angular velocity carries sensor noise, so judge settling by the
             // average rotation rate over a window spent inside the heading tolerance.
-            if (Math.abs(error) > Math.toRadians(1.5)) { settleStarted = -1; return; }
+            if (Math.abs(error) > (follower.config().pivotDecel>0?Math.min(Math.toRadians(2),follower.config().turnDone/.7):Math.toRadians(1.5))) { settleStarted = -1; return; }
             if (settleStarted < 0) { settleStarted = robot.time(); settleHeading = follower.pose().heading(); return; }
             double window = robot.time() - settleStarted;
             if (window < SETTLE_SECONDS) return;

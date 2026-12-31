@@ -3,10 +3,10 @@
 const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const root=path.resolve(__dirname,'..'),ui=path.join(root,'ui'),web=path.join(root,'web');
 const deps=path.join(root,'.cache/simulation-deps/node_modules');
-const out=path.join(root,'dist/web/torque');
+const webOut=path.join(root,'dist/web/torque');
 const read=file=>fs.readFileSync(file,'utf8');
 const hash=data=>crypto.createHash('sha256').update(data).digest('base64');
-function index(scripts){
+function index(scripts,out){
   // Keep the app inert until the compatibility check passes. Preserve the renderer's script order.
   const sources=[];
   const html=read(path.join(ui,'index.html')).replace(/<script src="([^"]+)"><\/script>/g,(_,file)=>{sources.push(file);return '';});
@@ -21,7 +21,7 @@ function index(scripts){
     '<script src="boot.js" data-scripts="'+sources.join(' ')+'"></script></body></html>';
 }
 // Drive's Driver Station page as the desktop has it, with its ftcHost (web/station-host.js) loaded before anything else on it.
-function driverStation(){
+function driverStation(out){
   const html=read(path.join(ui,'ftc/index.html')),first=html.indexOf('<script ');
   if(first<0||!html.includes("script-src 'self'"))throw Error('ui/ftc/index.html changed: check its scripts and CSP for the website.');
   for(const [,file] of html.matchAll(/(?:src|href)="([^"#][^"]*)"/g))if(!fs.existsSync(path.join(out,'ftc',file)))throw Error('Missing web asset ftc/'+file);
@@ -30,7 +30,8 @@ function driverStation(){
 // ui/ftc/robot-config.js is already on the page as DeckRobotConfig; bundling it again would pull in its Node-only CAD readers.
 const pageGlobals={name:'page-globals',setup(b){b.onResolve({filter:/\/robot-config\.js$/},()=>({path:'DeckRobotConfig',namespace:'page'}));
   b.onLoad({filter:/.*/,namespace:'page'},a=>({contents:`module.exports=globalThis.${a.path}`,loader:'js'}));}};
-async function build(){
+async function build({pivotLab=false}={}){
+  const out=pivotLab?path.join(root,'dist/pivot-lab/torque'):webOut;
   if(!['vendor/three-view.js','vendor/licenses'].every(f=>fs.existsSync(path.join(ui,f))))throw Error('Build simulation dependencies first. See docs/WEB.md.');
   fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
   fs.writeFileSync(path.join(out,'../.nojekyll'),'');
@@ -51,7 +52,7 @@ async function build(){
   // The folder chooser paints before the app loads its theme and saved preferences.
   const themes=require('../ui/themes.js'),mono=themes.find(themes.COLOURS,'mono');
   fs.appendFileSync(path.join(out,'web.css'),themes.css(mono).replaceAll(':root',':root:has(#web-welcome)'));
-  copy(path.join(web,'station-host.js'),'ftc/host.js');fs.writeFileSync(path.join(out,'ftc/index.html'),driverStation());
+  copy(path.join(web,'station-host.js'),'ftc/host.js');fs.writeFileSync(path.join(out,'ftc/index.html'),driverStation(out));
   const scripts=['physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
   await require('./web-physics.cjs').build(out);
   await require('./web-servos.cjs').build(out);
@@ -60,7 +61,8 @@ async function build(){
   const esbuild=require(path.join(deps,'esbuild'));
   await esbuild.build({entryPoints:['startup.js','runtime.js','cad-worker.js'].map(f=>path.join(web,f)),outdir:out,
     bundle:true,format:'iife',target:'es2022',external:['node:fs'],nodePaths:[deps],loader:{'.dex':'binary','.java':'text'},plugins:[pageGlobals],define:{TORQUE_VERSION:JSON.stringify(require('../package.json').version)}});
-  fs.writeFileSync(path.join(out,'index.html'),index(scripts));
+  fs.writeFileSync(path.join(out,'index.html'),index(scripts,out));
+  if(pivotLab)require('./pivot-lab/build.cjs')(out,pivotLab==='validate');
   const files=fs.readdirSync(out,{recursive:true}).sort().filter(f=>fs.statSync(path.join(out,f)).isFile());
   // GitHub Pages sites often check text in with LF endings. Normalize bundled
   // text before hashing so checkout cannot invalidate offline installation.
@@ -84,7 +86,7 @@ async function build(){
   fs.writeFileSync(path.join(out,'sw.js'),'const assets='+JSON.stringify(manifest)+',version='+JSON.stringify(revision)+';\n'+worker);
   return out;
 }
-function serve(directory=out,port=8787){
+function serve(directory=webOut,port=8787){
   return require('../src/local-web.cjs').serve(directory,port);
 }
 module.exports={build,serve};

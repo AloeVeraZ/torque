@@ -249,3 +249,23 @@ test('an autonomous route builds with no calibration or an interrupted calibrati
     assert.doesNotMatch(result.source,/config\.turnTop=NaN/);
   }
 });
+
+test('the verified IMU brake profile is carried into compiled OnBot Java and dropped on a setup change',{skip},async()=>{
+  const {SimEngine}=require('../src/sim-engine.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-pivot-')),e=new SimEngine({workDir:dir,now:()=>0});
+  try{
+    const p=makeProject(),info=await e.load({field:'empty',start,robot:p.robot,sensors:p.sensors});
+    const base=require('../ui/sim-chassis-cal.js').turnOf({});
+    p.calibration.chassis.headingFinish={hardware:A.dependency(p,'drive'),settings:{...base,top:.95,slowFrom:76},base:76,
+      slowFrom:20,top:.4,approach:.25,minRolling:.18,leftLead:.35,rightLead:-.25,leftLong:.75,rightLong:1.25,decel:760,coastTime:.042};
+    const out=F.onBotJava(options(p,info.tuning,info.footprint)),java=Object.values(out.files).join('\n');
+    assert.match(java,/config.pivotDecel=760/);
+    assert.match(java,/config.coastTime=0.042/);
+    assert.match(java,/config.leftLong=0.75/);
+    assert.match(java,/config.turnTop=0.4/);
+    assert.match(java,/follower.velocity\(\).heading\(\)/);
+    const started=await e.run({kind:'opmode',files:out.files,opMode:out.opMode});
+    assert.equal(started.ok,true,JSON.stringify(started).slice(0,600));
+    p.robot.driveRpm+=10;
+    assert.equal(F.nativeTurn(p,base).decel,undefined);
+  }finally{e.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+});

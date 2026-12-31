@@ -156,6 +156,10 @@ public final class RunBridge {
             config.minRolling = tn.has("minRolling") ? num(tn,"minRolling") : 0;
             config.leftLead = tn.has("leftLead") ? num(tn,"leftLead") : 0;
             config.rightLead = tn.has("rightLead") ? num(tn,"rightLead") : 0;
+            if (tn.has("decel")) {
+                config.pivotDecel = num(tn,"decel"); config.coastTime = num(tn,"coastTime");
+                config.leftLong = num(tn,"leftLong"); config.rightLong = num(tn,"rightLong");
+            }
             config.turnApproach = tn.has("approach") ? num(tn,"approach") : 0; config.turnTop = num(tn, "top"); config.turnLeast = num(tn, "least"); config.turnSlow = Math.toRadians(num(tn, "slowFrom")); config.turnBrake = num(tn, "brake") * 180 / Math.PI;
             config.turnDone = Math.toRadians(Math.max(1, num(tn, "done")) * .7); config.turnLag = num(tn, "lag"); }
         DeckFollower follower = new DeckFollower(localizer, drivetrain, config, SimClock::nanoTime);

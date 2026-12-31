@@ -884,18 +884,18 @@ test('stationary drift waits through silence and starts a clean sample after a W
   }finally{clearInterval(timer);}
 });
 
-test('pivot sweep starts at the lowest passing line, freezes the approach on oscillation and keeps the last pair',async()=>{
+test('pivot sweep uses measured time, starts at the passing line and verifies a frozen profile',async()=>{
   const pose=x=>({pose:{x,y:0,h:0}});
   const start=H.firstLinePower({goal:6,pairs:[{limit:.25,out:pose(2),back:pose(0)},{limit:.30,out:pose(6),back:pose(0)}]});
   assert.equal(start,.3);
   const run=(miss,initial=start)=>H.headingFinish({slowFrom:80},async(angle,top,approach)=>({tolerance:angle*.005,
-    turns:[angle,-angle].map(target=>({target,final:target,peak:target,settled:true,quiet:true,crossings:0,seconds:1,...miss(top,approach,target)}))}),()=>.5,initial);
+    turns:[angle,-angle].map(target=>({target,final:target,peak:target,settled:true,quiet:true,crossings:0,seconds:1,motion:1-top/2,off:.3,speed:100,peakPower:top,release:4,cutRate:50,...miss(top,approach,target)}))}),()=>.5,initial);
   const good=await run(()=>({}),.25);
   assert.deepEqual([...new Set(good.rounds.map(r=>r.top))],[.25,.3,.4,.5,.6,.7,.8,.9,1]);
-  assert.equal(good.approach,.8);assert.equal(good.top,1);
+  assert.equal(good.decel,760);assert.equal(good.coastTime,.042);assert.equal(good.top,1);
   const limited=await run((t,a,x)=>a>.6?{crossings:3}:t>.9?{final:x+.5}:{});
-  assert.equal(limited.rounds[0].top,.3);assert.equal(limited.approach,.6);assert.equal(limited.top,.9);
-  assert.equal((await run(()=>({settled:false}))).top,undefined);
+  assert.equal(limited.rounds[0].top,.3);assert.equal(limited.rounds.filter(r=>r.validation).length,3);assert.equal(limited.top,.9);
+  assert.equal((await run(()=>({settled:false}))).partial,true);
   await assert.rejects(run(()=>({quiet:false})),/rest/);
 });
 test('the compensated pivot floor supplies every measured start plus three points',()=>{
@@ -905,11 +905,23 @@ test('the compensated pivot floor supplies every measured start plus three point
   assert.equal(H.pivotMinimum(names,motors,null),.23);
   assert.equal(H.pivotMinimum(names,{},null),null);
 });
-test('small misses can screen higher travel speeds without qualifying an inaccurate pivot',async()=>{
+test('small misses are reported as partial and never called a 0.5% pass',async()=>{
   const result=await H.headingFinish({slowFrom:76,least:.072},async(angle,top,approach,i,profile)=>{
     assert.equal(profile.minRolling,.18);
-    return {tolerance:angle*.005,turns:[angle,-angle].map(target=>({target,final:target+.6,peak:target+.6,quiet:true,release:2,settled:false,seconds:1,crossings:1}))};
+    return {tolerance:angle*.005,turns:[angle,-angle].map(target=>({target,final:target+.6,peak:target+.6,quiet:true,release:2,settled:false,seconds:1,motion:.5,off:.3,speed:150,peakPower:top,cutRate:100,crossings:1}))};
   },()=>.5,.25,.18);
-  assert.equal(result.rounds.at(-1).top,1);
-  assert.equal(result.top,undefined);assert.ok(result.problem);
+  assert.equal(Math.max(...result.rounds.map(r=>r.top)),1);
+  assert.equal(result.partial,true);assert.ok(result.problem);assert.equal(result.ok,false);
+});
+
+test('a pivot that loses encoder motion or timing cannot publish even a fallback',async()=>{
+  for(const fault of [{stalled:true},{off:undefined},{cutRate:NaN},{crossings:4},{peakPower:1}]){
+    const r=await H.headingFinish({slowFrom:76,done:2},async(angle,top,approach,i,k)=>{
+      assert.equal(k.lab,2);
+      return {tolerance:angle*.005,turns:[angle,-angle].map(target=>({target,final:target,peak:target,
+        quiet:true,release:4,settled:true,seconds:1,motion:.7,off:.5,speed:100,peakPower:top,cutRate:90,crossings:0,...fault}))};
+    },()=>.5,.25,.18);
+    assert.equal(r.rounds.length,1);
+    assert.ok(r.problem);assert.equal(r.top,undefined);
+  }
 });

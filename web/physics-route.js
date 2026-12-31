@@ -79,7 +79,7 @@ class Follower{
     this.tuning=tuning;
     this.acceleration=clamp(tuning.maxAcceleration*.65,20,tuning.maxForward*3);
     this.turn=turn?{
-      top:turn.top,least:turn.least,slow:turn.slowFrom*rad,brake:turn.brake/rad,
+      ...turn,top:turn.top,least:turn.least,slow:turn.slowFrom*rad,brake:turn.brake/rad,
       done:Math.max(1,turn.done)*.7*rad,lag:turn.lag
     }:{top:.25,least:.07,slow:60*rad,brake:.115,done:rad,lag:.02};
     this.path=[];this.progress=this.total=this.nearest=0;
@@ -100,6 +100,8 @@ class Follower{
   hold(target){
     this.target=target;this.following=false;
     this.holdThere=false;this.push=this.way=0;
+    this.pivotAngle=this.peak=this.command=this.elapsed=0;
+    this.progressAt=-1;this.released=false;
   }
   get remaining(){return this.total-this.progress;}
   status(){
@@ -133,6 +135,28 @@ class Follower{
   }
   holdTurn(error,dt){
     const {top,least,done,lag,slow,brake}=this.turn,rate=this.velocity.heading;
+    const k=this.turn;
+    this.pivotAngle ||= Math.abs(error)/rad;
+    if(k.decel&&this.pivotAngle>=20){
+      this.elapsed+=dt;
+      if(this.progressAt<0||Math.abs(angle(this.pose.heading-this.progressHeading))>=.18*rad){
+        this.progressHeading=this.pose.heading;this.progressAt=this.elapsed;
+      }else if(this.elapsed-this.progressAt>.32&&this.command>0)this.released=true;
+      this.way ||= Math.sign(error);
+      const degrees=error*this.way/rad,speed=Math.max(0,rate*this.way/rad);
+      const extra=clamp((this.pivotAngle-75)/15,0,1);
+      const lead=this.way>0?k.leftLead+extra*k.leftLong:k.rightLead+extra*k.rightLong;
+      const stop=speed*(k.coastTime+.5*Math.min(.04,dt)+speed/3800);
+      if(degrees<=Math.max(.05,Math.min(40,stop)+lead))this.released=true;
+      const room=Math.max(0,degrees-speed*(lag+.115+speed/3800));
+      const desired=Math.min(Math.sqrt(2*k.decel*room),12+8*room);
+      const demand=.045+desired/310+.0016*(desired-speed);
+      const floor=Math.min(k.minRolling,Math.max(.75*k.minRolling,least));
+      const cap=floor+(top-floor)*Math.min(1,room/26);
+      this.command=this.released?0:Math.min(clamp(demand,floor,cap),this.command+(this.command<this.peak?0:dt/.25));
+      this.peak=Math.max(this.peak,this.command);
+      return this.way*this.command;
+    }
     const ahead=angle(error-rate*lag),still=Math.abs(rate)<10*rad;
     if(this.holdThere&&Math.abs(error)>2*done)this.holdThere=false;
     else if(Math.abs(error)<=done&&still)this.holdThere=true;
@@ -234,7 +258,7 @@ class RouteController{
     const {turn,now,follower:f}=this;
     this.telemetry.phase=this.turned?'Turning at pin':'Turning chassis';
     if(now-turn.start>30)throw Error('Chassis turn did not settle within 30 seconds. Check clearance, motor power, gearing and sensor calibration.');
-    if(Math.abs(angle(turn.heading-f.pose.heading))>1.5*rad){turn.since=null;return;}
+    if(Math.abs(angle(turn.heading-f.pose.heading))>(f.turn.decel?Math.min(2*rad,f.turn.done/.7):1.5*rad)){turn.since=null;return;}
     if(turn.since==null){turn.since=now;turn.initial=f.pose.heading;return;}
     const elapsed=now-turn.since;
     if(elapsed<.15)return;
