@@ -581,3 +581,23 @@ test('Debug limits extra station reads while a STOP still leaves immediately',as
     assert.ok(reads[2]-reads[1]>=110);
   }finally{await station.close();await debug.close();}
 });
+
+test('three hung heartbeat requests free a slot for a fresh beat before the Hub watchdog',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),sent=[],enc=new TextEncoder();
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":6}');
+    if(!init.body?.length){await wait(15);return reply(200);}
+    const line=new TextDecoder().decode(init.body);
+    sent.push(line);
+    if(sent.length<=3)await new Promise((_,reject)=>init.signal.addEventListener('abort',()=>reject(Error('stalled')),{once:true}));
+    return reply(200);
+  });
+  const link=await c.tcp(20886);
+  try{
+    await wait(20);
+    for(let i=0;i<5;i++){await link.write(enc.encode('P\n'));await wait(50);}
+    assert.ok(sent.length>=4);
+    await link.write(enc.encode('X\n'));await wait(10);
+    assert.equal(sent.at(-1),'X\n');
+  }finally{await link.close();}
+});

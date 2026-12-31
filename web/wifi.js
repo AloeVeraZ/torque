@@ -178,8 +178,13 @@ function open(host){
     const hand=bytes=>{if(!bytes.length)return;if(!heard.size)early.push(bytes);else for(const fn of [...heard])fn(bytes);};
     let streaming=false,resync=false,partial=null;
     const post=async(body=new Uint8Array(),timeout=3000)=>{
+      // Three hung P requests can occupy every heartbeat slot for 3 s.
+      // Expire only standalone heartbeats before the 300 ms Hub watchdog.
+      // Never time out an actuator command early or replay an old beat.
+      const beat=body.length===2&&body[0]===80&&body[1]===10;
+      if(beat)timeout=140;
       // A write is keepalive: one still out when the page goes is not cut off before the X that follows it.
-      const r=await fetch(at,{...local(host),method:'POST',body,...(body.length?{keepalive:true}:{}),signal:AbortSignal.any([stop.signal,AbortSignal.timeout(timeout)])});
+      const r=await fetch(at,{...local(host),method:'POST',body,...(beat?{priority:'high'}:body.length?{keepalive:true}:{}),signal:AbortSignal.any([stop.signal,AbortSignal.timeout(timeout)])});
       if(r.status===410){end();throw Error('Torque Debug ended.');}
       if(!r.ok)throw Object.assign(Error((await r.text().catch(()=>'')).trim()),{status:r.status});
       let bytes=new Uint8Array(await r.arrayBuffer());
